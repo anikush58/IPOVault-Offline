@@ -30,6 +30,7 @@ export interface EntitlementsHookResult {
   // Capability flags
   canAddAccount: boolean;
   canAddApplication: boolean;
+  canAddApplications: (batchCount?: number) => boolean;
   canBulkCheckAllotment: boolean;
   canViewAdvancedAnalytics: boolean;
   canExportData: boolean;
@@ -94,7 +95,17 @@ export function useEntitlements(): EntitlementsHookResult {
 
   // Capabilities
   const canAddAccount = isPro || activeAccountsCount < limits.maxFreeAccounts;
-  const canAddApplication = isPro || applicationsCount < effectiveMaxApplications;
+
+  const canAddApplications = useCallback(
+    (batchCount: number = 1): boolean => {
+      if (isPro) return true;
+      const count = Math.max(1, batchCount);
+      return applicationsCount + count <= effectiveMaxApplications;
+    },
+    [isPro, applicationsCount, effectiveMaxApplications],
+  );
+
+  const canAddApplication = canAddApplications(1);
   const canBulkCheckAllotment = isPro || limits.allowBulkAllotment || isBulkAllotmentUnlocked;
   const canViewAdvancedAnalytics = isPro || limits.allowAdvancedAnalytics;
   const canExportData = isPro;
@@ -142,6 +153,7 @@ export function useEntitlements(): EntitlementsHookResult {
     isNonPro,
     canAddAccount,
     canAddApplication,
+    canAddApplications,
     canBulkCheckAllotment,
     canViewAdvancedAnalytics,
     canExportData,

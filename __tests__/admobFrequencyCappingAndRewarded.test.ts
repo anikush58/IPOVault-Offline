@@ -63,17 +63,46 @@ async function runTests() {
   console.log('✓ PASS: [1.1] Interstitial blocked during session 1');
   passed++;
 
-  // Simulate starting session 2
+  // Simulate starting session 2 (still within minSessions = 2, so must stay silent)
   await safeAsyncStorage.setItem('@ipovault_ad_session_count_v1', '1');
   (adManager as any).isInitialized = false;
   await adManager.init();
 
   const session2Check = adManager.canShowInterstitial();
   assert(
-    session2Check.eligible,
-    `Session 2 must be eligible for interstitial, got reason: ${session2Check.reason}`,
+    !session2Check.eligible,
+    `Session 2 must remain silent for interstitial (minSessions: 2), got eligible: ${session2Check.eligible}`,
   );
-  console.log('✓ PASS: [1.2] Interstitial allowed once session threshold (2) is reached');
+  assert(
+    session2Check.reason?.includes('session_threshold_not_met') === true,
+    `Reason must indicate session_threshold_not_met, got: ${session2Check.reason}`,
+  );
+  console.log('✓ PASS: [1.2] Interstitial stays silent during session 2');
+  passed++;
+
+  // Simulate starting session 3 (sessionCount = 3 > minSessions = 2, so unlocks)
+  await safeAsyncStorage.setItem('@ipovault_ad_session_count_v1', '2');
+  (adManager as any).isInitialized = false;
+  await adManager.init();
+
+  const session3Check = adManager.canShowInterstitial();
+  assert(
+    session3Check.eligible,
+    `Session 3 must be eligible for interstitial, got reason: ${session3Check.reason}`,
+  );
+  console.log('✓ PASS: [1.3] Interstitial unlocks cleanly on session 3');
+  passed++;
+
+  // Verify idempotency: calling init() multiple times in the same session does not increment
+  const sessionCountBefore = (adManager as any).sessionCount;
+  await adManager.init();
+  await adManager.init();
+  const sessionCountAfter = (adManager as any).sessionCount;
+  assert(
+    sessionCountBefore === sessionCountAfter,
+    `Multiple init() calls must not over-increment session counter (${sessionCountBefore} === ${sessionCountAfter})`,
+  );
+  console.log('✓ PASS: [1.4] Multiple init() calls within session are strictly idempotent');
   passed++;
 
   // --- SECTION 2: Cooldown Window (12 Minutes = 720,000ms) ---
@@ -81,7 +110,7 @@ async function runTests() {
 
   // Trigger first interstitial
   const shown = await adManager.showInterstitialIfEligible();
-  assert(shown === true, 'First interstitial in session 2 should be shown/recorded');
+  assert(shown === true, 'First interstitial in session 3 should be shown/recorded');
 
   const statsAfterFirst = adManager.getStats();
   assert(

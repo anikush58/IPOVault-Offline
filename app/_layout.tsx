@@ -27,6 +27,7 @@ import { CompareProvider } from '@/context/CompareContext';
 import { NotificationProvider } from '@/context/NotificationContext';
 import { AdProvider } from '@/context/AdContext';
 import { AppExperienceProvider } from '@/context/AppExperienceContext';
+import { adManager } from '@/services/ads/adManager';
 import {
   setupNotificationPresentation,
   setupNotificationChannels,
@@ -65,6 +66,8 @@ function RootLayoutNav() {
   useEffect(() => {
     // Dismiss splash screen once root navigation stack mounts
     SplashScreen.hideAsync().catch(() => {});
+    // Cold start AdManager initialization (session counter + frequency caps)
+    adManager.init().catch(() => {});
   }, []);
 
   const isDark = resolvedScheme === 'dark';

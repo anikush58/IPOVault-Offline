@@ -513,10 +513,11 @@ export function BulkApplySheet({ visible, onClose }: Props) {
       return;
     }
 
+    const batchCount = selectedUserIds.size;
     let allowed = false;
     requireApplicationCapacity(() => {
       allowed = true;
-    });
+    }, batchCount);
     if (!allowed) {
       return;
     }

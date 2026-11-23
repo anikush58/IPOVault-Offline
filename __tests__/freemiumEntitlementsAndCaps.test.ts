@@ -239,6 +239,70 @@ async function runTests() {
   console.log('✓ PASS: [6.1] Session store handles rewarded ad unlocks cleanly');
   passed++;
 
+  // --- SECTION 7: Bulk-Apply Batch Cap Math ---
+  console.log('\n--- TEST 7: Bulk-Apply Batch Cap Math Verification ---');
+
+  const maxFreeApps = DEFAULT_ENTITLEMENT_LIMITS.maxFreeTrackedApps; // 3
+  const currentTrackedCount = 2; // User already has 2 tracked applications
+
+  // Helper evaluating batch capacity math matching hooks/useEntitlements.ts & useProGate.ts
+  const canAddApplications = (
+    currentCount: number,
+    batchCount: number,
+    effectiveCap: number,
+    isUserPro: boolean,
+  ): boolean => {
+    if (isUserPro) return true;
+    return currentCount + batchCount <= effectiveCap;
+  };
+
+  // Case 7.1: 2 existing + 1 new = 3 <= 3 -> ALLOWED
+  const batch1Allowed = canAddApplications(currentTrackedCount, 1, maxFreeApps, false);
+  assert(
+    batch1Allowed === true,
+    `Batch of 1 app with 2 existing must be allowed (${currentTrackedCount} + 1 <= ${maxFreeApps})`,
+  );
+  console.log('✓ PASS: [7.1] 2 existing + 1 new application is allowed (within cap)');
+  passed++;
+
+  // Case 7.2: 2 existing + 2 new = 4 > 3 -> BLOCKED
+  const batch2Allowed = canAddApplications(currentTrackedCount, 2, maxFreeApps, false);
+  assert(
+    batch2Allowed === false,
+    `Batch of 2 apps with 2 existing must be BLOCKED (${currentTrackedCount} + 2 > ${maxFreeApps})`,
+  );
+  console.log('✓ PASS: [7.2] 2 existing + 2 new applications is blocked (batch overflow)');
+  passed++;
+
+  // Case 7.3: 2 existing + 5 new = 7 > 3 -> BLOCKED
+  const batch5Allowed = canAddApplications(currentTrackedCount, 5, maxFreeApps, false);
+  assert(
+    batch5Allowed === false,
+    `Batch of 5 apps with 2 existing must be BLOCKED (${currentTrackedCount} + 5 > ${maxFreeApps})`,
+  );
+  console.log('✓ PASS: [7.3] 2 existing + 5 new applications is blocked (multi-item batch overflow)');
+  passed++;
+
+  // Case 7.4: Bonus slot unlocked via Rewarded Ad (+1 slot -> effectiveCap = 4)
+  sessionUnlockStore.addBonusApplicationSlot();
+  const bonusCap = maxFreeApps + sessionUnlockStore.getBonusApplicationSlots(); // 4
+  const batch2WithBonusAllowed = canAddApplications(currentTrackedCount, 2, bonusCap, false);
+  assert(
+    batch2WithBonusAllowed === true,
+    `Batch of 2 apps with bonus slot must be allowed (${currentTrackedCount} + 2 <= ${bonusCap})`,
+  );
+  console.log('✓ PASS: [7.4] 2 existing + 2 new applications allowed after unlocking bonus slot');
+  passed++;
+
+  // Clean session
+  sessionUnlockStore.resetSessionUnlocks();
+
+  // Case 7.5: Pro user bypasses batch caps
+  const proBatchAllowed = canAddApplications(currentTrackedCount, 10, maxFreeApps, true);
+  assert(proBatchAllowed === true, 'Pro user can submit any batch size without limit');
+  console.log('✓ PASS: [7.5] Pro tier bypasses batch application caps cleanly');
+  passed++;
+
   console.log(`\n===============================================================`);
   console.log(`FREEMIUM ENTITLEMENT TESTS COMPLETE: ${passed} passed, 0 failed`);
   console.log(`===============================================================\n`);

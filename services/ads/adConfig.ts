@@ -35,7 +35,7 @@ export const ADMOB_TEST_IDS = {
 } as const;
 
 /**
- * Production-Only Google AdMob Configuration
+ * Production Google AdMob Configuration & Environment Variables
  *
  * CRITICAL SAFETY & POLICY RULES:
  * - Real AdMob IDs must ONLY be loaded in true production release native APK/AAB builds.
@@ -44,13 +44,36 @@ export const ADMOB_TEST_IDS = {
  *     2. Expo Go client environments (Constants.appOwnership === 'expo')
  *     3. Automated test suites (Jest, tsx, CI)
  *     4. Preview/staging channels
+ *
+ * EXACT ENVIRONMENT VARIABLE NAMES:
+ * - App ID:       EXPO_PUBLIC_ADMOB_ANDROID_APP_ID (fallback: EXPO_PUBLIC_ADMOB_APP_ID)
+ * - Banner:       EXPO_PUBLIC_ADMOB_ANDROID_BANNER (fallback: EXPO_PUBLIC_ADMOB_BANNER_ID)
+ * - Interstitial: EXPO_PUBLIC_ADMOB_ANDROID_INTERSTITIAL (fallback: EXPO_PUBLIC_ADMOB_INTERSTITIAL_ID)
+ * - Rewarded:     EXPO_PUBLIC_ADMOB_ANDROID_REWARDED (fallback: EXPO_PUBLIC_ADMOB_REWARDED_ID)
+ * - Native:       EXPO_PUBLIC_ADMOB_ANDROID_NATIVE (fallback: EXPO_PUBLIC_ADMOB_NATIVE_ID)
+ * - Prod Switch:  EXPO_PUBLIC_USE_PROD_ADS ("true" required in EAS build env)
  */
 export const ADMOB_PROD_IDS = {
-  ANDROID_APP_ID: 'ca-app-pub-3768316467682663~8023640805',
-  ANDROID_BANNER: 'ca-app-pub-3768316467682663/2708744108',
-  ANDROID_NATIVE: 'ca-app-pub-3768316467682663/6456417429',
-  ANDROID_INTERSTITIAL: process.env.EXPO_PUBLIC_ADMOB_ANDROID_INTERSTITIAL || '',
-  ANDROID_REWARDED: process.env.EXPO_PUBLIC_ADMOB_ANDROID_REWARDED || '',
+  ANDROID_APP_ID:
+    process.env.EXPO_PUBLIC_ADMOB_ANDROID_APP_ID ||
+    process.env.EXPO_PUBLIC_ADMOB_APP_ID ||
+    'ca-app-pub-3768316467682663~8023640805',
+  ANDROID_BANNER:
+    process.env.EXPO_PUBLIC_ADMOB_ANDROID_BANNER ||
+    process.env.EXPO_PUBLIC_ADMOB_BANNER_ID ||
+    'ca-app-pub-3768316467682663/2708744108',
+  ANDROID_NATIVE:
+    process.env.EXPO_PUBLIC_ADMOB_ANDROID_NATIVE ||
+    process.env.EXPO_PUBLIC_ADMOB_NATIVE_ID ||
+    'ca-app-pub-3768316467682663/6456417429',
+  ANDROID_INTERSTITIAL:
+    process.env.EXPO_PUBLIC_ADMOB_ANDROID_INTERSTITIAL ||
+    process.env.EXPO_PUBLIC_ADMOB_INTERSTITIAL_ID ||
+    '',
+  ANDROID_REWARDED:
+    process.env.EXPO_PUBLIC_ADMOB_ANDROID_REWARDED ||
+    process.env.EXPO_PUBLIC_ADMOB_REWARDED_ID ||
+    '',
 } as const;
 
 /**

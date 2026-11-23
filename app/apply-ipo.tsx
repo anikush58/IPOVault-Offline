@@ -727,10 +727,11 @@ function ApplyIPOScreenContent() {
       }
     }
 
+    const batchCount = selectedUserIds.size || 1;
     let allowed = false;
     requireApplicationCapacity(() => {
       allowed = true;
-    });
+    }, batchCount);
     if (!allowed) {
       return;
     }

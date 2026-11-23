@@ -16,7 +16,7 @@ export interface UseProGateResult {
   onRewardedSuccess: () => void;
   // Guard helpers
   requireAccountCapacity: (onAllowed: () => void) => boolean;
-  requireApplicationCapacity: (onAllowed: () => void) => boolean;
+  requireApplicationCapacity: (onAllowed: () => void, batchCount?: number) => boolean;
   requireBulkAllotmentAccess: (onAllowed: () => void) => boolean;
   requireAdvancedAnalytics: (onAllowed: () => void) => boolean;
   requireExportAccess: (onAllowed: () => void) => boolean;
@@ -68,15 +68,19 @@ export function useProGate(): UseProGateResult {
   );
 
   const requireApplicationCapacity = useCallback(
-    (onAllowed: () => void): boolean => {
-      if (entitlements.canAddApplication) {
+    (onAllowed: () => void, batchCount: number = 1): boolean => {
+      const allowed = entitlements.canAddApplications
+        ? entitlements.canAddApplications(batchCount)
+        : (entitlements.isPro || entitlements.applicationsCount + batchCount <= entitlements.limits.maxFreeTrackedApps);
+
+      if (allowed) {
         onAllowed();
         return true;
       }
       openGate('ADD_APPLICATION', onAllowed);
       return false;
     },
-    [entitlements.canAddApplication, openGate],
+    [entitlements, openGate],
   );
 
   const requireBulkAllotmentAccess = useCallback(

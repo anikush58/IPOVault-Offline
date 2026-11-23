@@ -47,6 +47,7 @@ class AdManager {
   private dailyInterstitials = 0;
   private lastInterstitialTs = 0;
   private isInitialized = false;
+  private inFlightInit: Promise<void> | null = null;
 
   constructor() {
     this.init().catch(() => {});
@@ -54,37 +55,45 @@ class AdManager {
 
   public async init(): Promise<void> {
     if (this.isInitialized) return;
-    try {
-      // 1. Load session count and increment for current session
-      const rawSessions = await safeAsyncStorage.getItem(STORAGE_KEY_SESSION_COUNT);
-      const prevSessions = rawSessions ? parseInt(rawSessions, 10) : 0;
-      this.sessionCount = (isNaN(prevSessions) ? 0 : prevSessions) + 1;
-      await safeAsyncStorage.setItem(STORAGE_KEY_SESSION_COUNT, String(this.sessionCount));
+    if (this.inFlightInit) return this.inFlightInit;
 
-      // 2. Load daily interstitials
-      const today = this.getTodayDateString();
-      const rawDaily = await safeAsyncStorage.getItem(STORAGE_KEY_DAILY_INTERSTITIAL);
-      if (rawDaily) {
-        try {
-          const parsed: DailyAdRecord = JSON.parse(rawDaily);
-          if (parsed && parsed.date === today) {
-            this.dailyInterstitials = parsed.count || 0;
-          } else {
+    this.inFlightInit = (async () => {
+      try {
+        // 1. Load session count and increment for current session
+        const rawSessions = await safeAsyncStorage.getItem(STORAGE_KEY_SESSION_COUNT);
+        const prevSessions = rawSessions ? parseInt(rawSessions, 10) : 0;
+        this.sessionCount = (isNaN(prevSessions) ? 0 : prevSessions) + 1;
+        await safeAsyncStorage.setItem(STORAGE_KEY_SESSION_COUNT, String(this.sessionCount));
+
+        // 2. Load daily interstitials
+        const today = this.getTodayDateString();
+        const rawDaily = await safeAsyncStorage.getItem(STORAGE_KEY_DAILY_INTERSTITIAL);
+        if (rawDaily) {
+          try {
+            const parsed: DailyAdRecord = JSON.parse(rawDaily);
+            if (parsed && parsed.date === today) {
+              this.dailyInterstitials = parsed.count || 0;
+            } else {
+              this.dailyInterstitials = 0;
+            }
+          } catch {
             this.dailyInterstitials = 0;
           }
-        } catch {
-          this.dailyInterstitials = 0;
         }
+
+        // 3. Load last timestamp
+        const rawLast = await safeAsyncStorage.getItem(STORAGE_KEY_LAST_INTERSTITIAL_TS);
+        this.lastInterstitialTs = rawLast ? parseInt(rawLast, 10) || 0 : 0;
+
+        this.isInitialized = true;
+      } catch {
+        this.isInitialized = true;
+      } finally {
+        this.inFlightInit = null;
       }
+    })();
 
-      // 3. Load last timestamp
-      const rawLast = await safeAsyncStorage.getItem(STORAGE_KEY_LAST_INTERSTITIAL_TS);
-      this.lastInterstitialTs = rawLast ? parseInt(rawLast, 10) || 0 : 0;
-
-      this.isInitialized = true;
-    } catch {
-      this.isInitialized = true;
-    }
+    return this.inFlightInit;
   }
 
   private getTodayDateString(): string {
@@ -105,11 +114,11 @@ class AdManager {
       return { eligible: false, reason: 'ads_disabled' };
     }
 
-    // Rule 1: Session threshold (e.g. min 2 sessions)
-    if (this.sessionCount < limits.interstitialMinSessions) {
+    // Rule 1: Session threshold (zero interstitials during first 2 sessions)
+    if (this.sessionCount <= limits.interstitialMinSessions) {
       return {
         eligible: false,
-        reason: `session_threshold_not_met (${this.sessionCount}/${limits.interstitialMinSessions})`,
+        reason: `session_threshold_not_met (${this.sessionCount} <= ${limits.interstitialMinSessions} min sessions required)`,
       };
     }
 
