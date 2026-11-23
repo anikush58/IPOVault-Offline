@@ -32,6 +32,7 @@ import { calculateNormalizedIPOStatus } from '@/services/ipo/statusNormalizer';
 import { getRegistrarConfig } from '@/services/allotment/registrarConfig';
 import { formatDate, getResolvedLogoUrl } from '@/utils/formatters';
 import { allotmentApiService } from '@/services/allotment/AllotmentApiService';
+import { AdBannerSlot } from '@/components/ads/AdBannerSlot';
 
 const TIMELINE_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
@@ -1948,6 +1949,9 @@ export function IPODetailsLayout({
             </View>
           </View>
         )}
+
+        {/* ── AdMob Adaptive Banner (Free Users Only) ── */}
+        <AdBannerSlot placement="ipo_detail" style={{ marginHorizontal: 16, marginVertical: 10 }} />
 
         {/* ── 15. DISCLAIMER ── */}
         <View style={[styles.infoCard, { backgroundColor: colors.card, borderColor: colors.border }]}>

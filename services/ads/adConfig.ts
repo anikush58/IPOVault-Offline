@@ -49,6 +49,8 @@ export const ADMOB_PROD_IDS = {
   ANDROID_APP_ID: 'ca-app-pub-3768316467682663~8023640805',
   ANDROID_BANNER: 'ca-app-pub-3768316467682663/2708744108',
   ANDROID_NATIVE: 'ca-app-pub-3768316467682663/6456417429',
+  ANDROID_INTERSTITIAL: process.env.EXPO_PUBLIC_ADMOB_ANDROID_INTERSTITIAL || '',
+  ANDROID_REWARDED: process.env.EXPO_PUBLIC_ADMOB_ANDROID_REWARDED || '',
 } as const;
 
 /**
@@ -201,6 +203,54 @@ export function getNativeAdUnitId(forceProductionForTesting?: boolean): string {
     return ADMOB_TEST_IDS.IOS_NATIVE;
   }
   return ADMOB_TEST_IDS.ANDROID_NATIVE;
+}
+
+/**
+ * Returns the interstitial ad unit ID appropriate for current platform and environment.
+ */
+export function getInterstitialAdUnitId(forceProductionForTesting?: boolean): string {
+  const isTestRunner = isAutomatedTestEnvironment();
+
+  const useProd = isTestRunner && forceProductionForTesting === true
+    ? true
+    : shouldUseProductionAds();
+
+  if (useProd) {
+    if (getPlatformOS() === 'android') {
+      const prodId = ADMOB_PROD_IDS.ANDROID_INTERSTITIAL;
+      return isAdConfigurationValid(prodId) ? prodId : '';
+    }
+    return '';
+  }
+
+  if (getPlatformOS() === 'ios') {
+    return ADMOB_TEST_IDS.IOS_INTERSTITIAL;
+  }
+  return ADMOB_TEST_IDS.ANDROID_INTERSTITIAL;
+}
+
+/**
+ * Returns the rewarded ad unit ID appropriate for current platform and environment.
+ */
+export function getRewardedAdUnitId(forceProductionForTesting?: boolean): string {
+  const isTestRunner = isAutomatedTestEnvironment();
+
+  const useProd = isTestRunner && forceProductionForTesting === true
+    ? true
+    : shouldUseProductionAds();
+
+  if (useProd) {
+    if (getPlatformOS() === 'android') {
+      const prodId = ADMOB_PROD_IDS.ANDROID_REWARDED;
+      return isAdConfigurationValid(prodId) ? prodId : '';
+    }
+    return '';
+  }
+
+  if (getPlatformOS() === 'ios') {
+    return ADMOB_TEST_IDS.IOS_REWARDED;
+  }
+  return ADMOB_TEST_IDS.ANDROID_REWARDED;
 }
 
 /**

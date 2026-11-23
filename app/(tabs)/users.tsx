@@ -28,12 +28,17 @@ import { UsersSkeleton } from '@/components/users/UsersSkeleton';
 import { useSwipeGesture } from '@/hooks/useSwipeGesture';
 import { Tabs } from '@/components/ui/Tabs';
 import { useAppExperience } from '@/context/AppExperienceContext';
+import { useEntitlements } from '@/hooks/useEntitlements';
+import { useProGate } from '@/hooks/useProGate';
+import { ProGateSheet } from '@/components/gates/ProGateSheet';
 
 export default function UsersScreen() {
   const colors = useColors();
   const router = useRouter();
   const { isNonPro } = useAppExperience();
   const { from } = useLocalSearchParams<{ from?: string }>();
+  const { isPro, usage } = useEntitlements();
+  const { isGateVisible, gatedFeature, closeGate, onRewardedSuccess, requireAccountCapacity } = useProGate();
   const {
     users,
     applications,
@@ -102,14 +107,16 @@ export default function UsersScreen() {
     }
   }, [archiveUser, showError]);
 
-  const handleUnarchive = useCallback(async (user: User) => {
-    try {
-      await unarchiveUser(user.id);
-      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-    } catch {
-      showError('Error', 'Failed to unarchive user.');
-    }
-  }, [unarchiveUser, showError]);
+  const handleUnarchive = useCallback((user: User) => {
+    requireAccountCapacity(async () => {
+      try {
+        await unarchiveUser(user.id);
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      } catch {
+        showError('Error', 'Failed to unarchive user.');
+      }
+    });
+  }, [unarchiveUser, showError, requireAccountCapacity]);
 
   const handleDelete = useCallback((user: User) => {
     showConfirm({
@@ -144,8 +151,10 @@ export default function UsersScreen() {
   const isDark = resolvedScheme === 'dark';
 
   const openAddUser = () => {
-    setEditingUser(null);
-    setShowModal(true);
+    requireAccountCapacity(() => {
+      setEditingUser(null);
+      setShowModal(true);
+    });
   };
 
   const openEditUser = (user: User) => {
@@ -232,9 +241,31 @@ export default function UsersScreen() {
             <Text style={[styles.headerEyebrow, { color: colors.primary }, !isNonPro && styles.headerEyebrowPro]}>
               INVESTOR PROFILES
             </Text>
-            <Text style={[styles.headerTitle, { color: colors.foreground }, !isNonPro && styles.headerTitlePro]}>
-              Users
-            </Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: !isNonPro ? 'center' : 'flex-start', gap: 8 }}>
+              <Text style={[styles.headerTitle, { color: colors.foreground }, !isNonPro && styles.headerTitlePro]}>
+                Users
+              </Text>
+              {!isPro && (
+                <View
+                  style={[
+                    styles.usageBadge,
+                    {
+                      backgroundColor: isDark ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.05)',
+                      borderColor: usage.accounts.isAtLimit ? '#EF4444' : colors.border,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.usageBadgeText,
+                      { color: usage.accounts.isAtLimit ? '#EF4444' : colors.mutedForeground },
+                    ]}
+                  >
+                    {usage.accounts.current} / {usage.accounts.max}
+                  </Text>
+                </View>
+              )}
+            </View>
           </View>
 
           <IconButton
@@ -338,7 +369,12 @@ export default function UsersScreen() {
         }}
       />
 
-
+      <ProGateSheet
+        visible={isGateVisible}
+        feature={gatedFeature}
+        onClose={closeGate}
+        onRewardedSuccess={onRewardedSuccess}
+      />
     </View>
   );
 }
@@ -434,5 +470,15 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     fontSize: 14,
     fontFamily: 'GoogleSansFlex_700Bold',
+  },
+  usageBadge: {
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 8,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  usageBadgeText: {
+    fontSize: 11,
+    fontFamily: 'GoogleSansFlex_600SemiBold',
   },
 });

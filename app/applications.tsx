@@ -1028,22 +1028,5 @@ const styles = StyleSheet.create({
 });
 
 export default function ApplicationsScreen() {
-  const { isNonPro, isLoading: isExperienceLoading } = useAppExperience();
-  const router = useRouter();
-
-  useEffect(() => {
-    if (!isExperienceLoading && isNonPro) {
-      if (typeof (router as any).navigate === 'function') {
-        (router as any).navigate('/(tabs)/ipos');
-      } else {
-        router.replace('/(tabs)/ipos');
-      }
-    }
-  }, [isNonPro, isExperienceLoading, router]);
-
-  if (isNonPro) {
-    return null;
-  }
-
   return <ApplicationsScreenContent />;
 }

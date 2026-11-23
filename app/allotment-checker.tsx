@@ -46,6 +46,10 @@ import { useTheme } from '@/context/ThemeContext';
 import { useColors } from '@/hooks/useColors';
 import { BannerAdView } from '@/components/ads/BannerAdView';
 import { useAppExperience } from '@/context/AppExperienceContext';
+import { useEntitlements } from '@/hooks/useEntitlements';
+import { useProGate } from '@/hooks/useProGate';
+import { ProGateSheet } from '@/components/gates/ProGateSheet';
+import { adManager } from '@/services/ads/adManager';
 import { resolveCanonicalBrokerUserId } from '@/utils/brokerMatching';
 import { backendSyncEmitter } from '@/services/ipo/BackendSyncEmitter';
 import {
@@ -1047,6 +1051,8 @@ export default function AllotmentCheckerScreen({ isTabScreen }: { isTabScreen?: 
   const { resolvedScheme } = useTheme();
   const isDark = resolvedScheme === 'dark';
   const { isNonPro } = useAppExperience();
+  const { canBulkCheckAllotment } = useEntitlements();
+  const { isGateVisible, gatedFeature, openGate, closeGate, onRewardedSuccess } = useProGate();
   const isPrimaryTab = Boolean(isTabScreen && isNonPro);
   const router = useRouter();
   const params = useLocalSearchParams<{ ipoId?: string; id?: string }>();
@@ -2268,7 +2274,11 @@ export default function AllotmentCheckerScreen({ isTabScreen }: { isTabScreen?: 
 
   // Trigger job creation (ONLY called upon explicit user IPO selection)
   const startAutomatedAllotmentCheck = useCallback(
-    async (targetIpoId: string, preResolvedIpo?: AllotmentCheckerIpoItem | null) => {
+    async (
+      targetIpoId: string,
+      preResolvedIpo?: AllotmentCheckerIpoItem | null,
+      singleApplicantPan?: string,
+    ) => {
       const createStartMs = Date.now();
       const startStr =
         new Date().toLocaleTimeString() + '.' + String(createStartMs % 1000).padStart(3, '0');
@@ -2292,7 +2302,20 @@ export default function AllotmentCheckerScreen({ isTabScreen }: { isTabScreen?: 
             });
           }
         });
-        const localPanRecords = Array.from(userPanMap.values());
+        let localPanRecords = Array.from(userPanMap.values());
+
+        if (singleApplicantPan) {
+          localPanRecords = localPanRecords.filter(
+            (r) => r.pan.toUpperCase() === singleApplicantPan.toUpperCase(),
+          );
+        } else if (localPanRecords.length > 1 && !canBulkCheckAllotment) {
+          // Bulk check requested for 2+ accounts without Pro or Rewarded Ad unlock
+          setIsCreatingJob(false);
+          openGate('BULK_ALLOTMENT', () => {
+            void startAutomatedAllotmentCheck(targetIpoId, preResolvedIpo);
+          });
+          return;
+        }
 
         // 2. Synchronize local user PANs to backend UserSavedPan model
         setPanSyncState({ status: 'RUNNING' });
@@ -2814,7 +2837,7 @@ export default function AllotmentCheckerScreen({ isTabScreen }: { isTabScreen?: 
       setCheckingApplicantId(applicant.applicationId);
       addLog(`Re-checking applicant ${applicant.userName} (${maskPan(applicant.pan)})`, 'info');
       try {
-        await startAutomatedAllotmentCheck(selectedIpoId, selectedIpo);
+        await startAutomatedAllotmentCheck(selectedIpoId, selectedIpo, applicant.pan);
       } finally {
         setCheckingApplicantId(null);
       }
@@ -3201,6 +3224,11 @@ export default function AllotmentCheckerScreen({ isTabScreen }: { isTabScreen?: 
           if (__DEV__) console.warn('[AllotmentChecker] Notification error:', notifErr);
         }
       }
+
+      // Natural post-action pause: trigger frequency-capped interstitial (session >= 2, 12m cooldown, max 2/day)
+      setTimeout(() => {
+        void adManager.showInterstitialIfEligible();
+      }, 1500);
     }
   }, [activeJob, uiApplicants, db, selectedIpo]);
 
@@ -5380,6 +5408,13 @@ export default function AllotmentCheckerScreen({ isTabScreen }: { isTabScreen?: 
 
       {/* Confetti celebration overlay directly on the result screen */}
       {showConfetti && <ConfettiContainer />}
+
+      <ProGateSheet
+        visible={isGateVisible}
+        feature={gatedFeature}
+        onClose={closeGate}
+        onRewardedSuccess={onRewardedSuccess}
+      />
     </View>
   );
 }

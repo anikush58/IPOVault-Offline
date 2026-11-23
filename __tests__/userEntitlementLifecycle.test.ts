@@ -532,13 +532,28 @@ async function runEntitlementLifecycleTests() {
     assert(userEntitlementService.getCurrentState().userId === 'user-beta', 'Test 15.3', 'Active user remains User B');
 
     // -------------------------------------------------------------------------
-    // TEST 16: Prohibited Route Guard & Data Preservation Invariants
+    // TEST 16: Prohibited Route Guard & Freemium Screen Invariants
     // -------------------------------------------------------------------------
-    console.log('\n--- 16. Screen Guards & Data Preservation Invariants ---');
-    const prohibitedScreens = [
+    console.log('\n--- 16. Screen Guards & Freemium Screen Invariants ---');
+    // Freemium accessible screens with taste-and-cap contextual gates
+    const freemiumUnlockedScreens = [
       'app/(tabs)/index.tsx',
       'app/(tabs)/applications.tsx',
       'app/applications.tsx',
+      'app/portfolio-report.tsx',
+    ];
+
+    for (const screenPath of freemiumUnlockedScreens) {
+      const src = fs.readFileSync(path.resolve(__dirname, `../${screenPath}`), 'utf8');
+      assert(
+        !src.includes("router.replace('/(tabs)/ipos')") && !src.includes("router.replace('/(tabs)/users')"),
+        `Test 16.freemium.${freemiumUnlockedScreens.indexOf(screenPath) + 1}`,
+        `Screen ${screenPath} allows freemium access without non-pro redirects`
+      );
+    }
+
+    // Secondary pro-exclusive screens that retain route guard
+    const prohibitedScreens = [
       'app/(tabs)/bids.tsx',
       'app/(tabs)/forms.tsx',
       'app/(tabs)/banks.tsx',
@@ -546,7 +561,6 @@ async function runEntitlementLifecycleTests() {
       'app/apply-ipo.tsx',
       'app/bulk-apply.tsx',
       'app/analytics-dashboard.tsx',
-      'app/portfolio-report.tsx',
       'app/favorite-applications.tsx',
     ];
 

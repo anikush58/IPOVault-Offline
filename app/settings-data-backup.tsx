@@ -24,6 +24,8 @@ import { useDB } from '@/context/DBContext';
 import { useFirestoreSync } from '@/hooks/useFirestoreSync';
 import { useAuth } from '@/context/AuthContext';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
+import { useProGate } from '@/hooks/useProGate';
+import { ProGateSheet } from '@/components/gates/ProGateSheet';
 
 async function shareFile(
   content: string,
@@ -89,6 +91,7 @@ export default function SettingsDataBackupScreen() {
   const { users, ipos, applications, exportJSON, exportCSV, importJSON, importCSV, clearAllData } = useDB();
   const { showConfirm, showSuccess, showError } = useDialog();
   const { user: authUser } = useAuth();
+  const { isGateVisible, gatedFeature, closeGate, onRewardedSuccess, requireExportAccess } = useProGate();
 
   const {
     isAuthenticated: isCloudAuth,
@@ -130,22 +133,24 @@ export default function SettingsDataBackupScreen() {
           setBusy(false);
         }
       },
-      onCancel: async () => {
-        setBusy(true);
-        try {
-          const csvMap = await exportCSV();
-          const dateStr = new Date().toISOString().slice(0, 10);
-          for (const [tbl, csvStr] of Object.entries(csvMap)) {
-            await shareFile(csvStr, `ipovault_${tbl}_${dateStr}.csv`, 'text/csv', (title, msg) => {
-              showSuccess(title, msg);
-            });
+      onCancel: () => {
+        requireExportAccess(async () => {
+          setBusy(true);
+          try {
+            const csvMap = await exportCSV();
+            const dateStr = new Date().toISOString().slice(0, 10);
+            for (const [tbl, csvStr] of Object.entries(csvMap)) {
+              await shareFile(csvStr, `ipovault_${tbl}_${dateStr}.csv`, 'text/csv', (title, msg) => {
+                showSuccess(title, msg);
+              });
+            }
+            Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+          } catch (e: any) {
+            showError('Export Failed', e?.message ?? 'Could not export CSV files.');
+          } finally {
+            setBusy(false);
           }
-          Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-        } catch (e: any) {
-          showError('Export Failed', e?.message ?? 'Could not export CSV files.');
-        } finally {
-          setBusy(false);
-        }
+        });
       },
     });
   };
@@ -683,6 +688,13 @@ export default function SettingsDataBackupScreen() {
           </Pressable>
         </Pressable>
       </Modal>
+
+      <ProGateSheet
+        visible={isGateVisible}
+        feature={gatedFeature}
+        onClose={closeGate}
+        onRewardedSuccess={onRewardedSuccess}
+      />
     </View>
   );
 }

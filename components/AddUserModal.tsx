@@ -26,6 +26,8 @@ import { DesignSystem } from '@/constants/DesignSystem';
 import { ScoopedBottomSheet } from '@/components/ui/ScoopedBottomSheet';
 import { uploadImageToCloudinary } from '@/services/media/cloudinaryService';
 import { isCustomAvatarUrl } from '@/utils/avatarUtils';
+import { useProGate } from '@/hooks/useProGate';
+import { ProGateSheet } from '@/components/gates/ProGateSheet';
 
 const BROKERS = [
   'Groww',
@@ -70,6 +72,7 @@ export const AddUserModal = React.memo(function AddUserModal({ visible, user, on
   const isDark = resolvedScheme === 'dark';
   const { users, addUser, updateUser } = useDB();
   const { showError } = useDialog();
+  const { isGateVisible, gatedFeature, closeGate, onRewardedSuccess, requireAccountCapacity } = useProGate();
 
   const isEditing = !!user;
 
@@ -150,6 +153,15 @@ export const AddUserModal = React.memo(function AddUserModal({ visible, user, on
 
   const handleSave = async () => {
     if (saving || isSavingRef.current) return;
+    if (!isEditing) {
+      let allowed = false;
+      requireAccountCapacity(() => {
+        allowed = true;
+      });
+      if (!allowed) {
+        return;
+      }
+    }
     const trimmedName = name.trim();
     if (!trimmedName) {
       showError('Required', 'Please enter a full name.');
@@ -640,6 +652,13 @@ export const AddUserModal = React.memo(function AddUserModal({ visible, user, on
           </TouchableOpacity>
         </TouchableOpacity>
       </Modal>
+
+      <ProGateSheet
+        visible={isGateVisible}
+        feature={gatedFeature}
+        onClose={closeGate}
+        onRewardedSuccess={onRewardedSuccess}
+      />
     </>
   );
 });

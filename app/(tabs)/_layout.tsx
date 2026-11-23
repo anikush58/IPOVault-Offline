@@ -55,7 +55,7 @@ function CustomFloatingTabBar({ state, descriptors, navigation, onOpenApply }: B
   const { width: windowWidth } = useWindowDimensions();
   const isNarrow = windowWidth < 360;
 
-  const currentTabs = isNonPro ? NON_PRO_TABS : PRO_TABS;
+  const currentTabs = PRO_TABS;
   const currentRouteName = state.routes[state.index]?.name;
   const activeIndex = currentTabs.findIndex((t) => t.name === currentRouteName);
 
@@ -115,45 +115,17 @@ function CustomFloatingTabBar({ state, descriptors, navigation, onOpenApply }: B
     };
   }, [fabScaleAnim]);
 
-  // Synchronize navigator route if tier revocation leaves active route on a Pro-only tab
-  useEffect(() => {
-    if (isNonPro && isReady && !isLoading) {
-      if (
-        currentRouteName !== 'ipos' &&
-        currentRouteName !== 'allotment-checker' &&
-        currentRouteName !== 'users' &&
-        currentRouteName !== 'settings'
-      ) {
-        if (typeof (router as any).navigate === 'function') {
-          (router as any).navigate('/(tabs)/ipos');
-        } else {
-          router.replace('/(tabs)/ipos');
-        }
-      }
-    }
-  }, [isNonPro, isReady, isLoading, currentRouteName, router]);
-
   if (isLoading || !isReady) {
     return null;
   }
 
-  if (isNonPro) {
-    if (
-      currentRouteName !== 'ipos' &&
-      currentRouteName !== 'allotment-checker' &&
-      currentRouteName !== 'users' &&
-      currentRouteName !== 'settings'
-    ) {
-      return null;
-    }
-  } else {
-    if (
-      currentRouteName === 'users' ||
-      currentRouteName === 'banks' ||
-      currentRouteName === 'allotment-checker'
-    ) {
-      return null;
-    }
+  // Secondary stack/modal-like tab screens render without floating bottom tab bar
+  if (
+    currentRouteName === 'users' ||
+    currentRouteName === 'banks' ||
+    currentRouteName === 'allotment-checker'
+  ) {
+    return null;
   }
 
   const bottomPad = Platform.OS === 'web' ? 16 : Math.max(insets.bottom, 12);
@@ -276,7 +248,7 @@ function CustomFloatingTabBar({ state, descriptors, navigation, onOpenApply }: B
                 canPreventDefault: true,
               });
 
-              if (name === 'allotment-checker') {
+              if ((name as string) === 'allotment-checker') {
                 DeviceEventEmitter.emit('ALLOTMENT_TAB_NAV_PRESS');
               }
 
