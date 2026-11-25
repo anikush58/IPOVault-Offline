@@ -887,7 +887,7 @@ export function IPODetailsLayout({
     ? ipo.participants.find((p: any) => p.role === 'REGISTRAR')
     : null;
 
-  const registrarName =
+  const rawRegistrarName =
     ipo.company?.registrar?.name ||
     ipo.registrar?.name ||
     (typeof ipo.registrar === 'string' && ipo.registrar.trim().length > 0 ? ipo.registrar.trim() : null) ||
@@ -895,6 +895,14 @@ export function IPODetailsLayout({
     registrarParticipant?.name ||
     ipo.allotment?.registrarName ||
     null;
+
+  const registrarName = useMemo(() => {
+    if (!rawRegistrarName) return null;
+    const upper = rawRegistrarName.toUpperCase();
+    if (upper.includes('LINK') || upper.includes('MUFG')) return 'MUFG';
+    return rawRegistrarName;
+  }, [rawRegistrarName]);
+
   const registrarPhone =
     ipo.company?.registrar?.phone ||
     ipo.registrar?.phone ||
@@ -907,13 +915,27 @@ export function IPODetailsLayout({
     ipo.registrar_email ||
     registrarParticipant?.email ||
     null;
-  const registrarWebsite =
+
+  const rawRegistrarWebsite =
     ipo.company?.registrar?.websiteUrl ||
     ipo.registrar?.websiteUrl ||
     ipo.registrar_website ||
     ipo.registrar_url ||
     registrarParticipant?.website ||
     null;
+
+  const registrarWebsite = useMemo(() => {
+    if (!rawRegistrarWebsite) {
+      if (registrarName === 'MUFG') {
+        return 'https://in.mpms.mufg.com/Initial_Offer/public-issues.html';
+      }
+      return null;
+    }
+    if (rawRegistrarWebsite.includes('linkintime.co.in')) {
+      return 'https://in.mpms.mufg.com/Initial_Offer/public-issues.html';
+    }
+    return rawRegistrarWebsite;
+  }, [rawRegistrarWebsite, registrarName]);
 
   // Lead Managers
   const leadManagersList = useMemo(() => {

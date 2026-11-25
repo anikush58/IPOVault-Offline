@@ -33,7 +33,7 @@ export default function PrivacyPolicyScreen() {
       id: 2,
       title: '2. Allotment Queries & Registrars',
       content:
-        'When you use the Allotment Checker feature, your PAN or Application Number is temporarily sent via encrypted HTTPS request directly to the corresponding official registrar (such as Link Intime, KFin Technologies, Bigshare Services, Skyline, Purva Sharegistry). These queries are strictly used to retrieve allotment results and are not retained by IPOVault.',
+        'When you use the Allotment Checker feature, your PAN or Application Number is temporarily sent via encrypted HTTPS request directly to the corresponding official registrar (such as MUFG, KFin Technologies, Bigshare Services, Skyline, Purva Sharegistry). These queries are strictly used to retrieve allotment results and are not retained by IPOVault.',
     },
     {
       id: 3,

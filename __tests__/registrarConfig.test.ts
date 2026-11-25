@@ -5,6 +5,7 @@ import {
   getRegistrarShortName,
   getRegistrarDomain,
   getRegistrarWebsite,
+  normalizeRegistrarDisplayName,
   isAutomatedCheckSupported,
 } from '../services/allotment/registrarConfig';
 import { resolveRegistrarCode, getRegistrarLabel } from '../constants/ipoControls';
@@ -347,8 +348,10 @@ export async function runRegistrarConfigTestSuite() {
   // Test 12: Verify all known Indian IPO registrars resolve properly with official portal URLs
   // =========================================================================
   const knownRegistrars = [
-    { input: 'Link Intime India Pvt Ltd', expectedShort: 'Link Intime', expectedHost: 'mufg.com' },
-    { input: 'MUFG Intime India', expectedShort: 'Link Intime', expectedHost: 'mufg.com' },
+    { input: 'Link Intime India Pvt Ltd', expectedShort: 'MUFG', expectedHost: 'mufg.com' },
+    { input: 'LinkinTime', expectedShort: 'MUFG', expectedHost: 'mufg.com' },
+    { input: 'MUFG Intime India', expectedShort: 'MUFG', expectedHost: 'mufg.com' },
+    { input: 'MUFG', expectedShort: 'MUFG', expectedHost: 'mufg.com' },
     { input: 'KFin Technologies Limited', expectedShort: 'KFintech', expectedHost: 'kfintech.com' },
     { input: 'Karvy Fintech', expectedShort: 'KFintech', expectedHost: 'kfintech.com' },
     { input: 'Bigshare Services Pvt Ltd', expectedShort: 'Bigshare', expectedHost: 'bigshareonline.com' },
@@ -452,6 +455,56 @@ export async function runRegistrarConfigTestSuite() {
     getRegistrarLabel('DATAMATICS') === 'Datamatics',
     'Test 14f',
     'getRegistrarLabel("DATAMATICS") resolves "Datamatics"'
+  );
+  assert(
+    resolveRegistrarCode('Link Intime India') === 'MUFG',
+    'Test 14g',
+    'resolveRegistrarCode("Link Intime India") resolves MUFG'
+  );
+  assert(
+    resolveRegistrarCode('LinkinTime') === 'MUFG',
+    'Test 14h',
+    'resolveRegistrarCode("LinkinTime") resolves MUFG'
+  );
+  assert(
+    resolveRegistrarCode('MUFG') === 'MUFG',
+    'Test 14i',
+    'resolveRegistrarCode("MUFG") resolves MUFG'
+  );
+  assert(
+    getRegistrarLabel('LINK_INTIME') === 'MUFG',
+    'Test 14j',
+    'getRegistrarLabel("LINK_INTIME") resolves "MUFG"'
+  );
+  assert(
+    getRegistrarLabel('MUFG') === 'MUFG',
+    'Test 14k',
+    'getRegistrarLabel("MUFG") resolves "MUFG"'
+  );
+  assert(
+    getRegistrarLabel('Link Intime India') === 'MUFG',
+    'Test 14l',
+    'getRegistrarLabel("Link Intime India") resolves "MUFG"'
+  );
+  assert(
+    getRegistrarLabel('LinkinTime') === 'MUFG',
+    'Test 14m',
+    'getRegistrarLabel("LinkinTime") resolves "MUFG"'
+  );
+  assert(
+    normalizeRegistrarDisplayName('Link Intime India Pvt Ltd') === 'MUFG',
+    'Test 14n',
+    'normalizeRegistrarDisplayName("Link Intime India Pvt Ltd") returns MUFG'
+  );
+  assert(
+    normalizeRegistrarDisplayName('LinkinTime') === 'MUFG',
+    'Test 14o',
+    'normalizeRegistrarDisplayName("LinkinTime") returns MUFG'
+  );
+  assert(
+    normalizeRegistrarDisplayName('MUFG') === 'MUFG',
+    'Test 14p',
+    'normalizeRegistrarDisplayName("MUFG") returns MUFG'
   );
 
   console.log('==================================================');

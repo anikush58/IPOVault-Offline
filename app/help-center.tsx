@@ -72,7 +72,7 @@ const GUIDE_ARTICLES: GuideArticle[] = [
     icon: 'pie-chart',
     iconColor: '#F43F5E',
     iconBg: 'rgba(244, 63, 94, 0.12)',
-    infoNote: 'Allotments are finalized by official registrars (Link Intime, KFintech, Bigshare, Skyline) late in the evening.',
+    infoNote: 'Allotments are finalized by official registrars (MUFG, KFintech, Bigshare, Skyline) late in the evening.',
     steps: [
       { step: 1, title: 'Check Date', desc: 'Refer to the Allotment Date on the IPO card.' },
       { step: 2, title: 'Query Registrar', desc: 'IPOVault automatically queries registrar endpoints using your PAN/Application number.' },
@@ -196,10 +196,10 @@ const FAQ_LIST: FAQItem[] = [
 
 const REGISTRARS = [
   {
-    name: 'Link Intime India',
+    name: 'MUFG',
     phone: '+91 810 811 4949',
     email: 'ipo.helpdesk@linkintime.co.in',
-    website: 'https://linkintime.co.in/initial_offer/public-issues.html',
+    website: 'https://in.mpms.mufg.com/Initial_Offer/public-issues.html',
   },
   {
     name: 'KFin Technologies',

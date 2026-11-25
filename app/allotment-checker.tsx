@@ -4290,7 +4290,7 @@ export default function AllotmentCheckerScreen({ isTabScreen }: { isTabScreen?: 
                     ]}
                     numberOfLines={1}
                   >
-                    KFintech, MUFG, Link Intime
+                    KFintech, MUFG, Bigshare
                   </Text>
                 </View>
               </View>
