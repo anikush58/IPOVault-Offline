@@ -376,6 +376,36 @@ export async function checkBigshareCaptchaPresence(options?: {
   }
 }
 
+const PLACEHOLDER_REGISTRAR_STRINGS = new Set([
+  '',
+  'unknown',
+  'tbd',
+  'tba',
+  'n/a',
+  'na',
+  '-',
+  '--',
+  'none',
+  'null',
+  'undefined',
+  'not available',
+  'not applicable',
+  'registrar',
+  'registrar unavailable',
+]);
+
+export function isValidRegistrarName(registrarName?: string | null): boolean {
+  if (!registrarName || typeof registrarName !== 'string') return false;
+  return !PLACEHOLDER_REGISTRAR_STRINGS.has(registrarName.trim().toLowerCase());
+}
+
+export function formatCheckerRegistrarLabel(registrarName?: string | null): string {
+  if (!isValidRegistrarName(registrarName)) {
+    return 'Registrar unavailable';
+  }
+  return `Registrar: ${getRegistrarShortName(registrarName)}`;
+}
+
 /**
  * Resolves a concise, human-friendly registrar short name suitable for chips, badges, and subtitles.
  */
