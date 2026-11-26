@@ -10,5 +10,13 @@ service cloud.firestore {
         allow read, write: if request.auth != null && request.auth.uid == userId;
       }
     }
+
+    // IPOVault Remote App Configuration & Freemium Entitlements
+    // Publicly readable for all clients (offline-first fallback in client app).
+    // Gated against write access (managed by admin/console only).
+    match /app_config/freemium_entitlements {
+      allow read: if true;
+      allow write: if false;
+    }
   }
 }
