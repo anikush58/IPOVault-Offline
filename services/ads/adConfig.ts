@@ -69,11 +69,11 @@ export const ADMOB_PROD_IDS = {
   ANDROID_INTERSTITIAL:
     process.env.EXPO_PUBLIC_ADMOB_ANDROID_INTERSTITIAL ||
     process.env.EXPO_PUBLIC_ADMOB_INTERSTITIAL_ID ||
-    '',
+    'ca-app-pub-3768316467682663/4383186760',
   ANDROID_REWARDED:
     process.env.EXPO_PUBLIC_ADMOB_ANDROID_REWARDED ||
     process.env.EXPO_PUBLIC_ADMOB_REWARDED_ID ||
-    '',
+    'ca-app-pub-3768316467682663/7939288393',
 } as const;
 
 /**
@@ -296,9 +296,12 @@ export function isTestAdUnitId(adUnitId: string): boolean {
  * Verifies if an ad unit ID matches a registered production ad unit ID.
  */
 export function isProductionAdUnitId(adUnitId: string): boolean {
+  if (!adUnitId) return false;
   return (
     adUnitId === ADMOB_PROD_IDS.ANDROID_BANNER ||
-    adUnitId === ADMOB_PROD_IDS.ANDROID_NATIVE
+    adUnitId === ADMOB_PROD_IDS.ANDROID_NATIVE ||
+    adUnitId === ADMOB_PROD_IDS.ANDROID_INTERSTITIAL ||
+    adUnitId === ADMOB_PROD_IDS.ANDROID_REWARDED
   );
 }
 
