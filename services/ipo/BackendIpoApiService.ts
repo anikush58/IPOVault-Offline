@@ -27,6 +27,8 @@ export class BackendIpoApiService {
   private apiClient: ApiClient;
   private inFlightListRequest: Promise<BackendIpo[]> | null = null;
   private inMemoryListCache: { data: BackendIpo[]; timestamp: number } | null = null;
+  private inFlightAllotmentOutRequest: Promise<BackendIpo[]> | null = null;
+  private inMemoryAllotmentOutCache: { data: BackendIpo[]; timestamp: number } | null = null;
   private readonly CACHE_TTL_MS = 60 * 1000; // 60s memory cache
 
   constructor(baseUrl?: string) {
@@ -41,6 +43,121 @@ export class BackendIpoApiService {
    */
   public getCachedIpos(): BackendIpo[] | null {
     return this.inMemoryListCache?.data || null;
+  }
+
+  public getCachedAllotmentOutIpos(): BackendIpo[] | null {
+    return this.inMemoryAllotmentOutCache?.data || null;
+  }
+
+  public async listAllotmentOutIpos(
+    filter?: BackendIpoListFilter,
+    options?: { forceRefresh?: boolean },
+  ): Promise<BackendIpo[]> {
+    const isUnfiltered = !filter || Object.keys(filter).length === 0;
+
+    if (
+      isUnfiltered &&
+      !options?.forceRefresh &&
+      this.inMemoryAllotmentOutCache &&
+      Date.now() - this.inMemoryAllotmentOutCache.timestamp < this.CACHE_TTL_MS
+    ) {
+      return this.inMemoryAllotmentOutCache.data;
+    }
+
+    if (isUnfiltered && !options?.forceRefresh && this.inFlightAllotmentOutRequest) {
+      return this.inFlightAllotmentOutRequest;
+    }
+
+    const fetchPromise = (async (): Promise<BackendIpo[]> => {
+      try {
+        const queryParams: Record<string, string | number> = {
+          limit: 100,
+          ...(filter as Record<string, string | number>),
+        };
+        const res = await this.apiClient.get<
+          BackendIpo[] | { items: BackendIpo[] }
+        >(ENDPOINTS.ALLOTMENT_OUT, queryParams);
+
+        if (!res.data) {
+          return this.inMemoryAllotmentOutCache?.data || [];
+        }
+
+        const items: BackendIpo[] = Array.isArray(res.data)
+          ? [...res.data]
+          : typeof res.data === 'object' &&
+              'items' in res.data &&
+              Array.isArray((res.data as any).items)
+            ? [...(res.data as any).items]
+            : [];
+
+        if (
+          !filter?.page &&
+          res.meta &&
+          typeof (res.meta as any).totalPages === 'number' &&
+          (res.meta as any).totalPages > 1
+        ) {
+          const totalPages = (res.meta as any).totalPages;
+          const pagePromises = [];
+          for (let p = 2; p <= totalPages; p++) {
+            pagePromises.push(
+              this.apiClient.get<BackendIpo[] | { items: BackendIpo[] }>(
+                ENDPOINTS.ALLOTMENT_OUT,
+                { ...queryParams, page: p },
+              ),
+            );
+          }
+          const pagedResults = await Promise.all(pagePromises);
+          for (const pageRes of pagedResults) {
+            if (pageRes.data && Array.isArray(pageRes.data)) {
+              items.push(...pageRes.data);
+            } else if (
+              pageRes.data &&
+              typeof pageRes.data === 'object' &&
+              'items' in pageRes.data &&
+              Array.isArray((pageRes.data as any).items)
+            ) {
+              items.push(...(pageRes.data as any).items);
+            }
+          }
+        }
+
+        const seen = new Set<string>();
+        const deduplicated: BackendIpo[] = [];
+        for (const item of items) {
+          const key = item.id || item.symbol;
+          if (key && !seen.has(key)) {
+            seen.add(key);
+            deduplicated.push(item);
+          } else if (!key) {
+            deduplicated.push(item);
+          }
+        }
+
+        const normalized = deduplicated.map(normalizeBackendIpo);
+        if (isUnfiltered) {
+          this.inMemoryAllotmentOutCache = {
+            data: normalized,
+            timestamp: Date.now(),
+          };
+        }
+        return normalized;
+      } catch (err) {
+        if (this.inMemoryAllotmentOutCache?.data) {
+          return this.inMemoryAllotmentOutCache.data;
+        }
+        throw err;
+      } finally {
+        if (isUnfiltered) {
+          this.inFlightAllotmentOutRequest = null;
+        }
+      }
+    })();
+
+    if (isUnfiltered) {
+      this.inFlightAllotmentOutRequest = fetchPromise;
+    }
+
+    return fetchPromise;
   }
 
   public async listBackendIpos(

@@ -34,6 +34,7 @@ import { IOSToggle } from '@/components/ui/IOSToggle';
 import { ScoopedBottomSheet } from '@/components/ui/ScoopedBottomSheet';
 import { Tabs } from '@/components/ui/Tabs';
 import { NativeAdCard } from '@/components/ads/NativeAdCard';
+import { AdBannerSlot } from '@/components/ads/AdBannerSlot';
 import { backendIpoApiService } from '@/services/ipo/BackendIpoApiService';
 import { BackendIpo } from '@/types/backend-ipo';
 import { useAppExperience } from '@/context/AppExperienceContext';
@@ -1560,6 +1561,9 @@ export default function NewIposScreen() {
                     data={listData}
                     keyExtractor={keyExtractor}
                     renderItem={renderItem}
+                    ListHeaderComponent={
+                      <AdBannerSlot placement="ipo_hub" style={{ marginHorizontal: 16, marginBottom: 8 }} />
+                    }
                     contentContainerStyle={{
                       paddingTop: listTopPad,
                       paddingBottom: Math.max(insets.bottom + 85, 100),

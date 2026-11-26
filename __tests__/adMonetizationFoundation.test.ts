@@ -15,6 +15,8 @@ import {
   ADMOB_PROD_IDS,
   getBannerAdUnitId,
   getNativeAdUnitId,
+  getInterstitialAdUnitId,
+  getRewardedAdUnitId,
   isTestAdUnitId,
   isProductionAdUnitId,
   shouldUseProductionAds,
@@ -84,6 +86,14 @@ async function runTests() {
     'Production Native Unit ID configured correctly'
   );
   assert(
+    ADMOB_PROD_IDS.ANDROID_INTERSTITIAL === 'ca-app-pub-3768316467682663/4383186760',
+    'Production Interstitial Unit ID configured correctly'
+  );
+  assert(
+    ADMOB_PROD_IDS.ANDROID_REWARDED === 'ca-app-pub-3768316467682663/7939288393',
+    'Production Rewarded Unit ID configured correctly'
+  );
+  assert(
     shouldUseProductionAds() === false,
     'Production ads are strictly gated off in automated tests and dev runtimes'
   );
@@ -96,6 +106,14 @@ async function runTests() {
     'Production native ID is strictly not recognized as a test ID'
   );
   assert(
+    !isTestAdUnitId(ADMOB_PROD_IDS.ANDROID_INTERSTITIAL),
+    'Production interstitial ID is strictly not recognized as a test ID'
+  );
+  assert(
+    !isTestAdUnitId(ADMOB_PROD_IDS.ANDROID_REWARDED),
+    'Production rewarded ID is strictly not recognized as a test ID'
+  );
+  assert(
     isProductionAdUnitId(ADMOB_PROD_IDS.ANDROID_BANNER),
     'Identifies production banner unit ID'
   );
@@ -104,12 +122,28 @@ async function runTests() {
     'Identifies production native unit ID'
   );
   assert(
+    isProductionAdUnitId(ADMOB_PROD_IDS.ANDROID_INTERSTITIAL),
+    'Identifies production interstitial unit ID'
+  );
+  assert(
+    isProductionAdUnitId(ADMOB_PROD_IDS.ANDROID_REWARDED),
+    'Identifies production rewarded unit ID'
+  );
+  assert(
     getBannerAdUnitId(true) === ADMOB_PROD_IDS.ANDROID_BANNER,
     'Banner getter resolves to production ID when production mode is forced in test runner'
   );
   assert(
     getNativeAdUnitId(true) === ADMOB_PROD_IDS.ANDROID_NATIVE,
     'Native getter resolves to production ID when production mode is forced in test runner'
+  );
+  assert(
+    getInterstitialAdUnitId(true) === ADMOB_PROD_IDS.ANDROID_INTERSTITIAL,
+    'Interstitial getter resolves to production ID when production mode is forced in test runner'
+  );
+  assert(
+    getRewardedAdUnitId(true) === ADMOB_PROD_IDS.ANDROID_REWARDED,
+    'Rewarded getter resolves to production ID when production mode is forced in test runner'
   );
 
   // 1.4 Ad Unit ID Format Validation & Fail-Closed Behavior
@@ -148,6 +182,21 @@ async function runTests() {
   assert(
     easJson?.build?.production?.env?.EXPO_PUBLIC_USE_PROD_ADS === 'true',
     'EAS production build explicitly enables production ads'
+  );
+  assert(
+    easJson?.build?.production?.env?.EXPO_PUBLIC_ADMOB_ANDROID_INTERSTITIAL ===
+      'ca-app-pub-3768316467682663/4383186760',
+    'EAS production build sets production interstitial ad unit ID'
+  );
+  assert(
+    easJson?.build?.production?.env?.EXPO_PUBLIC_ADMOB_ANDROID_REWARDED ===
+      'ca-app-pub-3768316467682663/7939288393',
+    'EAS production build sets production rewarded ad unit ID'
+  );
+  assert(
+    easJson?.build?.production?.env?.EXPO_PUBLIC_ADMOB_ANDROID_BANNER ===
+      'ca-app-pub-3768316467682663/2708744108',
+    'EAS production build sets production banner ad unit ID'
   );
   assert(
     easJson?.build?.['production-apk']?.env?.EXPO_PUBLIC_USE_PROD_ADS === 'true',

@@ -131,7 +131,6 @@ export const IPOCard = React.memo(function IPOCard({ ipo, onPress, onToggleFavor
   const ipoId = ipo.id;
 
   const ipoApps = React.useMemo(() => {
-    if (!isPro) return [];
     return (applications || []).filter((a) => {
       if (a.status === 'Cancelled') return false;
       if (ipoId && a.ipo_id === ipoId) return true;
@@ -139,11 +138,10 @@ export const IPOCard = React.memo(function IPOCard({ ipo, onPress, onToggleFavor
       if (ipoCompName && a.ipo_name && a.ipo_name.trim().toLowerCase() === ipoCompName) return true;
       return false;
     });
-  }, [isPro, applications, ipoId, ipoSymbol, ipoCompName]);
+  }, [applications, ipoId, ipoSymbol, ipoCompName]);
 
-  const appliedCount = isPro ? ipoApps.length : 0;
+  const appliedCount = ipoApps.length;
   const allottedCount = React.useMemo(() => {
-    if (!isPro) return 0;
     return ipoApps.filter(
       (a) =>
         a.status === 'Allotted' ||
@@ -151,7 +149,7 @@ export const IPOCard = React.memo(function IPOCard({ ipo, onPress, onToggleFavor
         a.status === 'Holding' ||
         a.status === 'Sold'
     ).length;
-  }, [isPro, ipoApps]);
+  }, [ipoApps]);
 
   // Format Price Band
   const priceBandText = React.useMemo(() => {
@@ -290,14 +288,16 @@ export const IPOCard = React.memo(function IPOCard({ ipo, onPress, onToggleFavor
   let dateColColor = colors.foreground;
 
   if (isListed) {
-    dateColLabel = isPro ? 'Allotted' : 'Listing Date';
-    dateColValue = isPro ? `${allottedCount}` : formatSingleDate(ipo.listing_date);
-    if (isPro && allottedCount > 0) {
+    const showTracking = isPro || appliedCount > 0;
+    dateColLabel = showTracking ? 'Allotted' : 'Listing Date';
+    dateColValue = showTracking ? `${allottedCount}` : formatSingleDate(ipo.listing_date);
+    if (showTracking && allottedCount > 0) {
       dateColColor = '#10B981';
     }
   } else if (isClosed) {
-    dateColLabel = isPro ? 'Applied' : 'Allotment Date';
-    dateColValue = isPro ? `${appliedCount}` : formatSingleDate(ipo.allotment_date);
+    const showTracking = isPro || appliedCount > 0;
+    dateColLabel = showTracking ? 'Applied' : 'Allotment Date';
+    dateColValue = showTracking ? `${appliedCount}` : formatSingleDate(ipo.allotment_date);
   }
 
   // Button Label & Action

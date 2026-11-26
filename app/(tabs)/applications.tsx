@@ -32,7 +32,9 @@ import { FilterSheet } from '@/components/FilterSheet';
 import { UpdateApplicationModal } from '@/components/UpdateApplicationModal';
 import { ApplicationsOverviewCard } from '@/components/ApplicationsOverviewCard';
 import { ApplicationsSkeleton } from '@/components/applications/ApplicationsSkeleton';
-import { ProFeatureBanner } from '@/components/experience/ProFeatureBanner';
+import { useEntitlements } from '@/hooks/useEntitlements';
+import { useProGate } from '@/hooks/useProGate';
+import { ProGateSheet } from '@/components/gates/ProGateSheet';
 import { useAppExperience } from '@/context/AppExperienceContext';
 import { FeatureFlags } from '@/constants/FeatureFlags';
 type TabKey = 'Applied' | 'Allotted' | 'Holding' | 'Sold' | 'Not Allotted';
@@ -72,6 +74,8 @@ function ApplicationsScreenContent() {
   const isDark = resolvedScheme === 'dark';
   const router = useRouter();
   const { applications, isLoading, refresh, updateBulkApplications, toggleFavorite, updateApplication } = useDB();
+  const { isPro, usage } = useEntitlements();
+  const { isGateVisible, gatedFeature, closeGate, onRewardedSuccess } = useProGate();
   const insets = useSafeAreaInsets();
   const topPad = Platform.OS === 'web' ? 67 : insets.top;
 
@@ -522,7 +526,29 @@ function ApplicationsScreenContent() {
         <View style={styles.header}>
           <View style={{ flex: 1, justifyContent: 'center' }}>
             <Text style={[styles.headerEyebrow, { color: colors.primary }]}>IPO</Text>
-            <Text style={[styles.headerTitle, { color: colors.foreground }]}>Applications</Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+              <Text style={[styles.headerTitle, { color: colors.foreground }]}>Applications</Text>
+              {!isPro && (
+                <View
+                  style={[
+                    styles.usageBadge,
+                    {
+                      backgroundColor: isDark ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.05)',
+                      borderColor: usage.applications.isAtLimit ? '#EF4444' : colors.border,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.usageBadgeText,
+                      { color: usage.applications.isAtLimit ? '#EF4444' : colors.mutedForeground },
+                    ]}
+                  >
+                    {usage.applications.current} / {usage.applications.max} Tracked
+                  </Text>
+                </View>
+              )}
+            </View>
           </View>
           <View style={styles.headerActions}>
             <IconButton
@@ -663,8 +689,6 @@ function ApplicationsScreenContent() {
           <View>
             {/* Animated search spacer to shift content down seamlessly */}
             <Animated.View style={{ height: searchSpacerHeight }} />
-
-            <ProFeatureBanner featureName="Applications Management" />
 
             <View
               onLayout={(e) => {
@@ -980,6 +1004,13 @@ function ApplicationsScreenContent() {
         }}
         onClose={() => setShowFilter(false)}
       />
+
+      <ProGateSheet
+        visible={isGateVisible}
+        feature={gatedFeature}
+        onClose={closeGate}
+        onRewardedSuccess={onRewardedSuccess}
+      />
     </View>
   );
 }
@@ -1223,25 +1254,18 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontFamily: 'GoogleSansFlex_700Bold',
   },
+  usageBadge: {
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 8,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  usageBadgeText: {
+    fontSize: 11,
+    fontFamily: 'GoogleSansFlex_600SemiBold',
+  },
 });
 
 export default function ApplicationsScreen() {
-  const { isNonPro, isLoading: isExperienceLoading } = useAppExperience();
-  const router = useRouter();
-
-  useEffect(() => {
-    if (!isExperienceLoading && isNonPro) {
-      if (typeof (router as any).navigate === 'function') {
-        (router as any).navigate('/(tabs)/ipos');
-      } else {
-        router.replace('/(tabs)/ipos');
-      }
-    }
-  }, [isNonPro, isExperienceLoading, router]);
-
-  if (isNonPro) {
-    return null;
-  }
-
   return <ApplicationsScreenContent />;
 }

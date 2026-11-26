@@ -7,13 +7,14 @@ export interface RegistrarConfig {
 
 export const REGISTRAR_CONFIGS: RegistrarConfig[] = [
   {
-    name: 'MUFG Intime India (formerly Link Intime)',
+    name: 'MUFG',
     keywords: [
       'MUFG',
       'MUFG_INTIME',
       'MUFG INTIME',
       'LINK INTIME',
       'LINKINTIME',
+      'LINK IN TIME',
       'LINK',
       'INTIME',
       'LINK INTIME INDIA PVT LTD',
@@ -376,6 +377,36 @@ export async function checkBigshareCaptchaPresence(options?: {
   }
 }
 
+const PLACEHOLDER_REGISTRAR_STRINGS = new Set([
+  '',
+  'unknown',
+  'tbd',
+  'tba',
+  'n/a',
+  'na',
+  '-',
+  '--',
+  'none',
+  'null',
+  'undefined',
+  'not available',
+  'not applicable',
+  'registrar',
+  'registrar unavailable',
+]);
+
+export function isValidRegistrarName(registrarName?: string | null): boolean {
+  if (!registrarName || typeof registrarName !== 'string') return false;
+  return !PLACEHOLDER_REGISTRAR_STRINGS.has(registrarName.trim().toLowerCase());
+}
+
+export function formatCheckerRegistrarLabel(registrarName?: string | null): string {
+  if (!isValidRegistrarName(registrarName)) {
+    return 'Registrar unavailable';
+  }
+  return `Registrar: ${getRegistrarShortName(registrarName)}`;
+}
+
 /**
  * Resolves a concise, human-friendly registrar short name suitable for chips, badges, and subtitles.
  */
@@ -385,7 +416,7 @@ export function getRegistrarShortName(registrarName?: string | null): string {
   const upper = (cfg.name || registrarName).toUpperCase();
   const rawUpper = registrarName.trim().toUpperCase();
 
-  if (upper.includes('LINK') || upper.includes('MUFG') || rawUpper.includes('LINK') || rawUpper.includes('MUFG')) return 'Link Intime';
+  if (upper.includes('LINK') || upper.includes('MUFG') || rawUpper.includes('LINK') || rawUpper.includes('MUFG')) return 'MUFG';
   if (upper.includes('KFIN') || rawUpper.includes('KFIN') || rawUpper.includes('KARVY')) return 'KFintech';
   if (upper.includes('BIGSHARE') || rawUpper.includes('BIGSHARE')) return 'Bigshare';
   if (upper.includes('CAMEO') || rawUpper.includes('CAMEO')) return 'Cameo';
@@ -411,6 +442,18 @@ export function getRegistrarShortName(registrarName?: string | null): string {
   // Fallback to first 2 words if longer
   const words = registrarName.trim().split(/\s+/);
   return words.length > 2 ? words.slice(0, 2).join(' ') : registrarName.trim();
+}
+
+/**
+ * Normalizes registrar display names (e.g. rebranding Link Intime / LinkinTime to MUFG).
+ */
+export function normalizeRegistrarDisplayName(registrarName?: string | null): string {
+  if (!registrarName || !registrarName.trim()) return 'Registrar unavailable';
+  const upper = registrarName.trim().toUpperCase();
+  if (upper.includes('LINK') || upper.includes('MUFG')) {
+    return 'MUFG';
+  }
+  return registrarName.trim();
 }
 
 /**

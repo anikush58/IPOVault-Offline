@@ -84,6 +84,7 @@ class UserEntitlementService {
   private lastTransition: EntitlementTransitionEvent | null = null;
   private knownProIdentifiers: Set<string> = new Set();
   private registryLoaded = false;
+  private devOverrideTier: UserEntitlementTier | null = null;
 
   constructor(baseUrl?: string) {
     const defaultUrl = baseUrl || API_BASE_URL;
@@ -426,6 +427,9 @@ class UserEntitlementService {
    * Synchronous check if current user holds active Pro entitlement.
    */
   public get isPro(): boolean {
+    if (this.devOverrideTier !== null) {
+      return this.devOverrideTier === 'PRO';
+    }
     return this.currentState.tier === 'PRO';
   }
 
@@ -433,6 +437,9 @@ class UserEntitlementService {
    * Synchronous getter for current tier.
    */
   public get tier(): UserEntitlementTier {
+    if (this.devOverrideTier !== null) {
+      return this.devOverrideTier;
+    }
     return this.currentState.tier;
   }
 
@@ -447,7 +454,22 @@ class UserEntitlementService {
    * Synchronous getter for current state snapshot.
    */
   public getCurrentState(): UserEntitlementState {
+    if (this.devOverrideTier !== null) {
+      return {
+        ...this.currentState,
+        tier: this.devOverrideTier,
+        isPro: this.devOverrideTier === 'PRO',
+      };
+    }
     return { ...this.currentState };
+  }
+
+  /**
+   * Dev-only helper to override tier in-memory without corrupting persisted entitlement
+   */
+  public setDevTierOverride(override: UserEntitlementTier | null): void {
+    this.devOverrideTier = override;
+    this.notifyListeners();
   }
 
   /**
@@ -1033,9 +1055,10 @@ class UserEntitlementService {
   }
 
   private notifyListeners() {
+    const state = this.getCurrentState();
     this.listeners.forEach((listener) => {
       try {
-        listener(this.currentState);
+        listener(state);
       } catch (err) {
         console.error('[UserEntitlementService] Listener error:', err);
       }

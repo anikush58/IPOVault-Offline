@@ -40,6 +40,8 @@ import {
 } from '@/utils/bulkApplyUtils';
 import { isCustomAvatarUrl } from '@/utils/avatarUtils';
 import { safeAsyncStorage } from '@/utils/safeAsyncStorage';
+import { useProGate } from '@/hooks/useProGate';
+import { ProGateSheet } from '@/components/gates/ProGateSheet';
 import {
   IpoCategory,
   CATEGORY_OPTIONS,
@@ -101,6 +103,7 @@ function BulkApplyScreenContent() {
   const db = useSQLiteContext();
   const { showError, showSuccess, showDialog } = useDialog();
   const { ipos, users, bankAccounts, applications, addBulkApplications } = useDB();
+  const { isGateVisible, gatedFeature, closeGate, onRewardedSuccess, requireApplicationCapacity } = useProGate();
 
   const scrollY = useRef(new Animated.Value(0)).current;
 
@@ -503,6 +506,15 @@ function BulkApplyScreenContent() {
     });
     if (!val.valid) {
       showError('Invalid Application', val.error || `Invalid bid for ${CATEGORY_OPTIONS[bulkCategory].shortLabel} category.`);
+      return;
+    }
+
+    const batchCount = selectedUserIds.size;
+    let allowed = false;
+    requireApplicationCapacity(() => {
+      allowed = true;
+    }, batchCount);
+    if (!allowed) {
       return;
     }
 
@@ -1534,6 +1546,13 @@ function BulkApplyScreenContent() {
           </View>
         </View>
       </Modal>
+
+      <ProGateSheet
+        visible={isGateVisible}
+        feature={gatedFeature}
+        onClose={closeGate}
+        onRewardedSuccess={onRewardedSuccess}
+      />
     </View>
   );
 }

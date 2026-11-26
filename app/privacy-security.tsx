@@ -141,7 +141,7 @@ export default function PrivacySecurityScreen() {
                 Official Registrar Matching
               </Text>
               <Text style={[styles.featureDesc, { color: colors.mutedForeground, marginTop: 4 }]}>
-                When you check allotment status, your PAN is transmitted directly to official SEBI-registered registrar servers (Link Intime, KFintech, Bigshare) over secure HTTPS to fetch your allotment result. Queries are never stored or logged externally.
+                When you check allotment status, your PAN is transmitted directly to official SEBI-registered registrar servers (MUFG, KFintech, Bigshare) over secure HTTPS to fetch your allotment result. Queries are never stored or logged externally.
               </Text>
             </View>
           </View>

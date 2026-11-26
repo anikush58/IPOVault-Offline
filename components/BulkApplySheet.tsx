@@ -31,6 +31,8 @@ import { safeRunAsync } from '@/utils/sqliteDebug';
 import { startPerfTimer } from '@/utils/performanceMetrics';
 import { isIpoAvailableForBulkApply } from '@/utils/bulkApplyUtils';
 import { isCustomAvatarUrl } from '@/utils/avatarUtils';
+import { useProGate } from '@/hooks/useProGate';
+import { ProGateSheet } from '@/components/gates/ProGateSheet';
 
 import { calculateNormalizedIPOStatus } from '@/services/ipo/statusNormalizer';
 import {
@@ -158,6 +160,7 @@ export function BulkApplySheet({ visible, onClose }: Props) {
   const db = useSQLiteContext();
   const { ipos, users, applications, bankAccounts, addBulkApplications } = useDB();
   const { showError } = useDialog();
+  const { isGateVisible, gatedFeature, closeGate, onRewardedSuccess, requireApplicationCapacity } = useProGate();
 
   const [bulkIPOId, setBulkIPOId] = useState<string | null>(null);
   const [bulkBankName, setBulkBankName] = useState<string | null>(null);
@@ -510,6 +513,15 @@ export function BulkApplySheet({ visible, onClose }: Props) {
       return;
     }
 
+    const batchCount = selectedUserIds.size;
+    let allowed = false;
+    requireApplicationCapacity(() => {
+      allowed = true;
+    }, batchCount);
+    if (!allowed) {
+      return;
+    }
+
     const opId = `bulk_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
     const t0 = typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now();
     console.log(`[BulkApply Trace:${opId}] 1. Submit button registered (${selectedUserIds.size} applicant(s), IPO: ${selectedIPO.ipo_name || selectedIPO.id}, Category: ${bulkCategory}, Lots: ${bulkLots})`);
@@ -706,7 +718,8 @@ export function BulkApplySheet({ visible, onClose }: Props) {
   if (!visible) return null;
 
   return (
-    <ScoopedBottomSheet
+    <>
+      <ScoopedBottomSheet
       visible={visible}
       onClose={onClose}
       maxHeight="92%"
@@ -1109,6 +1122,14 @@ export function BulkApplySheet({ visible, onClose }: Props) {
           </TouchableOpacity>
         </View>
       </ScoopedBottomSheet>
+
+      <ProGateSheet
+        visible={isGateVisible}
+        feature={gatedFeature}
+        onClose={closeGate}
+        onRewardedSuccess={onRewardedSuccess}
+      />
+    </>
   );
 }
 

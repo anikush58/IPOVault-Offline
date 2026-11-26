@@ -46,6 +46,10 @@ import { useTheme } from '@/context/ThemeContext';
 import { useColors } from '@/hooks/useColors';
 import { BannerAdView } from '@/components/ads/BannerAdView';
 import { useAppExperience } from '@/context/AppExperienceContext';
+import { useEntitlements } from '@/hooks/useEntitlements';
+import { useProGate } from '@/hooks/useProGate';
+import { ProGateSheet } from '@/components/gates/ProGateSheet';
+import { adManager } from '@/services/ads/adManager';
 import { resolveCanonicalBrokerUserId } from '@/utils/brokerMatching';
 import { backendSyncEmitter } from '@/services/ipo/BackendSyncEmitter';
 import {
@@ -56,11 +60,13 @@ import {
 import { panSyncService } from '@/services/allotment/PanSyncService';
 import {
   checkBigshareCaptchaPresence,
+  formatCheckerRegistrarLabel,
   getRegistrarConfig,
   getRegistrarShortName,
   getRegistrarDomain,
   getRegistrarWebsite,
   isAutomatedCheckSupported,
+  isValidRegistrarName,
 } from '@/services/allotment/registrarConfig';
 import {
   AllotmentHistoryItem,
@@ -107,10 +113,9 @@ import { getCachedBackendIpos, saveBackendIposToCache } from '@/services/ipo/ipo
 
 import {
   AllotmentCheckerIpoItem,
+  filterAndSortCheckerIpos,
   isBackendIpoAllotmentEligible,
-  isIpoWithin30Days,
   normalizeBackendIpoForChecker,
-  sortCheckerIposByAllotmentRecency,
 } from '@/services/allotment/allotmentCheckerIpoSource';
 
 export const APP_DEBUG_BUILD = 'AC-DIAG-20260907-1640';
@@ -1039,7 +1044,9 @@ const ConfettiContainer = () => {
 // ==========================================
 
 // Global warm cache across component remounts
+const ALLOTMENT_OUT_IPOS_CACHE_STORAGE_KEY = '@ipovault_cached_allotment_out_ipos_v1';
 const ALLOTMENT_IPOS_CACHE_STORAGE_KEY = '@ipovault_cached_allotment_backend_ipos_v1';
+let _sharedAllotmentOutIposCache: BackendIpo[] | null = null;
 let _sharedAllotmentIposCache: BackendIpo[] = [];
 
 export default function AllotmentCheckerScreen({ isTabScreen }: { isTabScreen?: boolean } = {}) {
@@ -1047,6 +1054,8 @@ export default function AllotmentCheckerScreen({ isTabScreen }: { isTabScreen?: 
   const { resolvedScheme } = useTheme();
   const isDark = resolvedScheme === 'dark';
   const { isNonPro } = useAppExperience();
+  const { canBulkCheckAllotment } = useEntitlements();
+  const { isGateVisible, gatedFeature, openGate, closeGate, onRewardedSuccess } = useProGate();
   const isPrimaryTab = Boolean(isTabScreen && isNonPro);
   const router = useRouter();
   const params = useLocalSearchParams<{ ipoId?: string; id?: string }>();
@@ -1167,7 +1176,18 @@ export default function AllotmentCheckerScreen({ isTabScreen }: { isTabScreen?: 
     return resolveCanonicalBrokerUserId(user, users);
   }, [user, users]);
 
-  // Backend-published IPOs state (hydrated synchronously from warm memory if available)
+  // Primary Allotment-Out IPOs state (sourced from /api/v1/ipos/allotment-out)
+  const [allotmentOutIpos, setAllotmentOutIpos] = useState<BackendIpo[] | null>(() => {
+    if (_sharedAllotmentOutIposCache !== null) return _sharedAllotmentOutIposCache;
+    const cachedOut = backendIpoApiService.getCachedAllotmentOutIpos();
+    if (cachedOut) {
+      _sharedAllotmentOutIposCache = cachedOut;
+      return cachedOut;
+    }
+    return null;
+  });
+
+  // Backend-published IPOs state (offline / SQLite fallback + deep-link lookup)
   const [backendIpos, setBackendIpos] = useState<BackendIpo[]>(() => {
     if (_sharedAllotmentIposCache.length > 0) return _sharedAllotmentIposCache;
     const serviceCache = backendIpoApiService.getCachedIpos();
@@ -1181,13 +1201,26 @@ export default function AllotmentCheckerScreen({ isTabScreen }: { isTabScreen?: 
   const [directSelectedIpo, setDirectSelectedIpo] = useState<AllotmentCheckerIpoItem | null>(null);
   const [ipoSearchQuery, setIpoSearchQuery] = useState('');
 
-  // Immediate offline-first hydration from SQLite & persistent storage
+  // Immediate offline-first hydration from cached allotment-out list, SQLite & persistent storage
   useEffect(() => {
     let isMounted = true;
     const hydrateLocalCache = async () => {
+      if (_sharedAllotmentOutIposCache === null) {
+        try {
+          const rawOut = await safeAsyncStorage.getItem(ALLOTMENT_OUT_IPOS_CACHE_STORAGE_KEY);
+          if (isMounted && rawOut) {
+            const parsedOut = JSON.parse(rawOut);
+            if (Array.isArray(parsedOut)) {
+              _sharedAllotmentOutIposCache = parsedOut;
+              setAllotmentOutIpos(parsedOut);
+            }
+          }
+        } catch {}
+      }
+
       if (_sharedAllotmentIposCache.length > 0) return;
 
-      // Tier 1: Local SQLite ipo_master table (near-instant 1-3ms)
+      // Tier 1: Local SQLite ipo_master table (near-instant 1-3ms fallback)
       try {
         if (db) {
           const sqliteCached = await getCachedBackendIpos(db);
@@ -1230,16 +1263,37 @@ export default function AllotmentCheckerScreen({ isTabScreen }: { isTabScreen?: 
   const fetchPublishedIpos = useCallback(
     async (options?: { forceRefresh?: boolean }) => {
       try {
-        if (_sharedAllotmentIposCache.length === 0 && backendIpos.length === 0) {
+        if (_sharedAllotmentOutIposCache === null && _sharedAllotmentIposCache.length === 0 && backendIpos.length === 0) {
           setIsLoadingPublishedIpos(true);
         }
+
+        // Primary source: dedicated /api/v1/ipos/allotment-out endpoint
+        try {
+          const allotmentOutItems = await backendIpoApiService.listAllotmentOutIpos(undefined, options);
+          _sharedAllotmentOutIposCache = allotmentOutItems;
+          setAllotmentOutIpos(allotmentOutItems);
+          addLog(`Loaded ${allotmentOutItems.length} checkable IPOs from /allotment-out`, 'info');
+          safeAsyncStorage
+            .setItem(ALLOTMENT_OUT_IPOS_CACHE_STORAGE_KEY, JSON.stringify(allotmentOutItems))
+            .catch(() => {});
+          if (db && allotmentOutItems.length > 0) {
+            saveBackendIposToCache(db, allotmentOutItems).catch(() => {});
+          }
+          return;
+        } catch (allotmentOutErr: any) {
+          addLog(
+            `/allotment-out unavailable (${allotmentOutErr?.message || String(allotmentOutErr)}), falling back to full IPO cache`,
+            'warn',
+          );
+        }
+
+        // Fallback: full published IPO list when /allotment-out is unavailable
         const items = await backendIpoApiService.listBackendIpos(undefined, options);
         if (items && items.length > 0) {
           _sharedAllotmentIposCache = items;
           setBackendIpos(items);
-          addLog(`Loaded ${items.length} published IPOs from backend`, 'info');
+          addLog(`Loaded ${items.length} published IPOs from fallback /ipos`, 'info');
 
-          // Asynchronously persist to SQLite and AsyncStorage for future instant loads
           if (db) {
             saveBackendIposToCache(db, items).catch(() => {});
           }
@@ -1453,12 +1507,14 @@ export default function AllotmentCheckerScreen({ isTabScreen }: { isTabScreen?: 
   // Polling ref for cleanup
   const pollIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
-  // Published backend IPOs filtered for allotment checking eligibility and within last 30 days, sorted by recency
+  // Published backend IPOs filtered for allotment checking eligibility, valid registrar, deduplicated and within last 30 days
   const selectableIpos = useMemo((): AllotmentCheckerIpoItem[] => {
-    const eligible = backendIpos.filter((b) => isBackendIpoAllotmentEligible(b) && isIpoWithin30Days(b));
-    const sorted = sortCheckerIposByAllotmentRecency(eligible);
-    return sorted.map(normalizeBackendIpoForChecker);
-  }, [backendIpos]);
+    const useAllotmentOut = allotmentOutIpos !== null;
+    const source = useAllotmentOut ? allotmentOutIpos : backendIpos;
+    return filterAndSortCheckerIpos(source, {
+      fromAllotmentOutEndpoint: useAllotmentOut,
+    }).map(normalizeBackendIpoForChecker);
+  }, [allotmentOutIpos, backendIpos]);
 
   // Top 4 latest IPOs for one-tap Quick Check
   const quickCheckIpos = useMemo((): AllotmentCheckerIpoItem[] => {
@@ -1485,7 +1541,8 @@ export default function AllotmentCheckerScreen({ isTabScreen }: { isTabScreen?: 
     if (fromSelectable) {
       item = { ...fromSelectable };
     } else {
-      const fromAllBackend = backendIpos.find((i) => i.id === selectedIpoId);
+      const fromAllOut = allotmentOutIpos?.find((i) => i.id === selectedIpoId);
+      const fromAllBackend = fromAllOut || backendIpos.find((i) => i.id === selectedIpoId);
       if (fromAllBackend) {
         item = normalizeBackendIpoForChecker(fromAllBackend);
       } else if (directSelectedIpo && directSelectedIpo.id === selectedIpoId) {
@@ -1504,16 +1561,16 @@ export default function AllotmentCheckerScreen({ isTabScreen }: { isTabScreen?: 
       }
     }
     return item;
-  }, [selectedIpoId, selectableIpos, backendIpos, directSelectedIpo, ipos]);
+  }, [selectedIpoId, selectableIpos, allotmentOutIpos, backendIpos, directSelectedIpo, ipos]);
 
-  // Effective registrar resolution (falls back to keyword matching / registrarConfig when empty)
+  // Effective registrar resolution — never fabricates a registrar when none is present
   const effectiveRegistrar = useMemo(() => {
     if (!selectedIpo) return '';
-    const cfg = getRegistrarConfig(selectedIpo.registrar || selectedIpo.ipo_name);
-    if (cfg.name !== 'Official Portal') {
-      return cfg.name;
+    if (!isValidRegistrarName(selectedIpo.registrar)) {
+      return 'Registrar unavailable';
     }
-    return 'Link Intime India Private Ltd';
+    const cfg = getRegistrarConfig(selectedIpo.registrar);
+    return cfg.name !== 'Official Portal' ? cfg.name : selectedIpo.registrar.trim();
   }, [selectedIpo]);
 
   // Clean registrar name for display (strips (formerly ...) suffix)
@@ -2268,7 +2325,11 @@ export default function AllotmentCheckerScreen({ isTabScreen }: { isTabScreen?: 
 
   // Trigger job creation (ONLY called upon explicit user IPO selection)
   const startAutomatedAllotmentCheck = useCallback(
-    async (targetIpoId: string, preResolvedIpo?: AllotmentCheckerIpoItem | null) => {
+    async (
+      targetIpoId: string,
+      preResolvedIpo?: AllotmentCheckerIpoItem | null,
+      singleApplicantPan?: string,
+    ) => {
       const createStartMs = Date.now();
       const startStr =
         new Date().toLocaleTimeString() + '.' + String(createStartMs % 1000).padStart(3, '0');
@@ -2292,7 +2353,20 @@ export default function AllotmentCheckerScreen({ isTabScreen }: { isTabScreen?: 
             });
           }
         });
-        const localPanRecords = Array.from(userPanMap.values());
+        let localPanRecords = Array.from(userPanMap.values());
+
+        if (singleApplicantPan) {
+          localPanRecords = localPanRecords.filter(
+            (r) => r.pan.toUpperCase() === singleApplicantPan.toUpperCase(),
+          );
+        } else if (localPanRecords.length > 1 && !canBulkCheckAllotment) {
+          // Bulk check requested for 2+ accounts without Pro or Rewarded Ad unlock
+          setIsCreatingJob(false);
+          openGate('BULK_ALLOTMENT', () => {
+            void startAutomatedAllotmentCheck(targetIpoId, preResolvedIpo);
+          });
+          return;
+        }
 
         // 2. Synchronize local user PANs to backend UserSavedPan model
         setPanSyncState({ status: 'RUNNING' });
@@ -2494,9 +2568,12 @@ export default function AllotmentCheckerScreen({ isTabScreen }: { isTabScreen?: 
         setDirectSelectedIpo(targetIpo);
       }
 
-      const targetRegistrar = targetIpo
-        ? getRegistrarConfig(targetIpo.registrar || targetIpo.ipo_name).name
-        : '';
+      const targetRegistrar = isValidRegistrarName(targetIpo?.registrar)
+        ? (() => {
+            const cfg = getRegistrarConfig(targetIpo!.registrar);
+            return cfg.name !== 'Official Portal' ? cfg.name : targetIpo!.registrar.trim();
+          })()
+        : 'Registrar unavailable';
 
       // If allotment is not yet declared out by backend, fallback to official registrar portal immediately
       if (targetIpo && !isBackendIpoAllotmentEligible(targetIpo as any)) {
@@ -2814,7 +2891,7 @@ export default function AllotmentCheckerScreen({ isTabScreen }: { isTabScreen?: 
       setCheckingApplicantId(applicant.applicationId);
       addLog(`Re-checking applicant ${applicant.userName} (${maskPan(applicant.pan)})`, 'info');
       try {
-        await startAutomatedAllotmentCheck(selectedIpoId, selectedIpo);
+        await startAutomatedAllotmentCheck(selectedIpoId, selectedIpo, applicant.pan);
       } finally {
         setCheckingApplicantId(null);
       }
@@ -3201,6 +3278,11 @@ export default function AllotmentCheckerScreen({ isTabScreen }: { isTabScreen?: 
           if (__DEV__) console.warn('[AllotmentChecker] Notification error:', notifErr);
         }
       }
+
+      // Natural post-action pause: trigger frequency-capped interstitial (session >= 2, 12m cooldown, max 2/day)
+      setTimeout(() => {
+        void adManager.showInterstitialIfEligible();
+      }, 1500);
     }
   }, [activeJob, uiApplicants, db, selectedIpo]);
 
@@ -4208,7 +4290,7 @@ export default function AllotmentCheckerScreen({ isTabScreen }: { isTabScreen?: 
                     ]}
                     numberOfLines={1}
                   >
-                    KFintech, MUFG, Link Intime
+                    KFintech, MUFG, Bigshare
                   </Text>
                 </View>
               </View>
@@ -4557,7 +4639,9 @@ export default function AllotmentCheckerScreen({ isTabScreen }: { isTabScreen?: 
               onPress={() => void Linking.openURL(registrarConfig.url)}
             >
               <Text style={{ color: '#FFFFFF', fontSize: 12, fontFamily: 'GoogleSansFlex_700Bold' }}>
-                Open Official {effectiveRegistrar} Portal
+                {isValidRegistrarName(effectiveRegistrar)
+                  ? `Open Official ${effectiveRegistrar} Portal`
+                  : 'Open Official Exchange Portal'}
               </Text>
             </TouchableOpacity>
           </View>
@@ -5090,7 +5174,7 @@ export default function AllotmentCheckerScreen({ isTabScreen }: { isTabScreen?: 
                         ]}
                         numberOfLines={1}
                       >
-                        Registrar: {getRegistrarShortName(item.registrar)}
+                        {formatCheckerRegistrarLabel(item.registrar)}
                       </Text>
                     </View>
                   </View>
@@ -5380,6 +5464,13 @@ export default function AllotmentCheckerScreen({ isTabScreen }: { isTabScreen?: 
 
       {/* Confetti celebration overlay directly on the result screen */}
       {showConfetti && <ConfettiContainer />}
+
+      <ProGateSheet
+        visible={isGateVisible}
+        feature={gatedFeature}
+        onClose={closeGate}
+        onRewardedSuccess={onRewardedSuccess}
+      />
     </View>
   );
 }

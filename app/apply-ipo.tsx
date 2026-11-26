@@ -33,6 +33,8 @@ import { BackendIpo } from '@/types/backend-ipo';
 import { backendSyncEmitter } from '@/services/ipo/BackendSyncEmitter';
 import { getCustomAvatarUrl } from '@/utils/avatarUtils';
 import { safeRunAsync } from '@/utils/sqliteDebug';
+import { useProGate } from '@/hooks/useProGate';
+import { ProGateSheet } from '@/components/gates/ProGateSheet';
 import {
   IpoCategory,
   CATEGORY_OPTIONS,
@@ -324,6 +326,7 @@ function ApplyIPOScreenContent() {
   }>();
   const { showSuccess, showError } = useDialog();
   const { users, ipos, applications, bankAccounts, addBulkApplications } = useDB();
+  const { isGateVisible, gatedFeature, closeGate, onRewardedSuccess, requireApplicationCapacity } = useProGate();
 
   const topPad = Platform.OS === 'web' ? 20 : insets.top;
 
@@ -722,6 +725,15 @@ function ApplyIPOScreenContent() {
         showError('Invalid Application', val.error || `Invalid bid for ${CATEGORY_OPTIONS[cat].shortLabel} category.`);
         return;
       }
+    }
+
+    const batchCount = selectedUserIds.size || 1;
+    let allowed = false;
+    requireApplicationCapacity(() => {
+      allowed = true;
+    }, batchCount);
+    if (!allowed) {
+      return;
     }
 
     isSubmittingRef.current = true;
@@ -1405,6 +1417,13 @@ function ApplyIPOScreenContent() {
           </View>
         </View>
       </Modal>
+
+      <ProGateSheet
+        visible={isGateVisible}
+        feature={gatedFeature}
+        onClose={closeGate}
+        onRewardedSuccess={onRewardedSuccess}
+      />
     </View>
   );
 }

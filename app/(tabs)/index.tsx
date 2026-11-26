@@ -45,6 +45,9 @@ import { useAppExperience } from '@/context/AppExperienceContext';
 import { concurrencyTelemetry } from '@/utils/concurrencyTelemetry';
 import { DashboardSkeleton } from '@/components/dashboard/DashboardSkeleton';
 import { BannerAdView } from '@/components/ads/BannerAdView';
+import { useEntitlements } from '@/hooks/useEntitlements';
+import { useProGate } from '@/hooks/useProGate';
+import { ProGateSheet } from '@/components/gates/ProGateSheet';
 
 const AVATAR_PALETTES: [string, string][] = [
   ['#8B5CF6', '#6D28D9'], // Purple
@@ -117,6 +120,8 @@ function DashboardScreenContent() {
   const router = useRouter();
   const { unreadCount } = useNotifications();
   const { showInfo } = useDialog();
+  const { canViewAdvancedAnalytics } = useEntitlements();
+  const { isGateVisible, gatedFeature, openGate, closeGate, onRewardedSuccess } = useProGate();
 
   useEffect(() => {
     SplashScreen.hideAsync().catch(() => {});
@@ -1025,12 +1030,68 @@ function DashboardScreenContent() {
 
         {/* Performance chart — Line */}
         <AnimatedEntrance delay={160} distance={14}>
-          <PerformanceChart applications={baseFilteredApps} />
+          {canViewAdvancedAnalytics ? (
+            <PerformanceChart applications={baseFilteredApps} />
+          ) : (
+            <TouchableOpacity
+              activeOpacity={0.88}
+              onPress={() => openGate('ADVANCED_ANALYTICS')}
+              style={[
+                styles.lockedAnalyticsCard,
+                { backgroundColor: colors.card, borderColor: colors.border },
+              ]}
+            >
+              <View style={styles.lockedHeader}>
+                <View style={styles.lockedTitleGroup}>
+                  <Text style={[styles.lockedCardTitle, { color: colors.foreground }]}>
+                    P&L Performance Trends
+                  </Text>
+                  <Text style={[styles.lockedCardSub, { color: colors.mutedForeground }]}>
+                    Interactive equity curve & monthly ROI analysis
+                  </Text>
+                </View>
+                <View style={[styles.lockedBadge, { backgroundColor: isDark ? '#2E1065' : '#F3E8FF' }]}>
+                  <Feather name="lock" size={11} color="#8B5CF6" style={{ marginRight: 4 }} />
+                  <Text style={[styles.lockedBadgeText, { color: '#8B5CF6' }]}>PRO</Text>
+                </View>
+              </View>
+              <View style={styles.lockedPreviewWrap}>
+                <View style={[styles.lockedBar, { backgroundColor: isDark ? '#1F2937' : '#E5E7EB', width: '85%' }]} />
+                <View style={[styles.lockedBar, { backgroundColor: isDark ? '#1F2937' : '#E5E7EB', width: '55%' }]} />
+              </View>
+            </TouchableOpacity>
+          )}
         </AnimatedEntrance>
 
         {/* Leaderboard */}
         <AnimatedEntrance delay={220} distance={14}>
-          <Leaderboard applications={baseFilteredApps} searchQuery={searchQuery} />
+          {canViewAdvancedAnalytics ? (
+            <Leaderboard applications={baseFilteredApps} searchQuery={searchQuery} />
+          ) : (
+            <TouchableOpacity
+              activeOpacity={0.88}
+              onPress={() => openGate('ADVANCED_ANALYTICS')}
+              style={[
+                styles.lockedAnalyticsCard,
+                { backgroundColor: colors.card, borderColor: colors.border },
+              ]}
+            >
+              <View style={styles.lockedHeader}>
+                <View style={styles.lockedTitleGroup}>
+                  <Text style={[styles.lockedCardTitle, { color: colors.foreground }]}>
+                    Account Hit Rate Leaderboard
+                  </Text>
+                  <Text style={[styles.lockedCardSub, { color: colors.mutedForeground }]}>
+                    Allotment success rates & profit share per PAN
+                  </Text>
+                </View>
+                <View style={[styles.lockedBadge, { backgroundColor: isDark ? '#2E1065' : '#F3E8FF' }]}>
+                  <Feather name="lock" size={11} color="#8B5CF6" style={{ marginRight: 4 }} />
+                  <Text style={[styles.lockedBadgeText, { color: '#8B5CF6' }]}>PRO</Text>
+                </View>
+              </View>
+            </TouchableOpacity>
+          )}
         </AnimatedEntrance>
 
         {/* AdMob Banner Ad */}
@@ -1073,6 +1134,13 @@ function DashboardScreenContent() {
           }}
         />
       )}
+
+      <ProGateSheet
+        visible={isGateVisible}
+        feature={gatedFeature}
+        onClose={closeGate}
+        onRewardedSuccess={onRewardedSuccess}
+      />
     </View>
   );
 }
@@ -1556,25 +1624,57 @@ const styles = StyleSheet.create({
     height: 8,
     borderRadius: 4,
   },
+  lockedAnalyticsCard: {
+    marginHorizontal: 16,
+    marginVertical: 8,
+    borderRadius: 16,
+    borderWidth: StyleSheet.hairlineWidth,
+    padding: 16,
+  },
+  lockedHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 8,
+  },
+  lockedTitleGroup: {
+    flex: 1,
+    marginRight: 10,
+  },
+  lockedCardTitle: {
+    fontSize: 16,
+    fontFamily: 'GoogleSansFlex_700Bold',
+    letterSpacing: -0.2,
+    marginBottom: 2,
+  },
+  lockedCardSub: {
+    fontSize: 12,
+    fontFamily: 'GoogleSansFlex_400Regular',
+    lineHeight: 16,
+  },
+  lockedBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 10,
+  },
+  lockedBadgeText: {
+    fontSize: 10,
+    fontFamily: 'GoogleSansFlex_700Bold',
+    letterSpacing: 0.5,
+  },
+  lockedPreviewWrap: {
+    marginTop: 6,
+    gap: 6,
+    opacity: 0.5,
+  },
+  lockedBar: {
+    height: 8,
+    borderRadius: 4,
+  },
 });
 
 export default function DashboardScreen() {
-  const { isNonPro, isLoading: isExperienceLoading } = useAppExperience();
-  const router = useRouter();
-
-  useEffect(() => {
-    if (!isExperienceLoading && isNonPro) {
-      if (typeof (router as any).navigate === 'function') {
-        (router as any).navigate('/(tabs)/ipos');
-      } else {
-        router.replace('/(tabs)/ipos');
-      }
-    }
-  }, [isNonPro, isExperienceLoading, router]);
-
-  if (isNonPro) {
-    return null;
-  }
-
   return <DashboardScreenContent />;
 }

@@ -2,6 +2,7 @@ import { resolveIpoLotSize } from '../../utils/ipoCategoryUtils';
 import { getResolvedLogoUrl } from '../../utils/formatters';
 import { BackendIpo } from '../../types/backend-ipo';
 import { normalizeLifecycleStatus } from '../ipo/statusNormalizer';
+import { isValidRegistrarName } from './registrarConfig';
 
 export interface AllotmentCheckerIpoItem {
   id: string; // Canonical Backend UUID
@@ -15,6 +16,29 @@ export interface AllotmentCheckerIpoItem {
   lot_size: number;
   buy_price: number;
   logo_url?: string;
+}
+
+/**
+ * Extracts a canonical non-placeholder registrar string from a BackendIpo.
+ */
+export function extractCheckerRegistrar(b: BackendIpo): string {
+  if (!b) return '';
+  const candidates = [
+    b.allotmentConfig?.registrar,
+    b.allotment?.registrar,
+    b.registrar,
+    b.participants?.find((p) => p.role === 'REGISTRAR' && isValidRegistrarName(p.name))?.name,
+  ];
+  for (const candidate of candidates) {
+    if (isValidRegistrarName(candidate)) {
+      return candidate!.trim();
+    }
+  }
+  return '';
+}
+
+export function hasValidCheckerRegistrar(b: BackendIpo): boolean {
+  return extractCheckerRegistrar(b).length > 0;
 }
 
 /**
@@ -74,12 +98,7 @@ export function isBackendIpoAllotmentEligible(b: BackendIpo): boolean {
  */
 export function normalizeBackendIpoForChecker(b: BackendIpo): AllotmentCheckerIpoItem {
   const companyName = b.company?.displayName || b.companyName || b.symbol || 'IPO';
-  const registrar =
-    b.allotmentConfig?.registrar ||
-    b.allotment?.registrar ||
-    b.registrar ||
-    b.participants?.find((p) => p.role === 'REGISTRAR')?.name ||
-    '';
+  const registrar = extractCheckerRegistrar(b);
   const allotmentDate =
     b.allotmentDate ||
     b.lifecycle?.basisOfAllotmentDate ||
@@ -114,8 +133,8 @@ export function normalizeBackendIpoForChecker(b: BackendIpo): AllotmentCheckerIp
 }
 
 /**
- * Extracts a numeric timestamp from candidate date fields for sorting allotment IPOs.
- * Checks allotment date fields first, then close date, then update/creation timestamps.
+ * Extracts a numeric timestamp from candidate offering date fields for sorting allotment IPOs.
+ * Never falls back to updatedAt/createdAt so dateless historical records do not sort as recent.
  */
 export function parseAllotmentSortTimestamp(b: BackendIpo): number {
   if (!b) return 0;
@@ -128,8 +147,6 @@ export function parseAllotmentSortTimestamp(b: BackendIpo): number {
     b.lifecycle?.closeDate,
     b.listingDate,
     b.lifecycle?.listingDate,
-    b.updatedAt,
-    b.createdAt,
   ];
 
   for (const d of dateCandidates) {
@@ -182,8 +199,9 @@ export function sortCheckerIposByAllotmentRecency(ipos: BackendIpo[]): BackendIp
 }
 
 /**
- * Extracts the latest activity date timestamp from candidate offering date fields.
- * Considers listingDate, allotmentDate, and closeDate.
+ * Extracts the latest activity date timestamp from real offering date fields.
+ * Considers listingDate, allotmentDate, expectedDate, and closeDate only.
+ * Never falls back to updatedAt or createdAt.
  */
 export function getLatestIpoActivityTimestamp(b: BackendIpo): number {
   if (!b) return 0;
@@ -199,48 +217,113 @@ export function getLatestIpoActivityTimestamp(b: BackendIpo): number {
   ];
 
   let maxTs = 0;
-  let foundOfferingDate = false;
 
   for (const d of candidateDates) {
     if (d && typeof d === 'string') {
       const trimmed = d.trim();
       if (trimmed !== '' && trimmed.toUpperCase() !== 'TBD') {
         const parsed = Date.parse(trimmed);
-        if (!isNaN(parsed) && parsed > 0) {
-          foundOfferingDate = true;
-          if (parsed > maxTs) {
-            maxTs = parsed;
-          }
+        if (!isNaN(parsed) && parsed > 0 && parsed > maxTs) {
+          maxTs = parsed;
         }
       }
     }
   }
 
-  if (foundOfferingDate) {
-    return maxTs;
-  }
-
-  // Fallback to update/created dates if no offering dates were provided
-  for (const d of [b.updatedAt, b.createdAt]) {
-    if (d && typeof d === 'string') {
-      const parsed = Date.parse(d.trim());
-      if (!isNaN(parsed) && parsed > 0) {
-        return parsed;
-      }
-    }
-  }
-
-  return 0;
+  return maxTs;
 }
 
 /**
- * Checks whether an IPO has activity within the last 30 days (or in the future).
- * IPOs older than 30 days return false.
+ * Checks whether an IPO has real offering date activity within the last 30 days (or in the future).
+ * Dateless IPOs (ts <= 0) or IPOs older than 30 days return false.
  */
 export function isIpoWithin30Days(b: BackendIpo, now = Date.now()): boolean {
   if (!b) return false;
   const ts = getLatestIpoActivityTimestamp(b);
-  if (ts <= 0) return true; // Keep if no valid date found so we do not aggressively hide active IPOs
+  if (ts <= 0) return false;
   const thirtyDaysMs = 30 * 24 * 60 * 60 * 1000;
-  return ts >= (now - thirtyDaysMs);
+  return ts >= now - thirtyDaysMs;
+}
+
+function normalizeCheckerCompanyKey(b: BackendIpo): string {
+  const rawName = b.company?.displayName || b.company?.legalName || b.companyName || b.symbol || b.id;
+  const cleanName = rawName
+    .toLowerCase()
+    .replace(/\b(limited|ltd|private|pvt|ipo|sme|mainboard|eq|shares)\b/gi, '')
+    .replace(/[^a-z0-9]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const segment = (b.marketSegment || 'MAINBOARD').toUpperCase();
+  return `${cleanName || b.id}:${segment}`;
+}
+
+function scoreCheckerIpoCandidate(b: BackendIpo): number {
+  let score = 0;
+  if (hasValidCheckerRegistrar(b)) score += 8;
+  if (getLatestIpoActivityTimestamp(b) > 0) score += 4;
+  const upperStatus = (b.status || '').toUpperCase();
+  if (upperStatus.includes('ALLOTMENT')) score += 2;
+  if (b.allotmentConfig?.registrarIpoCode || b.allotment?.registrarIpoCode) score += 1;
+  return score;
+}
+
+/**
+ * Deduplicates BackendIpo items by normalized company name + marketSegment,
+ * preferring records that have a valid registrar and offering dates.
+ */
+export function deduplicateCheckerIpos(ipos: BackendIpo[]): BackendIpo[] {
+  const bestByKey = new Map<string, BackendIpo>();
+  for (const item of ipos) {
+    if (!item || !item.id) continue;
+    const key = normalizeCheckerCompanyKey(item);
+    const existing = bestByKey.get(key);
+    if (!existing) {
+      bestByKey.set(key, item);
+      continue;
+    }
+    const existingScore = scoreCheckerIpoCandidate(existing);
+    const candidateScore = scoreCheckerIpoCandidate(item);
+    if (
+      candidateScore > existingScore ||
+      (candidateScore === existingScore &&
+        getLatestIpoActivityTimestamp(item) > getLatestIpoActivityTimestamp(existing))
+    ) {
+      bestByKey.set(key, item);
+    }
+  }
+  return Array.from(bestByKey.values());
+}
+
+/**
+ * End-to-end Allotment Checker picker filter + deduplication + sort pipeline.
+ * Excludes dateless IPOs, IPOs older than 30 days, and IPOs without a valid registrar.
+ */
+export function filterAndSortCheckerIpos(
+  ipos: BackendIpo[],
+  options: { now?: number; fromAllotmentOutEndpoint?: boolean } = {},
+): BackendIpo[] {
+  const now = options.now ?? Date.now();
+  const eligible = (ipos || []).filter((b) => {
+    if (!isBackendIpoAllotmentEligible(b)) return false;
+    if (!hasValidCheckerRegistrar(b)) return false;
+    const upperStatus = (b.status || '').toUpperCase().replace(/[\s-]+/g, '_');
+    const isAllotmentCompleted =
+      upperStatus === 'ALLOTMENT_COMPLETED' ||
+      upperStatus === 'ALLOTMENT_OUT' ||
+      upperStatus === 'ALLOTMENT' ||
+      upperStatus === 'ALLOTTED' ||
+      upperStatus === 'ALLOTTED_AVAILABLE';
+    if (options.fromAllotmentOutEndpoint && isAllotmentCompleted) {
+      const availAt = (b as any).allotmentResultAvailableAt
+        ? Date.parse(String((b as any).allotmentResultAvailableAt))
+        : 0;
+      if (isIpoWithin30Days(b, now) || (!isNaN(availAt) && availAt >= now - 30 * 24 * 60 * 60 * 1000)) {
+        return true;
+      }
+    }
+    return isIpoWithin30Days(b, now);
+  });
+
+  const deduplicated = deduplicateCheckerIpos(eligible);
+  return sortCheckerIposByAllotmentRecency(deduplicated);
 }

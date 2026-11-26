@@ -12,6 +12,7 @@
 import React, { useState } from 'react';
 import { View, Text, StyleSheet, Platform, ViewStyle, StyleProp } from 'react-native';
 import { useAdContext } from '@/context/AdContext';
+import { useEntitlements } from '@/hooks/useEntitlements';
 import { getBannerAdUnitId, isAdConfigurationValid, buildSanitizedAdRequestOptions } from '@/services/ads/adConfig';
 import { useColors } from '@/hooks/useColors';
 import { useTheme } from '@/context/ThemeContext';
@@ -24,6 +25,7 @@ export interface BannerAdViewProps {
 
 export const BannerAdView: React.FC<BannerAdViewProps> = React.memo(({ style, testID = 'banner-ad-view' }) => {
   const { adsEnabled, canRequestAds, isNativeAdMobSupported } = useAdContext();
+  const { isPro, limits } = useEntitlements();
   const colors = useColors();
   const { resolvedScheme } = useTheme();
   const isDark = resolvedScheme === 'dark';
@@ -31,8 +33,8 @@ export const BannerAdView: React.FC<BannerAdViewProps> = React.memo(({ style, te
   const [hasError, setHasError] = useState(false);
   const [isLoaded, setIsLoaded] = useState(false);
 
-  // 1. Premium suppression or consent ungranted
-  if (!adsEnabled || !canRequestAds) {
+  // 1. Premium / Pro suppression or consent ungranted
+  if (isPro || !limits.adsEnabled || !adsEnabled || !canRequestAds) {
     return null;
   }
 

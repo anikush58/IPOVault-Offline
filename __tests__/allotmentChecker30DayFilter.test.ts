@@ -3,12 +3,15 @@
  */
 
 import {
+  deduplicateCheckerIpos,
+  filterAndSortCheckerIpos,
   isIpoWithin30Days,
   getLatestIpoActivityTimestamp,
   sortCheckerIposByAllotmentRecency,
   normalizeBackendIpoForChecker,
   isBackendIpoAllotmentEligible,
 } from '../services/allotment/allotmentCheckerIpoSource';
+import { formatCheckerRegistrarLabel } from '../services/allotment/registrarConfig';
 import { BackendIpo } from '../types/backend-ipo';
 
 function assert(condition: boolean, testName: string, detail: string) {
@@ -157,6 +160,93 @@ export function run30DayFilterTestSuite() {
   assert(quickCheckCards[1].id === 'ipo-2', 'Recency Order 2', 'Second newest (Beta Solar) should be second');
   assert(quickCheckCards[2].id === 'ipo-3', 'Recency Order 3', 'Third (Gamma Healthcare) should be third');
   assert(quickCheckCards[3].id === 'ipo-4', 'Recency Order 4', 'Fourth (Delta Infra) should be fourth');
+
+  // 6. Dateless LISTED IPO with recent updatedAt must NOT pass 30-day check or sort ahead
+  const datelessDhootShell: BackendIpo = {
+    id: '412ef214-896b-47f2-9aa7-2b1a3457c32a',
+    symbol: 'DHOOT',
+    companyName: 'Dhoot Transmission Limited',
+    status: 'LISTED',
+    marketSegment: 'MAINBOARD',
+    openDate: null,
+    closeDate: null,
+    allotmentDate: null,
+    listingDate: null,
+    updatedAt: new Date(now - 1 * oneDayMs).toISOString(),
+    createdAt: new Date(now - 70 * oneDayMs).toISOString(),
+  } as any;
+
+  assert(
+    getLatestIpoActivityTimestamp(datelessDhootShell) === 0,
+    'Dateless Activity Timestamp',
+    'Must ignore updatedAt/createdAt and return 0'
+  );
+  assert(
+    isIpoWithin30Days(datelessDhootShell, now) === false,
+    'Dateless LISTED Exclusion',
+    'Dateless LISTED IPO must return false even with recent updatedAt'
+  );
+
+  // 7. filterAndSortCheckerIpos enforces valid registrar, real dates, and company deduplication
+  const mixedWithDuplicates: BackendIpo[] = [
+    datelessDhootShell,
+    {
+      id: 'ipo-no-reg',
+      symbol: 'NOREG',
+      companyName: 'Vedant Poly Fabs',
+      status: 'LISTED',
+      marketSegment: 'SME',
+      listingDate: new Date(now - 5 * oneDayMs).toISOString(),
+      allotment: { registrar: '' },
+    } as any,
+    {
+      id: 'ipo-unknown-reg',
+      symbol: 'UNKREG',
+      companyName: 'Unknown Registrar Co',
+      status: 'LISTED',
+      marketSegment: 'SME',
+      listingDate: new Date(now - 4 * oneDayMs).toISOString(),
+      allotment: { registrar: 'UNKNOWN' },
+    } as any,
+    {
+      id: 'ipo-dup-no-reg',
+      symbol: 'ACME',
+      companyName: 'Acme Precision Limited',
+      status: 'LISTED',
+      marketSegment: 'MAINBOARD',
+      listingDate: new Date(now - 3 * oneDayMs).toISOString(),
+    } as any,
+    {
+      id: 'ipo-dup-with-reg',
+      symbol: 'ACME',
+      companyName: 'Acme Precision Ltd',
+      status: 'ALLOTMENT_COMPLETED',
+      marketSegment: 'MAINBOARD',
+      allotmentDate: new Date(now - 3 * oneDayMs).toISOString(),
+      allotment: { registrar: 'KFINTECH', registrarIpoCode: '123456' },
+    } as any,
+  ];
+
+  const dedupedRaw = deduplicateCheckerIpos([mixedWithDuplicates[3], mixedWithDuplicates[4]]);
+  assert(
+    dedupedRaw.length === 1 && dedupedRaw[0].id === 'ipo-dup-with-reg',
+    'Deduplication Preference',
+    'Must keep the duplicate record that has a valid registrar and allotment code'
+  );
+
+  const strictFiltered = filterAndSortCheckerIpos(mixedWithDuplicates, { now });
+  assert(
+    strictFiltered.length === 1 && strictFiltered[0].id === 'ipo-dup-with-reg',
+    'Strict Checker Filter',
+    `Expected only 1 valid checkable IPO, got ${strictFiltered.length}`
+  );
+  assert(
+    formatCheckerRegistrarLabel('') === 'Registrar unavailable' &&
+      formatCheckerRegistrarLabel('UNKNOWN') === 'Registrar unavailable' &&
+      formatCheckerRegistrarLabel('KFINTECH') === 'Registrar: KFintech',
+    'Registrar Display Label',
+    'Must format missing/UNKNOWN registrars as Registrar unavailable'
+  );
 
   console.log('\n========================================================================');
   console.log('ALL 30-DAY FILTER & QUICK CHECK TESTS PASSED WITH ZERO FAILURES');

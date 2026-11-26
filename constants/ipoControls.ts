@@ -5,8 +5,7 @@ export interface ControlledOption {
 
 export const CONTROLLED_REGISTRARS: ControlledOption[] = [
   { code: 'KFINTECH', label: 'KFin Technologies' },
-  { code: 'MUFG_INTIME', label: 'MUFG / Link Intime' },
-  { code: 'LINK_INTIME', label: 'Link Intime India' },
+  { code: 'MUFG', label: 'MUFG' },
   { code: 'BIGSHARE', label: 'Bigshare Services' },
   { code: 'CAMEO', label: 'Cameo Corporate' },
   { code: 'SKYLINE', label: 'Skyline Financial' },
@@ -55,7 +54,7 @@ export function getRegistrarLabel(codeOrText?: string | null): string {
   const clean = upper.replace(/[\s_.-]+/g, '');
   if (clean.includes('KFIN')) return 'KFin Technologies';
   if (clean.includes('BIGSHARE')) return 'Bigshare Services';
-  if (clean.includes('LINK') || clean.includes('MUFG')) return 'Link Intime India';
+  if (clean.includes('LINK') || clean.includes('MUFG')) return 'MUFG';
   if (clean.includes('INTEGRATED')) return 'Integrated Registry';
   if (clean.includes('MAS')) return 'Mas Services';
   if (clean.includes('MUDRA')) return 'Mudra RTA';
@@ -80,8 +79,7 @@ export function resolveRegistrarCode(input?: string | null): string {
   const upper = input.trim().toUpperCase();
   const clean = upper.replace(/[\s_.-]+/g, '');
   if (clean.includes('KFIN') || clean.includes('KARVY')) return 'KFINTECH';
-  if (clean.includes('MUFG')) return 'MUFG_INTIME';
-  if (clean.includes('LINK')) return 'LINK_INTIME';
+  if (clean.includes('MUFG') || clean.includes('LINK')) return 'MUFG';
   if (clean.includes('BIGSHARE')) return 'BIGSHARE';
   if (clean.includes('CAMEO')) return 'CAMEO';
   if (clean.includes('SKYLINE')) return 'SKYLINE';

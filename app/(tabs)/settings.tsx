@@ -38,6 +38,9 @@ import {
   setNotificationPreference,
 } from '@/services/notifications/notificationEngine';
 import { isCustomAvatarUrl } from '@/utils/avatarUtils';
+import { adManager } from '@/services/ads/adManager';
+import { sessionUnlockStore } from '@/services/user/sessionUnlockStore';
+import { remoteConfigService } from '@/services/remoteConfig/remoteConfigService';
 
 export interface SettingRowProps {
   icon: string;
@@ -879,6 +882,63 @@ export default function SettingsScreen() {
             </View>
           </View>
         </AnimatedEntrance>
+
+        {/* ── DEVELOPER TESTING CONTROLS (__DEV__ ONLY) ── */}
+        {__DEV__ && (
+          <AnimatedEntrance delay={270} distance={12}>
+            <View style={styles.sectionWrap}>
+              <View style={styles.sectionHeaderRow}>
+                <Text style={[styles.sectionHeading, { color: '#F59E0B' }]}>DEVELOPER TESTING</Text>
+              </View>
+
+              <View style={[styles.cardGroup, { backgroundColor: colors.card, borderColor: colors.border }]}>
+                <SettingRow
+                  icon="toggle-left"
+                  iconColor="#8B5CF6"
+                  iconBg={isDark ? 'rgba(139, 92, 246, 0.15)' : 'rgba(139, 92, 246, 0.1)'}
+                  title="Simulate Pro Mode"
+                  subtitle={isUserPro ? 'Currently simulating PRO tier (unlimited caps & ad-free)' : 'Currently in FREE tier (soft caps & ads active)'}
+                  rightElement={
+                    <IOSToggle
+                      value={isUserPro}
+                      onValueChange={(val) => {
+                        userEntitlementService.setDevTierOverride(val ? 'PRO' : 'NON_PRO');
+                        showSuccess(
+                          'Dev Mode Toggled',
+                          val ? 'Switched to simulated PRO tier (unlimited caps & ad-free).' : 'Switched to simulated FREE tier (soft caps & ads active).'
+                        );
+                      }}
+                    />
+                  }
+                />
+                <SettingRow
+                  icon="refresh-cw"
+                  iconColor="#3B82F6"
+                  iconBg={isDark ? 'rgba(59, 130, 246, 0.15)' : 'rgba(59, 130, 246, 0.1)'}
+                  title="Reset Ad Cooldowns & Sessions"
+                  subtitle="Resets daily count to 0, session count to 3, and clears 12-min cooldown"
+                  onPress={async () => {
+                    await adManager.resetAdTracking();
+                    sessionUnlockStore.resetSessionUnlocks();
+                    showSuccess('Ad Tracking Reset', 'Session count set to 3, daily count reset to 0, cooldown cleared.');
+                  }}
+                />
+                <SettingRow
+                  icon="zap"
+                  iconColor="#10B981"
+                  iconBg={isDark ? 'rgba(16, 185, 129, 0.15)' : 'rgba(16, 185, 129, 0.1)'}
+                  title="Reset Remote Config Cache"
+                  subtitle="Clears local cache and fetches latest freemium limits"
+                  isLast
+                  onPress={async () => {
+                    await remoteConfigService.clearCache();
+                    showSuccess('Remote Config Cleared', 'Freemium limits reset to defaults.');
+                  }}
+                />
+              </View>
+            </View>
+          </AnimatedEntrance>
+        )}
 
         {/* ── BOTTOM ACTIONS ── */}
         <AnimatedEntrance delay={290} distance={12}>
