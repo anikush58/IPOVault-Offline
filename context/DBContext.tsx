@@ -1,6 +1,8 @@
 import { resolveIpoLotSize } from '@/utils/ipoCategoryUtils';
 import { findSafeMatchingIpo } from '@/utils/ipoNormalizer';
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import { AppState } from 'react-native';
+import NetInfo from '@react-native-community/netinfo';
 import { SQLiteProvider, useSQLiteContext } from 'expo-sqlite';
 import type { SQLiteDatabase } from 'expo-sqlite';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -30,6 +32,21 @@ import {
   CriticalUserData,
   SecondaryUserData,
 } from '@/services/cloud/firestoreSyncService';
+import {
+  createLocalSnapshot,
+  scheduleDebouncedLocalSnapshot,
+  cancelDebouncedLocalSnapshot,
+  checkAndRunStartupSnapshot,
+  restoreFromLocalSnapshot,
+  type CreateSnapshotResult,
+  type RestoreSnapshotResult,
+} from '@/services/cloud/localBackupService';
+import {
+  scheduleSelectiveBackgroundSync,
+  runSelectiveBackgroundSyncNow,
+  cancelSelectiveBackgroundSync,
+  PENDING_SELECTIVE_SYNC_KEY_PREFIX,
+} from '@/services/cloud/selectiveSyncService';
 
 
 import { useAuth } from '@/context/AuthContext';
@@ -289,6 +306,8 @@ export type DBContextType = {
   importJSON: (data: string | IPOVaultExportData, options?: { suppressLegacySync?: boolean; skipRefresh?: boolean }) => Promise<ImportResult>;
   autoExportEnabled: boolean;
   setAutoExportEnabled: (val: boolean) => Promise<void>;
+  createSnapshotNow: () => Promise<CreateSnapshotResult>;
+  restoreSnapshot: (fileUri: string, recoveryKey?: string) => Promise<RestoreSnapshotResult>;
 };
 
 // ── CSV helpers ──────────────────────────────────────────────────────────────
@@ -315,7 +334,7 @@ import { initDB } from '@/db/schema';
 
 const DBContext = createContext<DBContextType | null>(null);
 
-function DBProviderInner({ children }: { children: React.ReactNode }) {
+function DBProviderInner({ children, reloadDatabase }: { children: React.ReactNode; reloadDatabase: () => void }) {
   const db = useSQLiteContext();
   useEffect(() => {
     if (db) {
@@ -342,6 +361,17 @@ function DBProviderInner({ children }: { children: React.ReactNode }) {
   const refreshCriticalRef = React.useRef<() => Promise<void>>(() => Promise.resolve());
   const refreshSecondaryRef = React.useRef<() => Promise<void>>(() => Promise.resolve());
   const refreshRef = React.useRef<() => Promise<void>>(() => Promise.resolve());
+  const exportJSONRef = React.useRef<() => Promise<string>>(() => Promise.resolve('{}'));
+
+  const triggerMutationBackupAndSync = useCallback(() => {
+    if (db) {
+      scheduleDebouncedLocalSnapshot(db, 'mutation');
+    }
+    const uid = authUserRef.current?.uid || authUserRef.current?.id || null;
+    if (uid) {
+      scheduleSelectiveBackgroundSync(uid, () => exportJSONRef.current());
+    }
+  }, [db]);
 
   const isDev = typeof __DEV__ !== 'undefined' ? Boolean(__DEV__) : process.env.NODE_ENV !== 'production';
 
@@ -1056,6 +1086,7 @@ function DBProviderInner({ children }: { children: React.ReactNode }) {
       const newId = await repo.add(user, currentUid);
       const createdUser: User = { ...user, id: newId, owner_id: currentUid || undefined };
       setUsers((prev) => [...prev, createdUser].sort((a, b) => a.name.localeCompare(b.name)));
+      triggerMutationBackupAndSync();
       if (currentUid) {
         syncSingleDocUpsert(currentUid, 'profiles', newId, createdUser).catch((err) => {
           if (isDev) console.warn('[DBContext.addUser] Live cloud user sync notice:', err);
@@ -1095,6 +1126,7 @@ function DBProviderInner({ children }: { children: React.ReactNode }) {
     try {
       const repo = new UserRepository(db);
       await repo.update(id, user);
+      triggerMutationBackupAndSync();
       if (currentUid) {
         syncSingleDocUpsert(currentUid, 'profiles', id, { ...user, id }).catch((err) => {
           if (isDev) console.warn('[DBContext.updateUser] Live cloud user sync notice:', err);
@@ -1159,6 +1191,7 @@ function DBProviderInner({ children }: { children: React.ReactNode }) {
     try {
       const repo = new UserRepository(db);
       await repo.delete(id);
+      triggerMutationBackupAndSync();
       const currentUid = authUser?.uid || authUser?.id || null;
       if (currentUid) {
         syncSingleDocDelete(currentUid, 'profiles', id).catch((err) => {
@@ -1489,8 +1522,9 @@ function DBProviderInner({ children }: { children: React.ReactNode }) {
       })().catch(() => {});
     }
 
+    triggerMutationBackupAndSync();
     return result;
-  }, [db, refreshCritical, refreshSecondary]);
+  }, [db, refreshCritical, refreshSecondary, triggerMutationBackupAndSync]);
 
   const handleBankAllotmentDebit = async (
     targetDb: any,
@@ -1635,6 +1669,7 @@ function DBProviderInner({ children }: { children: React.ReactNode }) {
         throw err;
       }
 
+      triggerMutationBackupAndSync();
       const currentUid = authUserRef.current?.uid || authUserRef.current?.id || null;
       if (currentUid) {
         try {
@@ -1774,6 +1809,7 @@ function DBProviderInner({ children }: { children: React.ReactNode }) {
       }
 
       // 3. Lightweight single-doc Firestore sync
+      triggerMutationBackupAndSync();
       const currentUid = authUserRef.current?.uid || authUserRef.current?.id || null;
       if (currentUid) {
         try {
@@ -1811,6 +1847,7 @@ function DBProviderInner({ children }: { children: React.ReactNode }) {
       }
       const repo = new ApplicationRepository(db);
       await repo.updateBulkStatus(ids, status);
+      triggerMutationBackupAndSync();
 
       // 3. Single-doc updates concurrently to Firestore
       const currentUid = authUserRef.current?.uid || authUserRef.current?.id || null;
@@ -1836,6 +1873,7 @@ function DBProviderInner({ children }: { children: React.ReactNode }) {
       await handleBankAllotmentDebit(db, id, 'Not Allotted' as ApplicationStatus);
       const repo = new ApplicationRepository(db);
       await repo.delete(id);
+      triggerMutationBackupAndSync();
 
       // 3. Single-doc delete to Firestore
       const currentUid = authUserRef.current?.uid || authUserRef.current?.id || null;
@@ -2060,6 +2098,7 @@ function DBProviderInner({ children }: { children: React.ReactNode }) {
     } catch {}
 
     await refresh();
+    triggerMutationBackupAndSync();
     const currentUid = authUser?.uid || authUser?.id || null;
     if (currentUid && params.application_id) {
       try {
@@ -2113,6 +2152,7 @@ function DBProviderInner({ children }: { children: React.ReactNode }) {
     try {
       const repo = new BankRepository(db);
       const createdBank = await repo.add(bankName, balance, upiApp, currentUid);
+      triggerMutationBackupAndSync();
 
       // Instant targeted state update without blocking UI modal with full refresh()
       if (createdBank) {
@@ -2186,6 +2226,7 @@ function DBProviderInner({ children }: { children: React.ReactNode }) {
       // Persist to SQLite
       const repo = new BankRepository(db);
       await repo.updateBalance(id, balance, bankName, upiApp);
+      triggerMutationBackupAndSync();
     } catch (dbErr) {
       if (snapshotBanks.length > 0) setBankAccounts(snapshotBanks);
       if (bankRenamed) {
@@ -2231,6 +2272,7 @@ function DBProviderInner({ children }: { children: React.ReactNode }) {
     try {
       const repo = new BankRepository(db);
       await repo.delete(id, currentUid);
+      triggerMutationBackupAndSync();
       if (isDev) {
         console.log(`[DBContext.deleteBankAccount] Fast local deletion completed in ${Date.now() - t0}ms for bank ${id}`);
       }
@@ -3919,53 +3961,59 @@ function DBProviderInner({ children }: { children: React.ReactNode }) {
     await safeAsyncStorage.setItem('auto_export_enabled', val ? 'true' : 'false');
   };
 
-  // Run auto-export check
   useEffect(() => {
-    if (isLoading) return;
-    if (!autoExportEnabled) return;
-    // Don't auto-export if there is no data
+    exportJSONRef.current = exportJSON;
+  }, [exportJSON]);
+
+  // Automated binary SQLite snapshot on startup / foreground if >24 hours since last snapshot
+  useEffect(() => {
+    if (isLoading || !db || !autoExportEnabled) return;
     if (users.length === 0 && ipos.length === 0 && applications.length === 0 && bankAccounts.length === 0) return;
 
-    const runAutoExport = async () => {
-      try {
-        const lastExportDate = await safeAsyncStorage.getItem('last_auto_export_date');
-        const now = new Date();
-        const targetDate = new Date(now);
-        if (now.getHours() < 3) {
-          targetDate.setDate(targetDate.getDate() - 1);
-        }
-        const targetDateString = targetDate.toISOString().slice(0, 10);
+    checkAndRunStartupSnapshot(db).catch(() => {});
 
-        if (lastExportDate !== targetDateString) {
-          // Perform export
-          const backup = await exportJSON();
-          const autoBackupDir = `${FileSystem.documentDirectory}backups/`;
-          const dirInfo = await FileSystem.getInfoAsync(autoBackupDir);
-          if (!dirInfo.exists) {
-            await FileSystem.makeDirectoryAsync(autoBackupDir, { intermediates: true });
-          }
-          const fileUri = `${autoBackupDir}ipovault_auto_backup_${targetDateString}.json`;
-          await FileSystem.writeAsStringAsync(fileUri, backup, { encoding: FileSystem.EncodingType.UTF8 });
-
-          // Prune old backups (keep last 7)
-          const files = await FileSystem.readDirectoryAsync(autoBackupDir);
-          const backupFiles = files.filter((f) => f.startsWith('ipovault_auto_backup_') && f.endsWith('.json')).sort();
-          if (backupFiles.length > 7) {
-            for (let i = 0; i < backupFiles.length - 7; i++) {
-              await FileSystem.deleteAsync(`${autoBackupDir}${backupFiles[i]}`, { idempotent: true });
-            }
-          }
-
-          await safeAsyncStorage.setItem('last_auto_export_date', targetDateString);
-          console.log('[IPOVault] Auto-backup completed for date:', targetDateString);
-        }
-      } catch (err) {
-        console.error('[IPOVault] Auto-backup failed:', err);
+    const sub = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active') {
+        checkAndRunStartupSnapshot(db).catch(() => {});
       }
-    };
+    });
 
-    runAutoExport();
-  }, [isLoading, autoExportEnabled, users, ipos, applications, bankAccounts, exportJSON]);
+    return () => {
+      sub.remove();
+    };
+  }, [isLoading, db, autoExportEnabled, users.length, ipos.length, applications.length, bankAccounts.length]);
+
+  // Flush queued selective cloud sync when network connectivity returns
+  useEffect(() => {
+    const unsubscribe = NetInfo.addEventListener(async (state) => {
+      const uid = authUserRef.current?.uid || authUserRef.current?.id || null;
+      if (!uid) return;
+      if (state.isConnected && state.isInternetReachable !== false) {
+        try {
+          const pending = await safeAsyncStorage.getItem(`${PENDING_SELECTIVE_SYNC_KEY_PREFIX}${uid}`);
+          if (pending === 'true') {
+            await runSelectiveBackgroundSyncNow(uid, () => exportJSONRef.current());
+          }
+        } catch {}
+      }
+    });
+    return () => {
+      unsubscribe();
+      cancelDebouncedLocalSnapshot();
+      cancelSelectiveBackgroundSync();
+    };
+  }, []);
+
+  const createSnapshotNow = useCallback(async () => {
+    return createLocalSnapshot(db, 'manual');
+  }, [db]);
+
+  const restoreSnapshot = useCallback(
+    async (fileUri: string, recoveryKey?: string) => {
+      return restoreFromLocalSnapshot(db, fileUri, { reloadDatabase, recoveryKey });
+    },
+    [db, reloadDatabase]
+  );
 
   const performAutomaticCloudSync = useCallback(
     async (targetUid: string, isManualRetry = false): Promise<boolean> => {
@@ -4164,6 +4212,8 @@ function DBProviderInner({ children }: { children: React.ReactNode }) {
       importJSON,
       autoExportEnabled,
       setAutoExportEnabled,
+      createSnapshotNow,
+      restoreSnapshot,
     }),
     [
       users,
@@ -4214,6 +4264,8 @@ function DBProviderInner({ children }: { children: React.ReactNode }) {
       importJSON,
       autoExportEnabled,
       setAutoExportEnabled,
+      createSnapshotNow,
+      restoreSnapshot,
     ]
   );
 
@@ -4227,9 +4279,14 @@ function DBProviderInner({ children }: { children: React.ReactNode }) {
 // ── Public provider & hook ────────────────────────────────────────────────────
 
 export function DBProvider({ children }: { children: React.ReactNode }) {
+  const [dbGeneration, setDbGeneration] = useState(0);
+  const reloadDatabase = useCallback(() => {
+    setDbGeneration((g) => g + 1);
+  }, []);
+
   return (
-    <SQLiteProvider databaseName="ipo_tracker.db" onInit={initDB}>
-      <DBProviderInner>{children}</DBProviderInner>
+    <SQLiteProvider key={dbGeneration} databaseName="ipo_tracker.db" onInit={initDB}>
+      <DBProviderInner reloadDatabase={reloadDatabase}>{children}</DBProviderInner>
     </SQLiteProvider>
   );
 }
