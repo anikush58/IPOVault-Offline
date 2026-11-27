@@ -19,7 +19,7 @@ import { Feather } from '@expo/vector-icons';
 import { useFonts } from 'expo-font';
 import { Stack, useRouter } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
-import { DBProvider } from '@/context/DBContext';
+import { DBProvider, useDB } from '@/context/DBContext';
 import { AuthProvider, useAuth } from '@/context/AuthContext';
 import { ThemeProvider, useTheme } from '@/context/ThemeContext';
 import { DialogProvider } from '@/context/DialogContext';
@@ -40,17 +40,23 @@ const queryClient = new QueryClient();
 
 function RootLayoutNav() {
   const { resolvedScheme } = useTheme();
-  const { user } = useAuth();
+  const { user, isLoading: isAuthLoading } = useAuth();
+  const { isLoading: isDbLoading } = useDB();
   const router = useRouter();
   const prevUserRef = useRef<typeof user>(undefined);
+  const splashHiddenRef = useRef(false);
 
-  // Handle subsequent logout transition cleanly
+  const isAuthReady = !isAuthLoading;
+  const isDbReady = !isDbLoading;
+
+  // Handle subsequent explicit logout transition cleanly (never trigger while auth is resolving)
   useEffect(() => {
+    if (!isAuthReady) return;
     if (prevUserRef.current && !user) {
       router.replace('/auth');
     }
     prevUserRef.current = user;
-  }, [user, router]);
+  }, [user, isAuthReady, router]);
 
   useEffect(() => {
     setupNotificationPresentation();
@@ -63,11 +69,25 @@ function RootLayoutNav() {
     };
   }, [router]);
 
+  // Keep splash screen visible until both Firebase Auth and local SQLite DB are ready
   useEffect(() => {
-    // Dismiss splash screen once root navigation stack mounts
-    SplashScreen.hideAsync().catch(() => {});
-    // Cold start AdManager initialization (session counter + frequency caps)
+    if (splashHiddenRef.current) return;
+    if (isAuthReady && isDbReady) {
+      splashHiddenRef.current = true;
+      SplashScreen.hideAsync().catch(() => {});
+    }
+  }, [isAuthReady, isDbReady]);
+
+  // Bounded safety timeout + cold-start AdManager init
+  useEffect(() => {
     adManager.init().catch(() => {});
+    const safetyTimer = setTimeout(() => {
+      if (!splashHiddenRef.current) {
+        splashHiddenRef.current = true;
+        SplashScreen.hideAsync().catch(() => {});
+      }
+    }, 4000);
+    return () => clearTimeout(safetyTimer);
   }, []);
 
   const isDark = resolvedScheme === 'dark';
@@ -132,21 +152,14 @@ export default function RootLayout() {
   const [fontTimeout, setFontTimeout] = useState(false);
 
   useEffect(() => {
-    // Bounded safety timeout: guarantee splash screen is hidden and root tree mounts even if fonts stall
+    // Bounded safety timeout: mount root tree even if custom fonts stall
     const timer = setTimeout(() => {
       setFontTimeout(true);
-      SplashScreen.hideAsync().catch(() => {});
     }, 2500);
     return () => clearTimeout(timer);
   }, []);
 
   const ready = fontsLoaded || !!fontsError || fontTimeout;
-
-  useEffect(() => {
-    if (ready) {
-      SplashScreen.hideAsync().catch(() => {});
-    }
-  }, [ready]);
 
   if (!ready) {
     return null;

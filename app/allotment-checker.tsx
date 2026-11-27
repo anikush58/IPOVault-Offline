@@ -2227,7 +2227,7 @@ export default function AllotmentCheckerScreen({ isTabScreen }: { isTabScreen?: 
           void createDeduplicatedNotification(db, {
             type: 'ALLOTTED',
             ipo_id: currentIpo.id,
-            title: '🎉 Allotment Confirmed!',
+            title: 'Allotment Confirmed',
             body: notifBody,
             dedupe_key: `ipo_allotment_received_${currentIpo.id}`,
           });
@@ -3269,7 +3269,7 @@ export default function AllotmentCheckerScreen({ isTabScreen }: { isTabScreen?: 
             void createDeduplicatedNotification(db, {
               type: 'ALLOTTED',
               ipo_id: selectedIpo?.id,
-              title: '🎉 Allotment Confirmed!',
+              title: 'Allotment Confirmed',
               body: notifBody,
               dedupe_key: `ipo_allotment_received_${selectedIpo?.id || activeJob.id}`,
             });

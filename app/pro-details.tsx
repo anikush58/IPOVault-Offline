@@ -1,22 +1,23 @@
 import React, { useEffect, useState, useCallback, useMemo, useRef } from 'react';
 import {
+  ActivityIndicator,
   Animated,
   Image,
   Platform,
   RefreshControl,
-  ScrollView,
   StyleSheet,
   Text,
   TouchableOpacity,
   View,
 } from 'react-native';
-import { Icon, IconName } from '@/components/ui/Icon';
-
+import { Icon } from '@/components/ui/Icon';
+import * as Haptics from 'expo-haptics';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useColors } from '@/hooks/useColors';
 import { useTheme } from '@/context/ThemeContext';
 import { useAuth } from '@/context/AuthContext';
 import { useDB } from '@/context/DBContext';
+import { useDialog } from '@/context/DialogContext';
 import { useAppExperience } from '@/context/AppExperienceContext';
 import { safeAsyncStorage } from '@/utils/safeAsyncStorage';
 import {
@@ -26,71 +27,25 @@ import {
 import {
   CANONICAL_DEFAULT_PLANS,
   MobileProPlan,
-  MobileProPlanBenefit,
   proPlanService,
   ProPlanState,
 } from '@/services/pro/proPlanService';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import { DesignSystem } from '@/constants/DesignSystem';
 
-const DEFAULT_PRO_BENEFITS: MobileProPlanBenefit[] = [
-  {
-    id: 'default-ben-1',
-    title: 'Record IPO Applications',
-    description:
-      'Record IPO applications with lot sizes, cut-off prices and family member linkages.',
-    icon: 'file-text',
-    displayOrder: 1,
-  },
-  {
-    id: 'default-ben-2',
-    title: 'Bulk Application Management',
-    description:
-      'Easily manage multiple profiles and applications across family accounts.',
-    icon: 'users',
-    displayOrder: 2,
-  },
-  {
-    id: 'default-ben-3',
-    title: 'Manage Applications',
-    description:
-      'Manage applications, view portfolio summaries, and track realized and unrealized investment outcomes.',
-    icon: 'bar-chart-2',
-    displayOrder: 3,
-  },
-  {
-    id: 'default-ben-4',
-    title: 'Track Application Status',
-    description:
-      'Track application status, monitor allotment results, and view detailed portfolio insights.',
-    icon: 'trending-up',
-    displayOrder: 4,
-  },
-  {
-    id: 'default-ben-5',
-    title: 'Bank Account Management',
-    description:
-      'Store bank details, account limits and linked UPI IDs for quick reference.',
-    icon: 'credit-card',
-    displayOrder: 5,
-  },
-  {
-    id: 'default-ben-6',
-    title: 'Ad-Free Experience',
-    description:
-      'Browse IPOVault without promotional advertisements.',
-    icon: 'slash',
-    displayOrder: 6,
-  },
+interface ComparisonRow {
+  label: string;
+  freeValue: string;
+  proValue: string;
+}
+
+const COMPARISON_MATRIX: ComparisonRow[] = [
+  { label: 'Family PANs', freeValue: '2', proValue: 'Unlimited' },
+  { label: 'Tracked IPOs', freeValue: '3', proValue: 'Unlimited' },
+  { label: 'Bulk Allotment', freeValue: 'Single PAN', proValue: '1-Tap Bulk' },
+  { label: 'Experience', freeValue: 'With Ads', proValue: 'Zero Ads' },
+  { label: 'Data Export', freeValue: 'JSON', proValue: 'CSV / Excel' },
 ];
-
-const FREE_FEATURES = [
-  'Browse complete Mainboard & SME IPO details',
-  'Add and manage family member profiles',
-  'Check IPO allotment status across registrars',
-];
-
-
 
 export default function ProDetailsScreen() {
   const colors = useColors();
@@ -101,6 +56,7 @@ export default function ProDetailsScreen() {
   const { user: authUser } = useAuth();
   const { isPro: isExpPro } = useAppExperience();
   const { users } = useDB();
+  const { showSuccess, showError } = useDialog();
 
   const [avatarUri, setAvatarUri] = useState<string | null>(authUser?.photoURL || null);
   const [avatarError, setAvatarError] = useState(false);
@@ -152,26 +108,25 @@ export default function ProDetailsScreen() {
     primaryDbUser?.name ||
     (authUser?.email && authUser.email.includes('@') ? authUser.email.split('@')[0] : 'User');
 
-  const initials = displayName
-    .replace(/[^a-zA-Z0-9\s]/g, '')
-    .trim()
-    .split(' ')
-    .slice(0, 2)
-    .map((w: string) => w[0])
-    .join('')
-    .toUpperCase() || 'U';
+  const initials =
+    displayName
+      .replace(/[^a-zA-Z0-9\s]/g, '')
+      .trim()
+      .split(' ')
+      .slice(0, 2)
+      .map((w: string) => w[0])
+      .join('')
+      .toUpperCase() || 'U';
 
-  // Entitlement State (Server-authoritative user Pro status)
   const [entitlement, setEntitlement] = useState<UserEntitlementState>(
     userEntitlementService.getCurrentState()
   );
-
-  // Pro Plans State (Dynamically managed from backend)
   const [planState, setPlanState] = useState<ProPlanState>(
     proPlanService.getCurrentState()
   );
   const [selectedPlanId, setSelectedPlanId] = useState<string>('');
   const [refreshing, setRefreshing] = useState(false);
+  const [restoringPurchases, setRestoringPurchases] = useState(false);
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
@@ -183,13 +138,9 @@ export default function ProDetailsScreen() {
   }, []);
 
   useEffect(() => {
-    // 1. Entitlement subscription
     userEntitlementService.getEntitlementState().then(setEntitlement);
-    const unsubEntitlement = userEntitlementService.subscribe((state) => {
-      setEntitlement(state);
-    });
+    const unsubEntitlement = userEntitlementService.subscribe(setEntitlement);
 
-    // 2. Pro Plans subscription & sync
     const unsubPlans = proPlanService.subscribe((state) => {
       setPlanState(state);
       if (state.plans.length > 0) {
@@ -203,7 +154,6 @@ export default function ProDetailsScreen() {
       }
     });
 
-    // Background refresh without screen flicker
     proPlanService.getPublishedPlans().catch(() => {});
 
     return () => {
@@ -219,26 +169,56 @@ export default function ProDetailsScreen() {
   const activePlan: MobileProPlan =
     plans.find((p) => p.id === selectedPlanId || p.code === selectedPlanId) ||
     plans[0];
-
-  const rawBenefits =
-    activePlan && activePlan.benefits && activePlan.benefits.length > 0
-      ? activePlan.benefits
-      : DEFAULT_PRO_BENEFITS;
-  const planBenefits = [...rawBenefits].sort(
-    (a, b) => (a.displayOrder ?? 0) - (b.displayOrder ?? 0)
+  const planBenefits = useMemo(
+    () =>
+      [...(activePlan?.benefits || [])].sort(
+        (a, b) => (a.displayOrder ?? 0) - (b.displayOrder ?? 0)
+      ),
+    [activePlan]
   );
 
-  // Dynamic pricing and attributes from backend active plan
-  const activePlanPrice = activePlan.priceInr;
-  const activePlanComparisonPrice = activePlan.comparisonPriceInr;
-  const activePlanDuration = activePlan.duration;
+  const handlePrimaryCta = () => {
+    try {
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    } catch {}
+    if (isUserPro) {
+      showSuccess('IPOVault Pro Active', 'Your account already has full Pro access enabled.');
+      return;
+    }
+    showSuccess(
+      'Plan Selected',
+      `${activePlan.name} (₹${activePlan.priceInr.toLocaleString('en-IN')}) selected. Google Play Billing activation will be enabled in the store release.`
+    );
+  };
+
+  const handleRestorePurchases = async () => {
+    try {
+      Haptics.selectionAsync();
+    } catch {}
+    setRestoringPurchases(true);
+    try {
+      const [latestState] = await Promise.all([
+        userEntitlementService.getEntitlementState(authUser?.uid),
+        proPlanService.fetchPublishedPlans().catch(() => {}),
+      ]);
+      if (latestState.isPro) {
+        showSuccess('Purchases Restored', 'Your IPOVault Pro entitlement is active on this device.');
+      } else {
+        showError('No Active Subscription', 'No existing Pro entitlement was found for this account.');
+      }
+    } catch {
+      showError('Restore Failed', 'Could not verify purchases. Check your connection and try again.');
+    } finally {
+      setRestoringPurchases(false);
+    }
+  };
 
   const scrollY = useRef(new Animated.Value(0)).current;
 
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
       <ScreenHeader
-        eyebrow="SETTINGS"
+        eyebrow="MEMBERSHIP"
         title="IPOVault Pro"
         centerTitle
         showBack
@@ -267,18 +247,21 @@ export default function ProDetailsScreen() {
           paddingBottom: insets.bottom + DesignSystem.spacing.section,
         }}
       >
-        <Text style={[styles.screenSubtitle, { color: colors.mutedForeground }]}>
-          More control over your IPO records and portfolio.
-        </Text>
+        {/* ── EDITORIAL INTRO ── */}
+        <View style={styles.heroHeader}>
+          <Text style={[styles.heroHeadline, { color: colors.foreground }]}>
+            Built for multi-PAN IPO portfolios.
+          </Text>
+          <Text style={[styles.heroSubline, { color: colors.mutedForeground }]}>
+            Unlimited family accounts, 1-tap bulk allotment checks, and zero ads.
+          </Text>
+        </View>
 
-        {/* ── ACCOUNT STATUS CARD ── */}
+        {/* ── ACCOUNT STATUS STRIP ── */}
         <View
           style={[
             styles.accountCard,
-            {
-              backgroundColor: colors.card,
-              borderColor: colors.border,
-            },
+            { backgroundColor: colors.card, borderColor: colors.border },
           ]}
         >
           <View style={styles.accountRow}>
@@ -286,12 +269,8 @@ export default function ProDetailsScreen() {
               style={[
                 styles.accountAvatarWrap,
                 {
-                  backgroundColor: isUserPro
-                    ? (isDark ? 'rgba(16, 185, 129, 0.15)' : '#ECFDF5')
-                    : (isDark ? 'rgba(99, 102, 241, 0.15)' : '#F1F5F9'),
-                  borderColor: isUserPro
-                    ? (isDark ? 'rgba(16, 185, 129, 0.4)' : '#A7F3D0')
-                    : (isDark ? '#334155' : '#E2E8F0'),
+                  backgroundColor: isDark ? 'rgba(255,255,255,0.06)' : '#F1F5F9',
+                  borderColor: colors.border,
                 },
               ]}
             >
@@ -303,79 +282,88 @@ export default function ProDetailsScreen() {
                   onError={() => setAvatarError(true)}
                 />
               ) : (
-                <Text
-                  style={[
-                    styles.accountAvatarText,
-                    {
-                      color: isUserPro ? '#10B981' : (isDark ? '#A5B4FC' : '#475569'),
-                    },
-                  ]}
-                >
+                <Text style={[styles.accountAvatarText, { color: colors.foreground }]}>
                   {initials}
                 </Text>
               )}
             </View>
 
             <View style={styles.accountTextWrap}>
-              <Text
-                style={[
-                  styles.accountTierTitle,
-                  { color: colors.foreground },
-                ]}
-              >
-                {isUserPro ? 'IPOVault Pro' : 'Standard Tier'}
+              <Text style={[styles.accountTierTitle, { color: colors.foreground }]}>
+                {displayName}
               </Text>
-              <Text
-                style={[
-                  styles.accountTierSubtitle,
-                  { color: colors.mutedForeground },
-                ]}
-              >
-                {isUserPro ? 'Your account has full access' : 'Currently on standard tier features'}
+              <Text style={[styles.accountTierSubtitle, { color: colors.mutedForeground }]} numberOfLines={1}>
+                {authUser?.email || 'Local-first profile'}
               </Text>
-              {authUser?.email ? (
-                <Text
-                  style={[
-                    styles.accountEmailText,
-                    { color: colors.mutedForeground },
-                  ]}
-                  numberOfLines={1}
-                >
-                  {authUser.email}
-                </Text>
-              ) : null}
             </View>
 
             <View
               style={[
                 styles.statusBadge,
                 {
-                  backgroundColor: isUserPro ? '#10B981' : (isDark ? '#334155' : '#64748B'),
+                  backgroundColor: isUserPro ? '#10B981' : isDark ? '#1E293B' : '#F1F5F9',
+                  borderColor: isUserPro ? '#10B981' : colors.border,
                 },
               ]}
             >
-              <Text style={styles.statusBadgeText}>
-                {isUserPro ? 'PRO ACTIVE' : 'NON-PRO'}
+              <Text
+                style={[
+                  styles.statusBadgeText,
+                  { color: isUserPro ? '#FFFFFF' : colors.mutedForeground },
+                ]}
+              >
+                {isUserPro ? 'PRO ACTIVE' : 'FREE'}
               </Text>
             </View>
           </View>
         </View>
 
-        {/* ── CHOOSE YOUR PLAN ── */}
-        {plans.length > 0 && (
-          <View style={styles.plansSection}>
-            <View style={styles.plansHeaderRow}>
-              <View>
-                <Text style={[styles.sectionTitle, { color: colors.foreground }]}>
-                  Choose your plan
+        {/* ── FREE VS PRO COMPARISON MATRIX ── */}
+        <Text style={[styles.sectionLabel, { color: colors.mutedForeground }]}>FREE VS. PRO</Text>
+        <View style={[styles.matrixCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
+          <View style={[styles.matrixHeaderRow, { borderBottomColor: colors.border }]}>
+            <Text style={[styles.matrixColFeature, styles.matrixHeaderText, { color: colors.mutedForeground }]}>
+              Capability
+            </Text>
+            <Text style={[styles.matrixColTier, styles.matrixHeaderText, { color: colors.mutedForeground }]}>
+              Free
+            </Text>
+            <Text style={[styles.matrixColTier, styles.matrixHeaderText, { color: colors.foreground }]}>
+              Pro
+            </Text>
+          </View>
+
+          {COMPARISON_MATRIX.map((row, idx) => {
+            const isLast = idx === COMPARISON_MATRIX.length - 1;
+            return (
+              <View
+                key={row.label}
+                style={[
+                  styles.matrixRow,
+                  !isLast && {
+                    borderBottomWidth: StyleSheet.hairlineWidth,
+                    borderBottomColor: colors.border,
+                  },
+                ]}
+              >
+                <Text style={[styles.matrixColFeature, styles.matrixFeatureLabel, { color: colors.foreground }]}>
+                  {row.label}
                 </Text>
-                <Text style={[styles.sectionSubtitle, { color: colors.mutedForeground }]}>
-                  Select a plan that fits your needs.
+                <Text style={[styles.matrixColTier, styles.matrixFreeVal, { color: colors.mutedForeground }]}>
+                  {row.freeValue}
+                </Text>
+                <Text style={[styles.matrixColTier, styles.matrixProVal, { color: '#10B981' }]}>
+                  {row.proValue}
                 </Text>
               </View>
-            </View>
+            );
+          })}
+        </View>
 
-            {/* Interactive Plan Selector Cards (tierTabsContainer) */}
+        {/* ── PLAN SELECTOR ── */}
+        {plans.length > 0 && (
+          <View style={styles.plansSection}>
+            <Text style={[styles.sectionLabel, { color: colors.mutedForeground }]}>SELECT PLAN</Text>
             <View style={styles.tierTabsContainer}>
               <View style={styles.planCardsRow}>
                 {plans.map((p) => {
@@ -390,276 +378,142 @@ export default function ProDetailsScreen() {
                       ? Math.round(p.priceInr / 12)
                       : null;
 
-                  const savingsPercent =
-                    p.comparisonPriceInr && p.comparisonPriceInr > p.priceInr
-                      ? Math.round(
-                          ((p.comparisonPriceInr - p.priceInr) / p.comparisonPriceInr) * 100
-                        )
-                      : null;
-
-                  const badgeText = p.badge || (savingsPercent ? `Save ${savingsPercent}%` : null);
-
                   return (
                     <TouchableOpacity
                       key={p.id}
-                      activeOpacity={0.88}
+                      activeOpacity={0.85}
                       onPress={() => setSelectedPlanId(p.id)}
                       style={[
                         styles.planCardItem,
                         {
-                          backgroundColor: isSelected
-                            ? (isDark ? '#059669' : '#10B981')
-                            : colors.card,
-                          borderColor: isSelected
-                            ? (isDark ? '#10B981' : '#059669')
-                            : colors.border,
-                          borderWidth: isSelected ? 2 : 1,
+                          backgroundColor: colors.card,
+                          borderColor: isSelected ? colors.primary : colors.border,
+                          borderWidth: isSelected ? 1.5 : 1,
                         },
                       ]}
                     >
-                      {/* Floating Save Badge on Card */}
-                      {badgeText ? (
-                        <View style={styles.planBadgePill}>
-                          <Text style={styles.planBadgePillText}>{badgeText}</Text>
-                        </View>
-                      ) : null}
-
-                      {/* Card Top Row: Name + Radio Icon */}
                       <View style={styles.planCardTopRow}>
                         <Text
                           style={[
                             styles.planCardName,
-                            {
-                              color: isSelected ? '#FFFFFF' : colors.foreground,
-                              fontFamily: DesignSystem.typography.fontBold,
-                            },
+                            { color: colors.foreground },
                           ]}
                           numberOfLines={1}
                         >
                           {p.name}
                         </Text>
-                        {isSelected ? (
-                          <View style={styles.planRadioSelectedCircle}>
-                            <Icon
-                              name="check"
-                              size={12}
-                              color={isDark ? '#059669' : '#10B981'}
-                              strokeWidth={3}
-                            />
-                          </View>
-                        ) : (
-                          <View
-                            style={[
-                              styles.planRadioCircle,
-                              { borderColor: isDark ? 'rgba(255, 255, 255, 0.3)' : '#CBD5E1' },
-                            ]}
-                          />
-                        )}
+                        <View
+                          style={[
+                            styles.planRadioCircle,
+                            {
+                              borderColor: isSelected ? colors.primary : colors.border,
+                              backgroundColor: isSelected ? colors.primary : 'transparent',
+                            },
+                          ]}
+                        >
+                          {isSelected && (
+                            <Icon name="check" size={11} color={colors.primaryForeground} strokeWidth={3} />
+                          )}
+                        </View>
                       </View>
 
-                      {/* Price Row with Billing Period beside it */}
                       <View style={styles.planPriceRow}>
-                        <Text
-                          style={[
-                            styles.planPriceCurrency,
-                            {
-                              color: isSelected ? '#FFFFFF' : colors.foreground,
-                            },
-                          ]}
-                        >
-                          ₹
+                        <Text style={[styles.planPriceAmount, { color: colors.foreground }]}>
+                          ₹{p.priceInr.toLocaleString('en-IN')}
                         </Text>
-                        <Text
-                          style={[
-                            styles.planPriceAmount,
-                            {
-                              color: isSelected ? '#FFFFFF' : colors.foreground,
-                            },
-                          ]}
-                          numberOfLines={1}
-                          adjustsFontSizeToFit
-                          minimumFontScale={0.75}
-                          maxFontSizeMultiplier={1.2}
-                        >
-                          {p.priceInr.toLocaleString('en-IN')}
-                        </Text>
-                        <Text
-                          style={[
-                            styles.planPeriodBesideText,
-                            {
-                              color: isSelected
-                                ? 'rgba(255, 255, 255, 0.88)'
-                                : colors.mutedForeground,
-                            },
-                          ]}
-                          numberOfLines={1}
-                          adjustsFontSizeToFit
-                          minimumFontScale={0.8}
-                          maxFontSizeMultiplier={1.2}
-                        >
-                          /{p.duration?.toLowerCase() === 'annual'
-                            ? 'year'
-                            : p.duration?.toLowerCase() === 'monthly'
-                            ? 'month'
-                            : p.duration?.toLowerCase() || 'period'}
+                        <Text style={[styles.planPeriodBesideText, { color: colors.mutedForeground }]}>
+                          /{isAnnual ? 'yr' : 'mo'}
                         </Text>
                       </View>
 
-                      {/* Footer: Strikethrough & Monthly Equivalent */}
-                      <View style={styles.planCardFooter}>
-                        {isAnnual ? (
-                          <View style={styles.annualBreakdownRow}>
-                            {p.comparisonPriceInr && p.comparisonPriceInr > p.priceInr ? (
-                              <>
-                                <Text
-                                  style={[
-                                    styles.planStrikethrough,
-                                    {
-                                      color: isSelected
-                                        ? 'rgba(255, 255, 255, 0.75)'
-                                        : colors.mutedForeground,
-                                    },
-                                  ]}
-                                >
-                                  ₹{p.comparisonPriceInr.toLocaleString('en-IN')}
-                                </Text>
-                                <Text
-                                  style={[
-                                    styles.planDividerDot,
-                                    {
-                                      color: isSelected
-                                        ? 'rgba(255, 255, 255, 0.60)'
-                                        : colors.mutedForeground,
-                                    },
-                                  ]}
-                                >
-                                  {' | '}
-                                </Text>
-                              </>
-                            ) : null}
-                            {monthlyEquivalent ? (
-                              <Text
-                                style={[
-                                  styles.planMonthlyEqGreen,
-                                  isSelected && {
-                                    color: '#FFFFFF',
-                                    fontFamily: DesignSystem.typography.fontBold,
-                                  },
-                                ]}
-                              >
-                                ₹{monthlyEquivalent.toLocaleString('en-IN')} / month
-                              </Text>
-                            ) : null}
-                          </View>
-                        ) : p.comparisonPriceInr && p.comparisonPriceInr > p.priceInr ? (
-                          <Text
-                            style={[
-                              styles.planStrikethrough,
-                              {
-                                color: isSelected
-                                  ? 'rgba(255, 255, 255, 0.75)'
-                                  : colors.mutedForeground,
-                              },
-                            ]}
-                          >
-                            ₹{p.comparisonPriceInr.toLocaleString('en-IN')}
-                          </Text>
-                        ) : (
-                          <Text
-                            style={[
-                              styles.planFlexibleText,
-                              {
-                                color: isSelected
-                                  ? 'rgba(255, 255, 255, 0.88)'
-                                  : colors.mutedForeground,
-                              },
-                            ]}
-                          >
-                            Standard cycle
-                          </Text>
-                        )}
-                      </View>
+                      <Text style={[styles.planSubMeta, { color: colors.mutedForeground }]} numberOfLines={1}>
+                        {monthlyEquivalent
+                          ? `₹${monthlyEquivalent.toLocaleString('en-IN')}/mo billed annually`
+                          : p.comparisonPriceInr && p.comparisonPriceInr > p.priceInr
+                          ? `Compare at ₹${p.comparisonPriceInr.toLocaleString('en-IN')}`
+                          : 'Billed monthly'}
+                      </Text>
                     </TouchableOpacity>
                   );
                 })}
               </View>
             </View>
+
+            {/* Active Plan Summary Line */}
+            <Text style={[styles.activePlanSummary, { color: colors.mutedForeground }]}>
+              Selected: {activePlan.duration} • ₹{activePlan.priceInr.toLocaleString('en-IN')}
+              {activePlan.comparisonPriceInr && activePlan.comparisonPriceInr > activePlan.priceInr
+                ? ` (reg. ₹${activePlan.comparisonPriceInr.toLocaleString('en-IN')})`
+                : ''}
+            </Text>
           </View>
         )}
 
-        {/* ── EVERYTHING YOU GET WITH PRO ── */}
-        <View style={styles.featuresSection}>
-          <Text style={[styles.sectionTitle, { color: colors.foreground }]}>
-            Everything you get with Pro
-          </Text>
-          <Text style={[styles.sectionSubtitle, { color: colors.mutedForeground }]}>
-            Powerful features to manage your IPO journey.
-          </Text>
-
-          <View style={[styles.featuresCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
-            {planBenefits.map((feature, idx) => {
-              const isLast = idx === planBenefits.length - 1;
-
-              return (
-                <View
-                  key={feature.id || feature.title}
-                  style={[
-                    styles.featureItemRow,
-                    !isLast && {
-                      borderBottomWidth: StyleSheet.hairlineWidth,
-                      borderBottomColor: colors.border,
-                    },
-                  ]}
-                >
-                  <View style={styles.featureContentWrap}>
-                    <Text style={[styles.featureTitle, { color: colors.foreground }]}>
-                      {feature.title}
-                    </Text>
-                    {feature.description ? (
-                      <Text style={[styles.featureDesc, { color: colors.mutedForeground }]}>
-                        {feature.description}
+        {/* ── PLAN BENEFITS (DYNAMIC) ── */}
+        {planBenefits.length > 0 && (
+          <View style={styles.benefitsSection}>
+            <Text style={[styles.sectionLabel, { color: colors.mutedForeground }]}>INCLUDED IN PRO</Text>
+            <View style={[styles.matrixCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
+              {planBenefits.map((benefit, idx) => {
+                const isLast = idx === planBenefits.length - 1;
+                return (
+                  <View
+                    key={benefit.id || benefit.title}
+                    style={[
+                      styles.benefitRow,
+                      !isLast && {
+                        borderBottomWidth: StyleSheet.hairlineWidth,
+                        borderBottomColor: colors.border,
+                      },
+                    ]}
+                  >
+                    <Text style={[styles.benefitTitle, { color: colors.foreground }]}>{benefit.title}</Text>
+                    {benefit.description ? (
+                      <Text style={[styles.benefitDesc, { color: colors.mutedForeground }]}>
+                        {benefit.description}
                       </Text>
                     ) : null}
                   </View>
-                </View>
-              );
-            })}
+                );
+              })}
+            </View>
           </View>
-        </View>
+        )}
 
-        {/* ── ALSO AVAILABLE ON FREE TIER ── */}
-        <View
-          style={[
-            styles.freeCard,
-            { backgroundColor: colors.card, borderColor: colors.border },
-          ]}
+        {/* ── PRIMARY CTA + RESTORE PURCHASES ── */}
+        <TouchableOpacity
+          activeOpacity={0.85}
+          onPress={handlePrimaryCta}
+          style={[styles.primaryCtaBtn, { backgroundColor: colors.primary }]}
         >
-          <Text style={[styles.freeCardTitle, { color: colors.foreground }]}>
-            Also available on Free Tier
+          <Text style={[styles.primaryCtaText, { color: colors.primaryForeground }]}>
+            {isUserPro
+              ? 'IPOVault Pro Active'
+              : `Upgrade to Pro • ₹${activePlan.priceInr.toLocaleString('en-IN')}`}
           </Text>
-          <View style={styles.freeItemsList}>
-            {FREE_FEATURES.map((freeItem) => (
-              <View key={freeItem} style={styles.freeItemRow}>
-                <Icon name="check-circle" size={19} color="#10B981" strokeWidth={2} />
-                <Text style={[styles.freeItemText, { color: colors.foreground }]}>
-                  {freeItem}
-                </Text>
-              </View>
-            ))}
-          </View>
-        </View>
+        </TouchableOpacity>
 
-        {/* ── INFORMATIONAL NOTICE & DISCLAIMERS ── */}
-        <View
-          style={[
-            styles.disclaimerCard,
-            { backgroundColor: isDark ? 'rgba(255, 255, 255, 0.04)' : 'rgba(0, 0, 0, 0.02)', borderColor: colors.border },
-          ]}
+        <TouchableOpacity
+          activeOpacity={0.75}
+          onPress={handleRestorePurchases}
+          disabled={restoringPurchases}
+          style={styles.restoreBtn}
         >
-          <Text style={[styles.disclaimerNoticeText, { color: colors.mutedForeground }]}>
+          {restoringPurchases ? (
+            <ActivityIndicator size="small" color={colors.mutedForeground} />
+          ) : (
+            <Text style={[styles.restoreBtnText, { color: colors.mutedForeground }]}>
+              Restore Purchases
+            </Text>
+          )}
+        </TouchableOpacity>
+
+        {/* ── CONCISE DISCLAIMER ── */}
+        <View style={[styles.disclaimerBox, { borderTopColor: colors.border }]}>
+          <Text style={[styles.disclaimerNotice, { color: colors.mutedForeground }]}>
             In-app plan purchases are currently not active. Pro features can be previewed within the application.
           </Text>
-          <Text style={[styles.disclaimerSubtext, { color: colors.mutedForeground }]}>
+          <Text style={[styles.disclaimerText, { color: colors.mutedForeground }]}>
             IPOVault is an application tracking and portfolio utility. IPOVault does not place bids on any stock exchange or guarantee IPO share allotment.
           </Text>
         </View>
@@ -672,20 +526,28 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
   },
-  screenSubtitle: {
-    fontSize: DesignSystem.typography.size.bodySm,
+  heroHeader: {
+    marginBottom: 18,
+    gap: 6,
+  },
+  heroHeadline: {
+    fontSize: 22,
+    fontFamily: DesignSystem.typography.fontBold,
+    letterSpacing: -0.4,
+    lineHeight: 28,
+  },
+  heroSubline: {
+    fontSize: 13.5,
     fontFamily: DesignSystem.typography.fontRegular,
-    textAlign: 'center',
-    marginBottom: DesignSystem.spacing.lg,
-    paddingHorizontal: DesignSystem.spacing.md,
+    lineHeight: 19,
   },
 
   // Account Status Card
   accountCard: {
-    borderRadius: 18,
+    borderRadius: 14,
     borderWidth: 1,
-    padding: DesignSystem.spacing.md,
-    marginBottom: DesignSystem.spacing.xl,
+    padding: 14,
+    marginBottom: 22,
   },
   accountRow: {
     flexDirection: 'row',
@@ -693,10 +555,10 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   accountAvatarWrap: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    borderWidth: 1.5,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    borderWidth: 1,
     overflow: 'hidden',
     alignItems: 'center',
     justifyContent: 'center',
@@ -704,10 +566,9 @@ const styles = StyleSheet.create({
   accountAvatarImage: {
     width: '100%',
     height: '100%',
-    borderRadius: 22,
   },
   accountAvatarText: {
-    fontSize: 16,
+    fontSize: 15,
     fontFamily: DesignSystem.typography.fontBold,
   },
   accountTextWrap: {
@@ -715,84 +576,120 @@ const styles = StyleSheet.create({
     gap: 2,
   },
   accountTierTitle: {
-    fontSize: 15,
-    fontFamily: DesignSystem.typography.fontBold,
+    fontSize: 14.5,
+    fontFamily: DesignSystem.typography.fontSemiBold,
   },
   accountTierSubtitle: {
     fontSize: 12,
     fontFamily: DesignSystem.typography.fontRegular,
   },
-  accountEmailText: {
-    fontSize: 11.5,
-    fontFamily: DesignSystem.typography.fontMedium,
-    marginTop: 1,
-  },
   statusBadge: {
-    paddingHorizontal: 10,
+    paddingHorizontal: 9,
     paddingVertical: 4,
-    borderRadius: 5,
+    borderRadius: 6,
+    borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
   },
   statusBadgeText: {
     fontSize: 10,
     fontFamily: DesignSystem.typography.fontBold,
-    color: '#FFFFFF',
-    letterSpacing: 0.5,
+    letterSpacing: 0.6,
   },
 
-  // Sections
-  plansSection: {
-    marginBottom: DesignSystem.spacing.xl,
+  sectionLabel: {
+    fontSize: 11,
+    fontFamily: DesignSystem.typography.fontSemiBold,
+    letterSpacing: 0.9,
+    marginBottom: 8,
+    paddingHorizontal: 2,
   },
-  plansHeaderRow: {
+
+  // Comparison Matrix
+  matrixCard: {
+    borderRadius: 14,
+    borderWidth: 1,
+    overflow: 'hidden',
+    marginBottom: 22,
+  },
+  matrixHeaderRow: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
-    justifyContent: 'space-between',
-    marginBottom: DesignSystem.spacing.lg,
+    alignItems: 'center',
+    paddingVertical: 11,
+    paddingHorizontal: 14,
+    borderBottomWidth: StyleSheet.hairlineWidth,
   },
-  sectionTitle: {
-    fontSize: 18,
+  matrixHeaderText: {
+    fontSize: 11.5,
     fontFamily: DesignSystem.typography.fontBold,
-    letterSpacing: -0.2,
+    letterSpacing: 0.3,
   },
-  sectionSubtitle: {
+  matrixRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 12,
+    paddingHorizontal: 14,
+  },
+  matrixColFeature: {
+    flex: 1.35,
+  },
+  matrixColTier: {
+    flex: 0.85,
+    textAlign: 'right',
+    fontVariant: ['tabular-nums'],
+  },
+  matrixFeatureLabel: {
+    fontSize: 13.5,
+    fontFamily: DesignSystem.typography.fontMedium,
+  },
+  matrixFreeVal: {
     fontSize: 12.5,
     fontFamily: DesignSystem.typography.fontRegular,
-    marginTop: 4,
+  },
+  matrixProVal: {
+    fontSize: 12.5,
+    fontFamily: DesignSystem.typography.fontBold,
   },
 
   // Plan Cards
+  plansSection: {
+    marginBottom: 20,
+  },
   tierTabsContainer: {
-    marginBottom: DesignSystem.spacing.sm,
+    marginBottom: 6,
+  },
+  activePlanSummary: {
+    fontSize: 11.5,
+    fontFamily: DesignSystem.typography.fontRegular,
+    fontVariant: ['tabular-nums'],
+    paddingHorizontal: 2,
+  },
+  benefitsSection: {
+    marginBottom: 4,
+  },
+  benefitRow: {
+    paddingVertical: 11,
+    paddingHorizontal: 14,
+    gap: 2,
+  },
+  benefitTitle: {
+    fontSize: 13.5,
+    fontFamily: DesignSystem.typography.fontSemiBold,
+  },
+  benefitDesc: {
+    fontSize: 12,
+    fontFamily: DesignSystem.typography.fontRegular,
+    lineHeight: 17,
   },
   planCardsRow: {
     flexDirection: 'row',
-    gap: 12,
+    gap: 10,
   },
   planCardItem: {
     flex: 1,
     minWidth: 0,
-    borderRadius: 16,
+    borderRadius: 14,
     padding: 14,
-    position: 'relative',
-    overflow: 'visible',
-  },
-  planBadgePill: {
-    position: 'absolute',
-    top: -10,
-    right: 12,
-    backgroundColor: '#EA580C',
-    paddingHorizontal: 8,
-    paddingVertical: 2.5,
-    borderRadius: DesignSystem.radius.pill,
-    zIndex: 5,
-  },
-  planBadgePillText: {
-    fontSize: 9.5,
-    fontFamily: DesignSystem.typography.fontBold,
-    color: '#FFFFFF',
-    letterSpacing: 0.3,
   },
   planCardTopRow: {
     flexDirection: 'row',
@@ -801,138 +698,78 @@ const styles = StyleSheet.create({
     marginBottom: 8,
   },
   planCardName: {
-    fontSize: 14,
+    fontSize: 13.5,
+    fontFamily: DesignSystem.typography.fontSemiBold,
     flex: 1,
   },
   planRadioCircle: {
-    width: 20,
-    height: 20,
-    borderRadius: 10,
+    width: 18,
+    height: 18,
+    borderRadius: 9,
     borderWidth: 1.5,
-  },
-  planRadioSelectedCircle: {
-    width: 20,
-    height: 20,
-    borderRadius: 10,
-    backgroundColor: '#FFFFFF',
     alignItems: 'center',
     justifyContent: 'center',
   },
   planPriceRow: {
     flexDirection: 'row',
     alignItems: 'baseline',
-    gap: 1,
-    marginBottom: 8,
-  },
-  planPriceCurrency: {
-    fontSize: 16,
-    fontFamily: DesignSystem.typography.fontBold,
+    marginBottom: 4,
   },
   planPriceAmount: {
-    fontSize: 26,
+    fontSize: 22,
     fontFamily: DesignSystem.typography.fontBold,
-    letterSpacing: -0.5,
+    letterSpacing: -0.4,
+    fontVariant: ['tabular-nums'],
   },
   planPeriodBesideText: {
-    fontSize: 12.5,
+    fontSize: 12,
     fontFamily: DesignSystem.typography.fontRegular,
     marginLeft: 2,
   },
-  planCardFooter: {
-    minHeight: 18,
-    justifyContent: 'center',
+  planSubMeta: {
+    fontSize: 11,
+    fontFamily: DesignSystem.typography.fontRegular,
+    fontVariant: ['tabular-nums'],
   },
-  annualBreakdownRow: {
-    flexDirection: 'row',
+
+  // CTAs
+  primaryCtaBtn: {
+    height: 48,
+    borderRadius: 12,
     alignItems: 'center',
-    flexWrap: 'wrap',
+    justifyContent: 'center',
+    marginBottom: 8,
   },
-  planStrikethrough: {
-    fontSize: 11,
-    fontFamily: DesignSystem.typography.fontRegular,
-    textDecorationLine: 'line-through',
-  },
-  planDividerDot: {
-    fontSize: 11,
-  },
-  planMonthlyEqGreen: {
-    fontSize: 11,
-    fontFamily: DesignSystem.typography.fontBold,
-    color: '#10B981',
-  },
-  planFlexibleText: {
-    fontSize: 11,
-    fontFamily: DesignSystem.typography.fontRegular,
-  },
-
-  // Features Section
-  featuresSection: {
-    marginBottom: DesignSystem.spacing.xl,
-  },
-  featuresCard: {
-    borderRadius: 16,
-    borderWidth: 1,
-    overflow: 'hidden',
-    marginTop: DesignSystem.spacing.md,
-  },
-  featureItemRow: {
-    paddingVertical: 14,
-    paddingHorizontal: 16,
-  },
-  featureContentWrap: {
-    gap: 3,
-  },
-  featureTitle: {
-    fontSize: 14.5,
-    fontFamily: DesignSystem.typography.fontSemiBold,
-  },
-  featureDesc: {
-    fontSize: 12.5,
-    fontFamily: DesignSystem.typography.fontRegular,
-    lineHeight: 17,
-  },
-
-  // Free Tier Card
-  freeCard: {
-    borderRadius: 16,
-    borderWidth: 1,
-    padding: 16,
-    gap: 14,
-    marginBottom: DesignSystem.spacing.xl,
-  },
-  freeCardTitle: {
+  primaryCtaText: {
     fontSize: 15,
     fontFamily: DesignSystem.typography.fontBold,
+    fontVariant: ['tabular-nums'],
   },
-  freeItemsList: {
-    gap: 12,
-  },
-  freeItemRow: {
-    flexDirection: 'row',
+  restoreBtn: {
+    height: 40,
     alignItems: 'center',
-    gap: 10,
+    justifyContent: 'center',
+    marginBottom: 16,
   },
-  freeItemText: {
-    flex: 1,
+  restoreBtnText: {
     fontSize: 13,
-    fontFamily: DesignSystem.typography.fontRegular,
-    lineHeight: 18,
-  },
-  disclaimerCard: {
-    borderRadius: 14,
-    borderWidth: 1,
-    padding: 16,
-    gap: 8,
-    marginBottom: DesignSystem.spacing.xl,
-  },
-  disclaimerNoticeText: {
-    fontSize: 12,
     fontFamily: DesignSystem.typography.fontMedium,
-    lineHeight: 17,
   },
-  disclaimerSubtext: {
-    fontSize: 11,
+
+  // Disclaimer
+  disclaimerBox: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+    paddingTop: 14,
+    gap: 6,
+  },
+  disclaimerNotice: {
+    fontSize: 11.5,
+    fontFamily: DesignSystem.typography.fontMedium,
+    lineHeight: 16,
+  },
+  disclaimerText: {
+    fontSize: 11.5,
     fontFamily: DesignSystem.typography.fontRegular,
-    lineHeight: 15,
+    lineHeight: 16,
   },
 });
