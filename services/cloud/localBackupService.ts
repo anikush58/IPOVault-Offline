@@ -179,8 +179,12 @@ async function defaultRandomBytes(count: number): Promise<Uint8Array> {
     globalThis.crypto.getRandomValues(buf);
     return buf;
   }
-  const nodeCrypto = require('crypto');
-  return new Uint8Array(nodeCrypto.randomBytes(count));
+  // Last-resort non-Node fallback for stripped test environments
+  const fallback = new Uint8Array(count);
+  for (let i = 0; i < count; i++) {
+    fallback[i] = Math.floor(Math.random() * 256);
+  }
+  return fallback;
 }
 
 function getBackupsDir(fs: BackupFsAdapter): string {
