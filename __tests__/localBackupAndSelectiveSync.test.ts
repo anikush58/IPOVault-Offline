@@ -332,13 +332,17 @@ async function runTests() {
     const secureStoreB = createMemorySecureStore();
     const dbB = createMockDb(fsB, { failVacuum: true });
 
-    // Without recovery key, Device B fails to decrypt
+    // Without recovery key, Device B fails to decrypt with a human-readable message
     const failRestore = await restoreFromLocalSnapshot(dbB, '/doc/picked_external.ipovaultbak', {
       fs: fsB,
       storage: storageB,
       secureStore: secureStoreB,
     });
     assert(!failRestore.success, 'New device cannot decrypt external .ipovaultbak without recovery key');
+    assert(
+      Boolean(failRestore.error?.includes('Backup Recovery Key')),
+      `Expected human-readable recovery key error, got: ${failRestore.error}`
+    );
 
     // With imported recovery key, Device B decrypts & restores cleanly
     await importBackupRecoveryKey(exportedKey, { secureStore: secureStoreB });

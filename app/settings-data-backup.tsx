@@ -360,10 +360,14 @@ export default function SettingsDataBackupScreen() {
   const handleShareRecoveryKey = async () => {
     if (!recoveryKeyValue) return;
     await shareFile(
-      `IPOVault Encrypted Backup Recovery Key\nKeep this secret safe. You need it to decrypt .ipovaultbak snapshots on a new device.\n\n${recoveryKeyValue}\n`,
+      `IPOVault Encrypted Backup Recovery Key\nIMPORTANT: Store this key SEPARATELY from your .ipovaultbak backup folder (e.g., in a password manager or printed note). Never save it in the same folder as your backups.\n\n${recoveryKeyValue}\n`,
       'ipovault_recovery_key.txt',
       'text/plain',
-      (title, msg) => showSuccess(title, msg)
+      (title, msg) =>
+        showSuccess(
+          title,
+          `${msg}\n\nReminder: Keep this recovery key stored separately from your .ipovaultbak backup folder.`
+        )
     );
   };
 
@@ -1200,7 +1204,7 @@ export default function SettingsDataBackupScreen() {
           <Pressable style={[styles.modalCard, { backgroundColor: colors.card, borderColor: colors.border }]} onPress={() => {}}>
             <Text style={[styles.modalTitle, { color: colors.foreground, marginBottom: 4 }]}>Backup Recovery Key</Text>
             <Text style={[styles.actionSub, { color: colors.mutedForeground, marginBottom: 12 }]}>
-              Stored in Android Keystore. Export this key if you mirror backups to an external folder so you can decrypt them after reinstalling.
+              Stored in Android Keystore. Export this key if you mirror backups externally, and always store it separately from your .ipovaultbak backup folder (never in the same directory).
             </Text>
             <View
               style={[

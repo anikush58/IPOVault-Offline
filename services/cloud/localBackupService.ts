@@ -781,11 +781,29 @@ export async function restoreFromLocalSnapshot(
       const rawBytes = base64ToBytes(rawB64);
 
       if (isEncryptedBackupEnvelope(rawBytes)) {
-        const decryptionKey = options?.recoveryKey
-          ? parseRecoveryKey(options.recoveryKey)
-          : await getOrCreateBackupMasterKey(options);
+        let decryptionKey: Uint8Array;
+        try {
+          decryptionKey = options?.recoveryKey
+            ? parseRecoveryKey(options.recoveryKey)
+            : await getOrCreateBackupMasterKey(options);
+        } catch {
+          return {
+            success: false,
+            error: 'Invalid recovery key format. Please enter the full IPOV-... recovery key you exported earlier.',
+          };
+        }
 
-        const plainBytes = openBackupBytes(rawBytes, decryptionKey);
+        let plainBytes: Uint8Array;
+        try {
+          plainBytes = openBackupBytes(rawBytes, decryptionKey);
+        } catch {
+          return {
+            success: false,
+            error: options?.recoveryKey
+              ? 'Incorrect recovery key for this backup file. Please check your key and try again.'
+              : 'Could not decrypt this backup with the current device key. If you reinstalled or switched phones, enter your exported Backup Recovery Key.',
+          };
+        }
         if (!skipHeaderCheck && !isValidSqliteBytes(plainBytes)) {
           return { success: false, error: 'Decrypted payload is not a valid SQLite database.' };
         }
