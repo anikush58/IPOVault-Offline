@@ -14,7 +14,6 @@ import {
   ActivityIndicator,
 } from 'react-native';
 import { Feather } from '@expo/vector-icons';
-import { LinearGradient } from 'expo-linear-gradient';
 import * as Haptics from 'expo-haptics';
 import { useRouter } from 'expo-router';
 import { ScoopedBottomSheet } from '@/components/ui/ScoopedBottomSheet';
@@ -53,8 +52,8 @@ export const ProGateSheet: React.FC<ProGateSheetProps> = ({
 
   const meta: GatedFeatureMeta = GATED_FEATURE_CONFIGS[feature] || {
     feature,
-    title: 'Unlock Pro Feature',
-    description: 'Upgrade to IPOVault Pro to unlock this feature and supercharge your IPO tracking.',
+    title: 'IPOVault Pro Required',
+    description: 'Upgrade to IPOVault Pro for unlimited family PANs, tracked IPOs, and 1-tap bulk allotment checks.',
     ctaText: 'Upgrade to Pro',
     allowRewardedUnlock: false,
   };
@@ -92,18 +91,29 @@ export const ProGateSheet: React.FC<ProGateSheetProps> = ({
       showCloseButton
     >
       <View style={styles.contentContainer}>
-        {/* Icon Header */}
+        {/* Minimal Fintech Header */}
         <View style={styles.iconRow}>
-          <LinearGradient
-            colors={['#8B5CF6', '#6D28D9']}
-            style={styles.iconCircle}
-            start={{ x: 0, y: 0 }}
-            end={{ x: 1, y: 1 }}
+          <View
+            style={[
+              styles.iconCircle,
+              {
+                backgroundColor: isDark ? 'rgba(255, 255, 255, 0.06)' : '#F1F5F9',
+                borderColor: colors.border,
+              },
+            ]}
           >
-            <Feather name="zap" size={24} color="#FFFFFF" />
-          </LinearGradient>
-          <View style={[styles.proBadge, { backgroundColor: isDark ? '#2E1065' : '#F3E8FF' }]}>
-            <Text style={[styles.proBadgeText, { color: '#8B5CF6' }]}>PRO FEATURE</Text>
+            <Feather name="shield" size={22} color={colors.foreground} />
+          </View>
+          <View
+            style={[
+              styles.proBadge,
+              {
+                backgroundColor: isDark ? 'rgba(255, 255, 255, 0.06)' : '#F8FAFC',
+                borderColor: colors.border,
+              },
+            ]}
+          >
+            <Text style={[styles.proBadgeText, { color: colors.mutedForeground }]}>IPOVAULT PRO</Text>
           </View>
         </View>
 
@@ -117,17 +127,12 @@ export const ProGateSheet: React.FC<ProGateSheetProps> = ({
         <TouchableOpacity
           activeOpacity={0.85}
           onPress={handleUpgradePress}
-          style={styles.primaryBtn}
+          style={[styles.primaryBtn, { backgroundColor: colors.primary }]}
         >
-          <LinearGradient
-            colors={['#8B5CF6', '#7C3AED']}
-            start={{ x: 0, y: 0 }}
-            end={{ x: 1, y: 0 }}
-            style={styles.btnGradient}
-          >
-            <Feather name="award" size={18} color="#FFFFFF" style={styles.btnIcon} />
-            <Text style={styles.primaryBtnText}>{meta.ctaText || 'Upgrade to Pro'}</Text>
-          </LinearGradient>
+          <Feather name="arrow-up-right" size={17} color={colors.primaryForeground} style={styles.btnIcon} />
+          <Text style={[styles.primaryBtnText, { color: colors.primaryForeground }]}>
+            {meta.ctaText || 'Upgrade to Pro'}
+          </Text>
         </TouchableOpacity>
 
         {/* Secondary CTA: Rewarded Ad Unlock (Optional) */}
@@ -139,8 +144,8 @@ export const ProGateSheet: React.FC<ProGateSheetProps> = ({
             style={[
               styles.secondaryBtn,
               {
-                backgroundColor: isDark ? '#1F2937' : '#F3F4F6',
-                borderColor: isDark ? '#374151' : '#E5E7EB',
+                backgroundColor: isDark ? '#1F2937' : '#F8FAFC',
+                borderColor: colors.border,
               },
             ]}
           >
@@ -151,7 +156,7 @@ export const ProGateSheet: React.FC<ProGateSheetProps> = ({
                 <Feather
                   name="play-circle"
                   size={16}
-                  color={colors.primary}
+                  color={colors.foreground}
                   style={styles.btnIcon}
                 />
                 <Text style={[styles.secondaryBtnText, { color: colors.foreground }]}>
@@ -162,14 +167,14 @@ export const ProGateSheet: React.FC<ProGateSheetProps> = ({
           </TouchableOpacity>
         )}
 
-        {/* Subtle dismissed link */}
+        {/* Subtle dismiss link */}
         <TouchableOpacity
           activeOpacity={0.7}
           onPress={onClose}
           style={styles.dismissBtn}
         >
           <Text style={[styles.dismissText, { color: colors.mutedForeground }]}>
-            Maybe Later
+            Not now
           </Text>
         </TouchableOpacity>
       </View>
@@ -186,25 +191,22 @@ const styles = StyleSheet.create({
   },
   iconRow: {
     alignItems: 'center',
-    marginBottom: 16,
+    marginBottom: 14,
   },
   iconCircle: {
-    width: 56,
-    height: 56,
-    borderRadius: 28,
+    width: 50,
+    height: 50,
+    borderRadius: 14,
+    borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: 10,
-    elevation: 4,
-    shadowColor: '#8B5CF6',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.3,
-    shadowRadius: 8,
   },
   proBadge: {
     paddingHorizontal: 10,
     paddingVertical: 3,
-    borderRadius: 12,
+    borderRadius: 6,
+    borderWidth: 1,
   },
   proBadgeText: {
     fontSize: 10,
@@ -212,51 +214,47 @@ const styles = StyleSheet.create({
     letterSpacing: 0.8,
   },
   title: {
-    fontSize: 22,
+    fontSize: 20,
     fontFamily: 'GoogleSansFlex_700Bold',
     textAlign: 'center',
     letterSpacing: -0.4,
-    lineHeight: 28,
-    marginBottom: 10,
+    lineHeight: 26,
+    marginBottom: 8,
   },
   description: {
-    fontSize: 14,
+    fontSize: 13.5,
     fontFamily: 'GoogleSansFlex_400Regular',
     textAlign: 'center',
-    lineHeight: 21,
-    marginBottom: 24,
-    paddingHorizontal: 8,
+    lineHeight: 20,
+    marginBottom: 22,
+    paddingHorizontal: 6,
   },
   primaryBtn: {
     width: '100%',
-    borderRadius: 14,
-    overflow: 'hidden',
-    marginBottom: 12,
-  },
-  btnGradient: {
+    borderRadius: 12,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     paddingVertical: 14,
     paddingHorizontal: 20,
+    marginBottom: 10,
   },
   btnIcon: {
     marginRight: 8,
   },
   primaryBtnText: {
-    color: '#FFFFFF',
     fontSize: 15,
     fontFamily: 'GoogleSansFlex_700Bold',
   },
   secondaryBtn: {
     width: '100%',
-    borderRadius: 14,
+    borderRadius: 12,
     borderWidth: 1,
     paddingVertical: 13,
-    paddingHorizontal: 20,
+    paddingHorizontal: 16,
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: 10,
+    marginBottom: 12,
   },
   secondaryBtnContent: {
     flexDirection: 'row',
@@ -264,12 +262,12 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   secondaryBtnText: {
-    fontSize: 14,
+    fontSize: 13.5,
     fontFamily: 'GoogleSansFlex_600SemiBold',
   },
   dismissBtn: {
     paddingVertical: 8,
-    marginTop: 4,
+    paddingHorizontal: 16,
   },
   dismissText: {
     fontSize: 13,

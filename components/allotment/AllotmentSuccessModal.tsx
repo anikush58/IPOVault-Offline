@@ -203,7 +203,7 @@ export const AllotmentSuccessModal: React.FC<AllotmentSuccessModalProps> = ({
             </LinearGradient>
 
             <Text style={[styles.headerTitle, { color: colors.foreground }]}>
-              🎉 Allotment Confirmed!
+              Allotment Confirmed
             </Text>
             <Text style={[styles.headerSub, { color: colors.mutedForeground }]}>
               {displayName} Allotment Results Available

@@ -532,10 +532,10 @@ export default function IPOCalendarScreen() {
                       {section.displayDate}
                     </Text>
 
-                    {/* Today's Extra Highlight Glow Badge */}
+                    {/* Today's Highlight Badge */}
                     {section.isToday && (
                       <View style={styles.todaySparkleBadge}>
-                        <Text style={styles.todaySparkleBadgeText}>✨ TODAY</Text>
+                        <Text style={styles.todaySparkleBadgeText}>TODAY</Text>
                       </View>
                     )}
                   </View>

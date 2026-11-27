@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { Redirect } from 'expo-router';
 import { useAuth } from '@/context/AuthContext';
+import { useDB } from '@/context/DBContext';
 import { useAppExperience } from '@/context/AppExperienceContext';
 import { safeAsyncStorage } from '@/utils/safeAsyncStorage';
 import { ONBOARDING_STORAGE_KEY } from '@/constants/onboarding';
@@ -12,9 +13,13 @@ import { useColors } from '@/hooks/useColors';
 const STARTUP_TIMEOUT_MS = 3500;
 
 export default function RootIndexGate() {
-  const { user, isLoading: isAuthLoading } = useAuth();
-  const { isNonPro, isLoading: isExperienceLoading } = useAppExperience();
+  const { isLoading: isAuthLoading } = useAuth();
+  const { isLoading: isDbLoading } = useDB();
+  const { isLoading: isExperienceLoading } = useAppExperience();
   const colors = useColors();
+
+  const isAuthReady = !isAuthLoading;
+  const isDbReady = !isDbLoading;
 
   const [onboardingChecked, setOnboardingChecked] = useState(false);
   const [hasOnboarded, setHasOnboarded] = useState<boolean | null>(null);
@@ -48,12 +53,12 @@ export default function RootIndexGate() {
     return () => clearTimeout(timer);
   }, [retryNonce]);
 
-  // Hide native splash screen as soon as auth and onboarding are resolved
+  // Hide native splash screen as soon as auth, local DB, and onboarding are resolved
   useEffect(() => {
-    if (!isAuthLoading && onboardingChecked && (!isExperienceLoading || hasTimedOut)) {
+    if (isAuthReady && isDbReady && onboardingChecked && (!isExperienceLoading || hasTimedOut)) {
       SplashScreen.hideAsync().catch(() => {});
     }
-  }, [isAuthLoading, onboardingChecked, isExperienceLoading, hasTimedOut]);
+  }, [isAuthReady, isDbReady, onboardingChecked, isExperienceLoading, hasTimedOut]);
 
   const handleRetry = () => {
     setHasTimedOut(false);
@@ -64,7 +69,7 @@ export default function RootIndexGate() {
   const bgColor = colors.background;
 
   // 1. If startup timed out and critical state failed to resolve, show recoverable error state
-  if (hasTimedOut && (isAuthLoading || !onboardingChecked)) {
+  if (hasTimedOut && (!isAuthReady || !isDbReady || !onboardingChecked)) {
     return (
       <View style={[styles.container, { backgroundColor: bgColor }]}>
         <View style={styles.errorCard}>
@@ -86,8 +91,8 @@ export default function RootIndexGate() {
     );
   }
 
-  // 2. While auth, onboarding, or experience is resolving within bounded deadline, render neutral background under splash
-  if ((isAuthLoading || !onboardingChecked || isExperienceLoading) && !hasTimedOut) {
+  // 2. While auth, local DB, onboarding, or experience is resolving within bounded deadline, render neutral background under splash
+  if ((!isAuthReady || !isDbReady || !onboardingChecked || isExperienceLoading) && !hasTimedOut) {
     return <View style={{ flex: 1, backgroundColor: bgColor }} />;
   }
 
@@ -96,15 +101,8 @@ export default function RootIndexGate() {
     return <Redirect href="/onboarding" />;
   }
 
-  if (!user) {
-    return <Redirect href="/auth" />;
-  }
-
-  // Authenticated user: Home ('/(tabs)') for Pro users, or IPO Hub ('/(tabs)/ipos') for Non-Pro users
-  if (isNonPro) {
-    return <Redirect href="/(tabs)/ipos" />;
-  }
-
+  // Local-first: unauthenticated and authenticated users both go directly to the dashboard
+  // unless they explicitly open Sign In from Settings/Account.
   return <Redirect href="/(tabs)" />;
 }
 
