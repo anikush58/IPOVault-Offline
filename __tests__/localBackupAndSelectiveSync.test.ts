@@ -10,12 +10,24 @@
 import {
   createLocalSnapshot,
   enforceRollingRetention,
+  exportBackupRecoveryKey,
+  importBackupRecoveryKey,
   listLocalSnapshots,
   restoreFromLocalSnapshot,
+  setSafBackupDirectoryUri,
   MAX_LOCAL_SNAPSHOTS,
   type BackupFsAdapter,
+  type BackupSafAdapter,
+  type BackupSecureStoreAdapter,
   type BackupStorageAdapter,
 } from '../services/cloud/localBackupService';
+import {
+  base64ToBytes,
+  bytesToBase64,
+  isEncryptedBackupEnvelope,
+  openBackupBytes,
+  sealBackupBytes,
+} from '../utils/aesGcm';
 import {
   sanitizeExportPayloadForCloud,
   sanitizeUserProfileForCloud,
@@ -86,6 +98,49 @@ function createMemoryFs(initialFiles: Record<string, { size: number; contentB64?
       const f = files.get(uri);
       if (!f) throw new Error(`Missing file: ${uri}`);
       return f.contentB64;
+    },
+    async writeAsStringAsync(uri: string, contents: string) {
+      const byteLen = Math.floor((contents.length * 3) / 4);
+      files.set(uri, { size: Math.max(byteLen, 16), contentB64: contents, mtime: Date.now() });
+    },
+  };
+}
+
+function createMemorySecureStore(): BackupSecureStoreAdapter {
+  const map = new Map<string, string>();
+  return {
+    async getItemAsync(key: string) {
+      return map.get(key) ?? null;
+    },
+    async setItemAsync(key: string, value: string) {
+      map.set(key, value);
+    },
+  };
+}
+
+function createMemorySaf(): BackupSafAdapter & { files: Map<string, string> } {
+  const files = new Map<string, string>();
+  return {
+    files,
+    async requestDirectoryPermissionsAsync() {
+      return { granted: true, directoryUri: 'content://com.android.externalstorage/tree/backups' };
+    },
+    async readDirectoryAsync() {
+      return Array.from(files.keys());
+    },
+    async createFileAsync(parentUri: string, fileName: string) {
+      return `${parentUri}/${encodeURIComponent(fileName)}`;
+    },
+    async writeAsStringAsync(fileUri: string, contents: string) {
+      files.set(fileUri, contents);
+    },
+    async readAsStringAsync(fileUri: string) {
+      const val = files.get(fileUri);
+      if (!val) throw new Error(`Missing SAF file: ${fileUri}`);
+      return val;
+    },
+    async deleteAsync(fileUri: string) {
+      files.delete(fileUri);
     },
   };
 }
@@ -181,27 +236,120 @@ async function runTests() {
       '/doc/SQLite/ipo_tracker.db': { size: 8192 },
     });
     const storage = createMemoryStorage();
+    const secureStore = createMemorySecureStore();
     const db = createMockDb(fs, { failVacuum: true });
 
-    const snapRes = await createLocalSnapshot(db, 'manual', { fs, storage });
-    assert(snapRes.success && Boolean(snapRes.fileUri), 'Binary copy fallback snapshot succeeded');
+    const snapRes = await createLocalSnapshot(db, 'manual', { fs, storage, secureStore });
+    assert(snapRes.success && Boolean(snapRes.fileUri), `Encrypted binary copy fallback snapshot succeeded (err: ${snapRes.error})`);
+    assert(snapRes.fileName!.endsWith('.ipovaultbak'), 'Snapshot uses .ipovaultbak extension');
 
     const list = await listLocalSnapshots({ fs });
-    assert(list.length === 1, 'One snapshot listed');
+    assert(list.length === 1 && list[0].isEncrypted, 'One encrypted snapshot listed');
 
     let reloaded = false;
     const restoreRes = await restoreFromLocalSnapshot(db, list[0].fileUri, {
       fs,
       storage,
+      secureStore,
       reloadDatabase: () => {
         reloaded = true;
       },
     });
-    assert(restoreRes.success, 'Restore from local snapshot succeeded');
+    assert(restoreRes.success, 'Restore from encrypted local snapshot succeeded');
     assert(Boolean(restoreRes.preRestoreUri) && fs.files.has(restoreRes.preRestoreUri!), 'Pre-restore safety snapshot created');
     assert(db.isClosed(), 'Active DB closed cleanly before file replacement');
     assert(reloaded, 'Database reload callback triggered after restore');
-    console.log('✓ PASS: [1.3] Snapshot fallback + pre-restore safety snapshot + clean DB replacement');
+    console.log('✓ PASS: [1.3] Encrypted snapshot + pre-restore safety snapshot + clean DB replacement');
+    passed++;
+  }
+
+  // ── 1.4 AES-256-GCM Cipher Cross-Verification, Recovery Key & SAF Mirroring ─
+  {
+    const nodeCrypto = require('crypto');
+    const key = new Uint8Array(nodeCrypto.randomBytes(32));
+    const iv = new Uint8Array(nodeCrypto.randomBytes(12));
+    const sqliteSample = new Uint8Array(128);
+    const header = 'SQLite format 3\0';
+    for (let i = 0; i < header.length; i++) sqliteSample[i] = header.charCodeAt(i);
+    sqliteSample.set(new Uint8Array(nodeCrypto.randomBytes(112)), 16);
+
+    const sealed = sealBackupBytes(sqliteSample, key, iv);
+    assert(isEncryptedBackupEnvelope(sealed), 'Sealed bytes carry IPOVBAK1 envelope');
+
+    // Cross-verify against Node native OpenSSL AES-256-GCM
+    const decipher = nodeCrypto.createDecipheriv('aes-256-gcm', Buffer.from(key), Buffer.from(iv));
+    decipher.setAuthTag(Buffer.from(sealed.slice(8 + 12, 8 + 12 + 16)));
+    const decryptedByNode = Buffer.concat([
+      decipher.update(Buffer.from(sealed.slice(8 + 12 + 16))),
+      decipher.final(),
+    ]);
+    assert(Buffer.compare(decryptedByNode, Buffer.from(sqliteSample)) === 0, 'Pure-TS AES-256-GCM matches Node OpenSSL byte-for-byte');
+
+    // Tamper check must throw
+    const tampered = new Uint8Array(sealed);
+    tampered[tampered.length - 1] ^= 0xff;
+    let tamperThrew = false;
+    try {
+      openBackupBytes(tampered, key);
+    } catch {
+      tamperThrew = true;
+    }
+    assert(tamperThrew, 'Tampered .ipovaultbak payload fails GCM authentication');
+
+    // Recovery key export on Device A -> restore on Device B (new empty Keystore) + SAF rolling 5 cap
+    const fsA = createMemoryFs({ '/doc/SQLite/ipo_tracker.db': { size: 8192 } });
+    const storageA = createMemoryStorage();
+    const secureStoreA = createMemorySecureStore();
+    const safA = createMemorySaf();
+    await setSafBackupDirectoryUri('content://com.android.externalstorage/tree/backups', storageA);
+    const dbA = createMockDb(fsA);
+
+    for (let i = 0; i < 6; i++) {
+      await createLocalSnapshot(dbA, 'mutation', {
+        fs: fsA,
+        storage: storageA,
+        secureStore: secureStoreA,
+        saf: safA,
+        skipHeaderCheck: true,
+      });
+      await new Promise((r) => setTimeout(r, 2));
+    }
+    assert(safA.files.size === 5, `SAF external folder enforces rolling 5-file cap (got ${safA.files.size})`);
+
+    const exportedKey = await exportBackupRecoveryKey({ secureStore: secureStoreA });
+    const latestSnapUri = Array.from(safA.files.keys()).sort().pop()!;
+    const latestSafB64 = await safA.readAsStringAsync(latestSnapUri);
+
+    // Simulate brand-new Device B with wiped Keystore
+    const fsB = createMemoryFs({
+      '/doc/SQLite/ipo_tracker.db': { size: 1024 },
+      '/doc/picked_external.ipovaultbak': {
+        size: base64ToBytes(latestSafB64).length,
+        contentB64: latestSafB64,
+      },
+    });
+    const storageB = createMemoryStorage();
+    const secureStoreB = createMemorySecureStore();
+    const dbB = createMockDb(fsB, { failVacuum: true });
+
+    // Without recovery key, Device B fails to decrypt
+    const failRestore = await restoreFromLocalSnapshot(dbB, '/doc/picked_external.ipovaultbak', {
+      fs: fsB,
+      storage: storageB,
+      secureStore: secureStoreB,
+    });
+    assert(!failRestore.success, 'New device cannot decrypt external .ipovaultbak without recovery key');
+
+    // With imported recovery key, Device B decrypts & restores cleanly
+    await importBackupRecoveryKey(exportedKey, { secureStore: secureStoreB });
+    const okRestore = await restoreFromLocalSnapshot(dbB, '/doc/picked_external.ipovaultbak', {
+      fs: fsB,
+      storage: storageB,
+      secureStore: secureStoreB,
+      recoveryKey: exportedKey,
+    });
+    assert(okRestore.success, 'New device restores encrypted SAF .ipovaultbak using exported recovery key');
+    console.log('✓ PASS: [1.4] AES-256-GCM OpenSSL parity, SAF 5-file cap & cross-device recovery key restore');
     passed++;
   }
 

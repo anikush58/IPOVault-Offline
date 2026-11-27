@@ -8,6 +8,7 @@ import {
   StyleSheet,
   Switch,
   Text,
+  TextInput,
   TouchableOpacity,
   View,
 } from 'react-native';
@@ -28,7 +29,11 @@ import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import { useProGate } from '@/hooks/useProGate';
 import { ProGateSheet } from '@/components/gates/ProGateSheet';
 import {
+  exportBackupRecoveryKey,
   getLocalBackupSummary,
+  importBackupRecoveryKey,
+  requestAndSaveSafBackupDirectory,
+  setSafBackupDirectoryUri,
   subscribeLocalBackupStatus,
   type LocalBackupSummary,
   type LocalSnapshotInfo,
@@ -152,11 +157,16 @@ export default function SettingsDataBackupScreen() {
   const [snapshotBusy, setSnapshotBusy] = useState(false);
   const [showClearDataModal, setShowClearDataModal] = useState(false);
   const [showSnapshotPicker, setShowSnapshotPicker] = useState(false);
+  const [showRecoveryKeyModal, setShowRecoveryKeyModal] = useState(false);
+  const [recoveryKeyValue, setRecoveryKeyValue] = useState<string>('');
+  const [importRecoveryKeyInput, setImportRecoveryKeyInput] = useState<string>('');
+  const [externalRecoveryKeyInput, setExternalRecoveryKeyInput] = useState<string>('');
   const [backupSummary, setBackupSummary] = useState<LocalBackupSummary>({
     lastSnapshotAt: null,
     snapshotCount: 0,
     maxSnapshots: 5,
     snapshots: [],
+    safDirectoryUri: null,
   });
   const [syncPrefs, setSyncPrefs] = useState<SyncPreferences>(DEFAULT_SYNC_PREFERENCES);
   const [syncRuntime, setSyncRuntime] = useState<SelectiveSyncRuntimeState>({
@@ -299,6 +309,105 @@ export default function SettingsDataBackupScreen() {
       showError('Snapshot Failed', e?.message || 'Unexpected error creating snapshot.');
     } finally {
       setSnapshotBusy(false);
+    }
+  };
+
+  const handleConfigureSafFolder = async () => {
+    try {
+      Haptics.selectionAsync();
+    } catch {}
+
+    if (backupSummary.safDirectoryUri) {
+      showConfirm({
+        title: 'External Folder Mirroring',
+        message: 'Encrypted backups are currently mirrored to your selected external folder. Do you want to change the folder or disable mirroring?',
+        confirmText: 'Change Folder',
+        cancelText: 'Disable Mirroring',
+        onConfirm: async () => {
+          const res = await requestAndSaveSafBackupDirectory();
+          if (res.granted) {
+            await refreshLocalBackupSummary();
+            showSuccess('Folder Updated', 'Future encrypted snapshots will mirror to the new external folder.');
+          }
+        },
+        onCancel: async () => {
+          await setSafBackupDirectoryUri(null);
+          await refreshLocalBackupSummary();
+        },
+      });
+      return;
+    }
+
+    const res = await requestAndSaveSafBackupDirectory();
+    if (res.granted) {
+      await refreshLocalBackupSummary();
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      showSuccess('External Mirror Enabled', 'Encrypted .ipovaultbak snapshots will automatically mirror to your selected folder.');
+    }
+  };
+
+  const handleOpenRecoveryKey = async () => {
+    try {
+      const keyStr = await exportBackupRecoveryKey();
+      setRecoveryKeyValue(keyStr);
+      setImportRecoveryKeyInput('');
+      setShowRecoveryKeyModal(true);
+    } catch (e: any) {
+      showError('Keystore Error', e?.message || 'Could not access device Keystore.');
+    }
+  };
+
+  const handleShareRecoveryKey = async () => {
+    if (!recoveryKeyValue) return;
+    await shareFile(
+      `IPOVault Encrypted Backup Recovery Key\nKeep this secret safe. You need it to decrypt .ipovaultbak snapshots on a new device.\n\n${recoveryKeyValue}\n`,
+      'ipovault_recovery_key.txt',
+      'text/plain',
+      (title, msg) => showSuccess(title, msg)
+    );
+  };
+
+  const handleSaveImportedRecoveryKey = async () => {
+    if (!importRecoveryKeyInput.trim()) return;
+    try {
+      await importBackupRecoveryKey(importRecoveryKeyInput.trim());
+      const updated = await exportBackupRecoveryKey();
+      setRecoveryKeyValue(updated);
+      setImportRecoveryKeyInput('');
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      showSuccess('Recovery Key Imported', 'Device Keystore updated with your recovery key.');
+    } catch (e: any) {
+      showError('Invalid Key', e?.message || 'Check the recovery key format and try again.');
+    }
+  };
+
+  const handlePickExternalSnapshot = async () => {
+    try {
+      const result = await DocumentPicker.getDocumentAsync({
+        type: ['application/octet-stream', '*/*'],
+        copyToCacheDirectory: true,
+      });
+      if (result.canceled || !result.assets?.[0]) return;
+
+      const asset = result.assets[0];
+      setShowSnapshotPicker(false);
+      setBusy(true);
+      try {
+        const keyOverride = externalRecoveryKeyInput.trim() || undefined;
+        const res = await restoreSnapshot(asset.uri, keyOverride);
+        if (res.success) {
+          setExternalRecoveryKeyInput('');
+          await refreshLocalBackupSummary();
+          Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+          showSuccess('External Backup Restored', `Restored database from ${asset.name || 'selected snapshot'}.`);
+        } else {
+          showError('Restore Failed', res.error || 'Could not decrypt or restore selected file.');
+        }
+      } finally {
+        setBusy(false);
+      }
+    } catch (e: any) {
+      showError('Picker Error', e?.message || 'Could not open file picker.');
     }
   };
 
@@ -545,14 +654,99 @@ export default function SettingsDataBackupScreen() {
                   backgroundColor: isDark ? 'rgba(255, 255, 255, 0.08)' : '#F1F5F9',
                   borderColor: colors.border,
                 },
-                (busy || backupSummary.snapshots.length === 0) && { opacity: 0.5 },
+                busy && { opacity: 0.5 },
               ]}
               activeOpacity={0.8}
               onPress={() => setShowSnapshotPicker(true)}
-              disabled={busy || backupSummary.snapshots.length === 0}
+              disabled={busy}
             >
               <Icon name="folder" size={12.5} color={colors.foreground} />
               <Text style={[styles.pillSecondaryText, { color: colors.foreground }]}>Choose</Text>
+            </TouchableOpacity>
+          </View>
+
+          {Platform.OS === 'android' && (
+            <>
+              <View style={[styles.rowDivider, { backgroundColor: colors.border }]} />
+              <View style={styles.slickActionRow}>
+                <View style={[styles.actionIconWrap, { backgroundColor: settingIconBg }]}>
+                  <Icon name="hard-drive" size={17} color={settingIconColor} />
+                </View>
+                <View style={styles.actionTextWrap}>
+                  <View style={styles.actionTitleRow}>
+                    <Text style={[styles.actionTitle, { color: colors.foreground }]}>External Folder Mirror</Text>
+                    <View
+                      style={[
+                        styles.metaBadge,
+                        { backgroundColor: backupSummary.safDirectoryUri ? '#10B981' : isDark ? 'rgba(255,255,255,0.12)' : '#E2E8F0' },
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.metaBadgeText,
+                          { color: backupSummary.safDirectoryUri ? '#FFFFFF' : colors.mutedForeground },
+                        ]}
+                      >
+                        {backupSummary.safDirectoryUri ? 'ACTIVE' : 'OPTIONAL'}
+                      </Text>
+                    </View>
+                  </View>
+                  <Text style={[styles.actionSub, { color: colors.mutedForeground }]} numberOfLines={1}>
+                    {backupSummary.safDirectoryUri
+                      ? 'Mirrors rolling 5 .ipovaultbak files to external storage'
+                      : 'Keep encrypted backups outside app uninstall scope'}
+                  </Text>
+                </View>
+                <TouchableOpacity
+                  style={[
+                    styles.pillSecondaryBtn,
+                    {
+                      backgroundColor: isDark ? 'rgba(255, 255, 255, 0.08)' : '#F1F5F9',
+                      borderColor: colors.border,
+                    },
+                  ]}
+                  activeOpacity={0.8}
+                  onPress={handleConfigureSafFolder}
+                >
+                  <Icon name="folder-plus" size={12.5} color={colors.foreground} />
+                  <Text style={[styles.pillSecondaryText, { color: colors.foreground }]}>
+                    {backupSummary.safDirectoryUri ? 'Manage' : 'Select'}
+                  </Text>
+                </TouchableOpacity>
+              </View>
+            </>
+          )}
+
+          <View style={[styles.rowDivider, { backgroundColor: colors.border }]} />
+
+          <View style={styles.slickActionRow}>
+            <View style={[styles.actionIconWrap, { backgroundColor: settingIconBg }]}>
+              <Icon name="key" size={17} color={settingIconColor} />
+            </View>
+            <View style={styles.actionTextWrap}>
+              <View style={styles.actionTitleRow}>
+                <Text style={[styles.actionTitle, { color: colors.foreground }]}>Backup Recovery Key</Text>
+                <View style={[styles.metaBadge, { backgroundColor: '#6366F1' }]}>
+                  <Text style={[styles.metaBadgeText, { color: '#FFFFFF' }]}>AES-256</Text>
+                </View>
+              </View>
+              <Text style={[styles.actionSub, { color: colors.mutedForeground }]} numberOfLines={1}>
+                Export Keystore key to decrypt backups on a new phone
+              </Text>
+            </View>
+            <TouchableOpacity
+              style={[
+                styles.pillSecondaryBtn,
+                {
+                  backgroundColor: isDark ? 'rgba(255, 255, 255, 0.08)' : '#F1F5F9',
+                  borderColor: colors.border,
+                },
+              ]}
+              activeOpacity={0.8}
+              onPress={handleOpenRecoveryKey}
+            >
+              <Icon name="shield" size={12.5} color={colors.foreground} />
+              <Text style={[styles.pillSecondaryText, { color: colors.foreground }]}>Key</Text>
             </TouchableOpacity>
           </View>
         </View>
@@ -908,53 +1102,163 @@ export default function SettingsDataBackupScreen() {
             <Text style={[styles.actionSub, { color: colors.mutedForeground, marginBottom: 12 }]}>
               Select a local SQLite snapshot to restore. A safety snapshot will be saved first.
             </Text>
-            <ScrollView style={{ maxHeight: 280 }} showsVerticalScrollIndicator={false}>
-              {backupSummary.snapshots.map((snap) => (
-                <TouchableOpacity
-                  key={snap.fileName}
-                  style={[
-                    styles.snapshotRow,
-                    {
-                      borderColor: colors.border,
-                      backgroundColor: isDark ? 'rgba(255,255,255,0.04)' : '#F8FAFC',
-                    },
-                  ]}
-                  activeOpacity={0.75}
-                  onPress={() => handleRestoreLocalSnapshot(snap)}
-                >
-                  <View style={{ flex: 1 }}>
-                    <View style={styles.actionTitleRow}>
-                      <Text style={[styles.syncToggleTitle, { color: colors.foreground }]}>
-                        {new Date(snap.timestamp).toLocaleString([], {
-                          month: 'short',
-                          day: 'numeric',
-                          hour: '2-digit',
-                          minute: '2-digit',
-                        })}
+            <ScrollView style={{ maxHeight: 220 }} showsVerticalScrollIndicator={false}>
+              {backupSummary.snapshots.length === 0 ? (
+                <Text style={[styles.actionSub, { color: colors.mutedForeground, textAlign: 'center', paddingVertical: 16 }]}>
+                  No app-private snapshots yet. You can still restore an external .ipovaultbak file below.
+                </Text>
+              ) : (
+                backupSummary.snapshots.map((snap) => (
+                  <TouchableOpacity
+                    key={snap.fileName}
+                    style={[
+                      styles.snapshotRow,
+                      {
+                        borderColor: colors.border,
+                        backgroundColor: isDark ? 'rgba(255,255,255,0.04)' : '#F8FAFC',
+                      },
+                    ]}
+                    activeOpacity={0.75}
+                    onPress={() => handleRestoreLocalSnapshot(snap)}
+                  >
+                    <View style={{ flex: 1 }}>
+                      <View style={styles.actionTitleRow}>
+                        <Text style={[styles.syncToggleTitle, { color: colors.foreground }]}>
+                          {new Date(snap.timestamp).toLocaleString([], {
+                            month: 'short',
+                            day: 'numeric',
+                            hour: '2-digit',
+                            minute: '2-digit',
+                          })}
+                        </Text>
+                        {snap.isEncrypted && (
+                          <View style={[styles.metaBadge, { backgroundColor: '#6366F1' }]}>
+                            <Text style={[styles.metaBadgeText, { color: '#FFFFFF' }]}>AES</Text>
+                          </View>
+                        )}
+                        {snap.isPreRestore && (
+                          <View style={[styles.metaBadge, { backgroundColor: '#F59E0B' }]}>
+                            <Text style={[styles.metaBadgeText, { color: '#FFFFFF' }]}>PRE-RESTORE</Text>
+                          </View>
+                        )}
+                      </View>
+                      <Text style={[styles.actionSub, { color: colors.mutedForeground }]}>
+                        {formatBytes(snap.sizeBytes)} • {snap.fileName}
                       </Text>
-                      {snap.isPreRestore && (
-                        <View style={[styles.metaBadge, { backgroundColor: '#F59E0B' }]}>
-                          <Text style={[styles.metaBadgeText, { color: '#FFFFFF' }]}>PRE-RESTORE</Text>
-                        </View>
-                      )}
                     </View>
-                    <Text style={[styles.actionSub, { color: colors.mutedForeground }]}>
-                      {formatBytes(snap.sizeBytes)} • {snap.fileName}
-                    </Text>
-                  </View>
-                  <Icon name="chevron-right" size={16} color={colors.mutedForeground} />
-                </TouchableOpacity>
-              ))}
+                    <Icon name="chevron-right" size={16} color={colors.mutedForeground} />
+                  </TouchableOpacity>
+                ))
+              )}
             </ScrollView>
+
+            <View style={{ marginTop: 10, gap: 8 }}>
+              <TextInput
+                value={externalRecoveryKeyInput}
+                onChangeText={setExternalRecoveryKeyInput}
+                placeholder="Optional recovery key (for new-device restore)"
+                placeholderTextColor={colors.mutedForeground}
+                autoCapitalize="characters"
+                autoCorrect={false}
+                style={[
+                  styles.recoveryInput,
+                  {
+                    color: colors.foreground,
+                    borderColor: colors.border,
+                    backgroundColor: isDark ? 'rgba(255,255,255,0.04)' : '#F8FAFC',
+                  },
+                ]}
+              />
+              <TouchableOpacity
+                style={[styles.deleteActionBtn, { backgroundColor: colors.primary }]}
+                activeOpacity={0.85}
+                onPress={handlePickExternalSnapshot}
+              >
+                <Text style={[styles.deleteActionBtnText, { color: colors.primaryForeground }]}>
+                  Pick External .ipovaultbak File
+                </Text>
+              </TouchableOpacity>
+            </View>
+
             <TouchableOpacity
               style={[
                 styles.modalCancelBtn,
-                { backgroundColor: isDark ? 'rgba(255,255,255,0.06)' : '#F1F5F9', borderColor: colors.border, marginTop: 12 },
+                { backgroundColor: isDark ? 'rgba(255,255,255,0.06)' : '#F1F5F9', borderColor: colors.border, marginTop: 10 },
               ]}
               activeOpacity={0.8}
               onPress={() => setShowSnapshotPicker(false)}
             >
               <Text style={[styles.modalCancelBtnText, { color: colors.foreground }]}>Close</Text>
+            </TouchableOpacity>
+          </Pressable>
+        </Pressable>
+      </Modal>
+
+      {/* Recovery Key Export / Import Modal */}
+      <Modal visible={showRecoveryKeyModal} transparent animationType="fade" onRequestClose={() => setShowRecoveryKeyModal(false)}>
+        <Pressable style={styles.modalOverlay} onPress={() => setShowRecoveryKeyModal(false)}>
+          <Pressable style={[styles.modalCard, { backgroundColor: colors.card, borderColor: colors.border }]} onPress={() => {}}>
+            <Text style={[styles.modalTitle, { color: colors.foreground, marginBottom: 4 }]}>Backup Recovery Key</Text>
+            <Text style={[styles.actionSub, { color: colors.mutedForeground, marginBottom: 12 }]}>
+              Stored in Android Keystore. Export this key if you mirror backups to an external folder so you can decrypt them after reinstalling.
+            </Text>
+            <View
+              style={[
+                styles.recoveryKeyBox,
+                {
+                  borderColor: colors.border,
+                  backgroundColor: isDark ? 'rgba(255,255,255,0.04)' : '#F8FAFC',
+                },
+              ]}
+            >
+              <Text selectable style={[styles.recoveryKeyText, { color: colors.foreground }]}>
+                {recoveryKeyValue}
+              </Text>
+            </View>
+            <TouchableOpacity
+              style={[styles.deleteActionBtn, { backgroundColor: colors.primary, marginTop: 10 }]}
+              activeOpacity={0.85}
+              onPress={handleShareRecoveryKey}
+            >
+              <Text style={[styles.deleteActionBtnText, { color: colors.primaryForeground }]}>Export Recovery Key File</Text>
+            </TouchableOpacity>
+
+            <Text style={[styles.sectionLabel, { color: colors.mutedForeground, marginTop: 16 }]}>IMPORT EXISTING KEY</Text>
+            <TextInput
+              value={importRecoveryKeyInput}
+              onChangeText={setImportRecoveryKeyInput}
+              placeholder="Paste IPOV-XXXX-... key"
+              placeholderTextColor={colors.mutedForeground}
+              autoCapitalize="characters"
+              autoCorrect={false}
+              style={[
+                styles.recoveryInput,
+                {
+                  color: colors.foreground,
+                  borderColor: colors.border,
+                  backgroundColor: isDark ? 'rgba(255,255,255,0.04)' : '#F8FAFC',
+                },
+              ]}
+            />
+            <TouchableOpacity
+              style={[
+                styles.modalCancelBtn,
+                { backgroundColor: isDark ? 'rgba(255,255,255,0.06)' : '#F1F5F9', borderColor: colors.border, marginTop: 8 },
+              ]}
+              activeOpacity={0.8}
+              onPress={handleSaveImportedRecoveryKey}
+            >
+              <Text style={[styles.modalCancelBtnText, { color: colors.foreground }]}>Save Imported Key to Keystore</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[
+                styles.modalCancelBtn,
+                { backgroundColor: 'transparent', borderColor: 'transparent', marginTop: 6 },
+              ]}
+              activeOpacity={0.8}
+              onPress={() => setShowRecoveryKeyModal(false)}
+            >
+              <Text style={[styles.modalCancelBtnText, { color: colors.mutedForeground }]}>Close</Text>
             </TouchableOpacity>
           </Pressable>
         </Pressable>
@@ -1329,5 +1633,23 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     marginBottom: 8,
     gap: 8,
+  },
+  recoveryInput: {
+    height: 42,
+    borderRadius: 12,
+    borderWidth: 1,
+    paddingHorizontal: 12,
+    fontSize: 12.5,
+    fontFamily: 'SpaceMono_400Regular',
+  },
+  recoveryKeyBox: {
+    padding: 12,
+    borderRadius: 12,
+    borderWidth: 1,
+  },
+  recoveryKeyText: {
+    fontSize: 11.5,
+    fontFamily: 'SpaceMono_400Regular',
+    lineHeight: 17,
   },
 });

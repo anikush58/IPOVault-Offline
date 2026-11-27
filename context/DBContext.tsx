@@ -307,7 +307,7 @@ export type DBContextType = {
   autoExportEnabled: boolean;
   setAutoExportEnabled: (val: boolean) => Promise<void>;
   createSnapshotNow: () => Promise<CreateSnapshotResult>;
-  restoreSnapshot: (fileUri: string) => Promise<RestoreSnapshotResult>;
+  restoreSnapshot: (fileUri: string, recoveryKey?: string) => Promise<RestoreSnapshotResult>;
 };
 
 // ── CSV helpers ──────────────────────────────────────────────────────────────
@@ -4009,8 +4009,8 @@ function DBProviderInner({ children, reloadDatabase }: { children: React.ReactNo
   }, [db]);
 
   const restoreSnapshot = useCallback(
-    async (fileUri: string) => {
-      return restoreFromLocalSnapshot(db, fileUri, { reloadDatabase });
+    async (fileUri: string, recoveryKey?: string) => {
+      return restoreFromLocalSnapshot(db, fileUri, { reloadDatabase, recoveryKey });
     },
     [db, reloadDatabase]
   );
