@@ -271,6 +271,14 @@ export async function initDB(db: SQLiteDatabase) {
       deleted_at TEXT
     );
 
+    CREATE TABLE IF NOT EXISTS http_cache_metadata (
+      cache_key TEXT PRIMARY KEY,
+      endpoint TEXT NOT NULL,
+      etag TEXT DEFAULT NULL,
+      last_checked_at INTEGER NOT NULL DEFAULT 0,
+      updated_at TEXT NOT NULL
+    );
+
     CREATE INDEX IF NOT EXISTS idx_radar_snapshots_ipo ON radar_snapshots(ipo_id, created_at DESC);
     CREATE INDEX IF NOT EXISTS idx_ipo_master_status ON ipo_master(status);
     CREATE INDEX IF NOT EXISTS idx_ipo_master_symbol ON ipo_master(symbol);

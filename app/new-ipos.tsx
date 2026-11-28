@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Animated,
+  AppState,
   FlatList,
   Image,
   Keyboard,
@@ -35,6 +36,8 @@ import { ScoopedBottomSheet } from '@/components/ui/ScoopedBottomSheet';
 import { Tabs } from '@/components/ui/Tabs';
 import { NativeAdCard } from '@/components/ads/NativeAdCard';
 import { AdBannerSlot } from '@/components/ads/AdBannerSlot';
+import { IPOSkeletonList } from '@/components/ipo/IPOSkeleton';
+import { ENDPOINTS } from '@/services/api/Endpoints';
 import { backendIpoApiService } from '@/services/ipo/BackendIpoApiService';
 import { BackendIpo } from '@/types/backend-ipo';
 import { useAppExperience } from '@/context/AppExperienceContext';
@@ -43,7 +46,13 @@ import { formatCurrency, formatIssueSize, getResolvedLogoUrl } from '@/utils/for
 import { backendSyncEmitter } from '@/services/ipo/BackendSyncEmitter';
 import { triggerCentralizedIPOSync } from '@/services/ipo/centralizedSync';
 import { getISTDateTime } from '@/services/ipo/statusNormalizer';
-import { getCachedBackendIpos, reconcileBackendIposWithCache } from '@/services/ipo/ipoHubCacheService';
+import {
+  buildIpoHubCacheKey,
+  formatIpoHubStatusLabel,
+  getCachedBackendIpos,
+  getHttpCacheMetadata,
+  syncIpoHubCatalog,
+} from '@/services/ipo/ipoHubCacheService';
 
 import {
   NewIpoTab,
@@ -823,6 +832,8 @@ export default function NewIposScreen() {
   });
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [lastCheckedAt, setLastCheckedAt] = useState<number>(0);
+  const [lastSyncOutcome, setLastSyncOutcome] = useState<'throttled' | 'not_modified' | 'updated' | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [showSearch, setShowSearch] = useState(false);
   const searchAnim = useRef(new Animated.Value(0)).current;
@@ -949,14 +960,33 @@ export default function NewIposScreen() {
   const lastFetchedAtRef = useRef(0);
   const hasHydratedCacheRef = useRef(false);
   const firstCardRenderLoggedRef = useRef(false);
+  const hasInitialMountRunRef = useRef(false);
+  const rawIposCountRef = useRef(rawIpos.length);
+  rawIposCountRef.current = rawIpos.length;
   const requestIdRef = useRef(0);
   const inFlightQueryRef = useRef<string | null>(null);
 
-  // Extracted SQLite Cache Hydration (Offline-first / Instant Render)
+  const syncStatusLabel = useMemo(
+    () => formatIpoHubStatusLabel(lastCheckedAt, lastSyncOutcome),
+    [lastCheckedAt, lastSyncOutcome],
+  );
+
+  // Extracted SQLite Cache Hydration (Offline-first / Frame 1 Instant Render)
   const hydrateFromCache = useCallback(async () => {
     if (!db) return [];
     try {
-      const cached = await getCachedBackendIpos(db, searchQuery);
+      const trimmedQuery = searchQuery.trim();
+      const cacheKey = buildIpoHubCacheKey(
+        ENDPOINTS.IPOS,
+        trimmedQuery ? { q: trimmedQuery } : undefined,
+      );
+      const [cached, cacheMeta] = await Promise.all([
+        getCachedBackendIpos(db, searchQuery),
+        getHttpCacheMetadata(db, cacheKey),
+      ]);
+      if (cacheMeta?.lastCheckedAt) {
+        setLastCheckedAt(cacheMeta.lastCheckedAt);
+      }
       if (cached.length > 0) {
         hasHydratedCacheRef.current = true;
         setRawIpos(cached);
@@ -1020,10 +1050,10 @@ export default function NewIposScreen() {
     // while ensuring that newly typed search queries are NEVER dropped.
     if (isFetchingRef.current && !isUserRefresh) {
       if (!isSearchMode && inFlightQueryRef.current === null) {
-        return; // Deduplicate background polling when catalog fetch is already in flight
+        return null; // Deduplicate background polling when catalog fetch is already in flight
       }
       if (isSearchMode && inFlightQueryRef.current === trimmedQuery) {
-        return; // Deduplicate identical in-flight search query
+        return null; // Deduplicate identical in-flight search query
       }
     }
 
@@ -1031,63 +1061,83 @@ export default function NewIposScreen() {
     const thisRequestId = ++requestIdRef.current;
     inFlightQueryRef.current = isSearchMode ? trimmedQuery : null;
     isFetchingRef.current = true;
-    lastFetchedAtRef.current = Date.now();
     const fetchStart = Date.now();
 
     try {
       setError(null);
-      const data = await backendIpoApiService.listBackendIpos({
-        q: trimmedQuery || undefined,
-      });
+      if (db) {
+        const syncResult = await syncIpoHubCatalog({
+          db,
+          filter: isSearchMode ? { q: trimmedQuery } : undefined,
+          force: isUserRefresh,
+          onFirstPageReady: (firstPageItems) => {
+            if (thisRequestId !== requestIdRef.current) return;
+            if (rawIposCountRef.current === 0 && firstPageItems.length > 0) {
+              setRawIpos(firstPageItems);
+              setLoading(false);
+            }
+          },
+        });
 
-      // Discard stale responses if a newer request was dispatched while this was running
-      if (thisRequestId !== requestIdRef.current) {
-        return;
-      }
+        if (thisRequestId !== requestIdRef.current) {
+          return syncResult;
+        }
 
-      if (Array.isArray(data)) {
-        lastFetchedAtRef.current = Date.now();
+        if (syncResult.lastCheckedAt > 0) {
+          lastFetchedAtRef.current = syncResult.lastCheckedAt;
+          setLastCheckedAt(syncResult.lastCheckedAt);
+        }
 
-        if (db && data.length > 0) {
-          // Reconcile incoming data against SQLite cache to detect real changes
-          const syncResult = await reconcileBackendIposWithCache(db, data);
+        if (syncResult.status === 'throttled') {
+          return syncResult;
+        }
 
-          if (syncResult.hasChanges) {
-            // Fresh records were inserted or updated in SQLite!
-            // Refresh displayed data directly from SQLite
-            const freshCached = await getCachedBackendIpos(db, searchQuery);
-            setRawIpos(freshCached);
-          } else {
-            // Backend data is UNCHANGED!
-            // Do not rewrite records, do not update timestamps, do not replace rawIpos!
-            // If rawIpos is currently empty (e.g. cold start with empty cache), populate from SQLite
-            setRawIpos((prev) => {
-              if (prev.length === 0) {
-                getCachedBackendIpos(db, searchQuery).then((cached) => {
-                  if (cached.length > 0) {
-                    setRawIpos(cached);
-                  }
-                });
-              }
-              return prev;
-            });
+        setLastSyncOutcome(syncResult.status);
+
+        if (syncResult.status === 'not_modified') {
+          // 304 Not Modified: keep existing UI state intact, zero SQLite ipo_master writes
+          return syncResult;
+        }
+
+        if (syncResult.didWrite || rawIposCountRef.current === 0) {
+          const freshCached = await getCachedBackendIpos(db, searchQuery);
+          if (thisRequestId === requestIdRef.current) {
+            if (freshCached.length > 0) {
+              setRawIpos(freshCached);
+            } else if (syncResult.items.length > 0) {
+              setRawIpos(syncResult.items);
+            }
           }
-        } else if (!db) {
-          // Fallback if db handle is unavailable
-          setRawIpos(data);
         }
 
         const elapsed = Date.now() - fetchStart;
-        console.log(`[IPO Hub Timing] Background refresh completed in ${elapsed}ms (${data.length} items)`);
+        console.log(`[IPO Hub Timing] SWR refresh (${syncResult.status}) in ${elapsed}ms (${syncResult.items.length} items)`);
 
-        if (!firstCardRenderLoggedRef.current && data.length > 0) {
+        if (!firstCardRenderLoggedRef.current && syncResult.items.length > 0) {
           firstCardRenderLoggedRef.current = true;
-          console.log(`[IPO Hub Timing] First visible IPO cards (${data.length} items) in ${Date.now() - mountTimeRef.current}ms (Source: Backend API)`);
+          console.log(`[IPO Hub Timing] First visible IPO cards (${syncResult.items.length} items) in ${Date.now() - mountTimeRef.current}ms (Source: Backend API)`);
         }
+
+        return syncResult;
+      } else {
+        const data = await backendIpoApiService.listBackendIpos(
+          isSearchMode ? { q: trimmedQuery } : undefined,
+          { forceRefresh: isUserRefresh },
+        );
+        if (thisRequestId !== requestIdRef.current) {
+          return null;
+        }
+        if (Array.isArray(data)) {
+          lastFetchedAtRef.current = Date.now();
+          setLastCheckedAt(lastFetchedAtRef.current);
+          setLastSyncOutcome('updated');
+          setRawIpos(data);
+        }
+        return null;
       }
     } catch (e: any) {
       if (thisRequestId !== requestIdRef.current) {
-        return;
+        return null;
       }
       console.warn('[IPO Hub] Network fetch error:', e?.message || e);
       // Keep valid cached cards if available; only display connection error screen if rawIpos is empty!
@@ -1097,6 +1147,7 @@ export default function NewIposScreen() {
         }
         return prev;
       });
+      return null;
     } finally {
       if (thisRequestId === requestIdRef.current) {
         isFetchingRef.current = false;
@@ -1107,28 +1158,47 @@ export default function NewIposScreen() {
     }
   }, [searchQuery, db]);
 
-  // Initial load: instantly display SQLite cache; only fetch from network if cache is completely empty
+  // Initial load: instantly display SQLite cache on Frame 1, then run throttled conditional SWR check
   useEffect(() => {
     let isMounted = true;
     hydrateFromCache().then((cached) => {
-      if (isMounted) {
-        if (cached && cached.length > 0) {
-          setLoading(false);
-        } else {
-          // Local cache is empty (e.g. cold start on clean install) -> fetch initial catalog
-          fetchBackendIpos();
-        }
+      if (!isMounted) return;
+      hasInitialMountRunRef.current = true;
+      if (cached && cached.length > 0) {
+        setLoading(false);
       }
+      // Always trigger SWR check in background (respects 3m market / 15m off-hours TTL unless cache empty)
+      fetchBackendIpos(!cached || cached.length === 0);
     });
     return () => {
       isMounted = false;
     };
   }, [hydrateFromCache, fetchBackendIpos]);
 
+  // Screen focus conditional refresh (automatically throttled by smart TTL)
+  useFocusEffect(
+    useCallback(() => {
+      if (!hasInitialMountRunRef.current) return;
+      fetchBackendIpos(false);
+    }, [fetchBackendIpos]),
+  );
+
+  // Foreground resume conditional refresh (automatically throttled by smart TTL)
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active') {
+        fetchBackendIpos(false);
+      }
+    });
+    return () => {
+      subscription.remove();
+    };
+  }, [fetchBackendIpos]);
+
   // Query change listener: fetch search results when user searches
   useEffect(() => {
     if (searchQuery.trim()) {
-      fetchBackendIpos();
+      fetchBackendIpos(true);
     }
   }, [searchQuery, fetchBackendIpos]);
 
@@ -1151,8 +1221,8 @@ export default function NewIposScreen() {
   const onRefresh = useCallback(async () => {
     try { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); } catch {}
     setRefreshing(true);
-    await fetchBackendIpos(true);
-    if (db) {
+    const result = await fetchBackendIpos(true);
+    if (db && result?.status === 'updated' && result.didWrite) {
       triggerCentralizedIPOSync(db, { force: true, source: 'IPO Hub Manual Refresh' }).catch(() => {});
     }
   }, [fetchBackendIpos, db]);
@@ -1396,9 +1466,19 @@ export default function NewIposScreen() {
         {/* App Bar Header */}
         <View style={styles.header}>
           <View style={{ flex: 1, justifyContent: 'center' }}>
-            <Text style={[styles.headerEyebrow, { color: colors.primary }]}>
-              PRIMARY MARKET
-            </Text>
+            <View style={styles.headerEyebrowRow}>
+              <Text style={[styles.headerEyebrow, { color: colors.primary }]}>
+                PRIMARY MARKET
+              </Text>
+              {!!syncStatusLabel && (
+                <Text
+                  style={[styles.headerStatusLabel, { color: colors.mutedForeground }]}
+                  numberOfLines={1}
+                >
+                  · {syncStatusLabel}
+                </Text>
+              )}
+            </View>
             <Text style={[styles.headerTitle, { color: colors.foreground }]}>
               IPO Hub
             </Text>
@@ -1489,11 +1569,9 @@ export default function NewIposScreen() {
       </View>
 
       {/* Main Catalog Feed List with Horizontal Swiping between Tabs */}
-      {loading ? (
-        <View style={styles.centerContainer}>
-          <Text style={[styles.loadingText, { color: colors.mutedForeground }]}>
-            Loading...
-          </Text>
+      {loading && rawIpos.length === 0 ? (
+        <View style={{ flex: 1, paddingHorizontal: 16 }}>
+          <IPOSkeletonList count={5} />
         </View>
       ) : error && rawIpos.length === 0 ? (
         <ScrollView
@@ -1860,12 +1938,22 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 8,
   },
+  headerEyebrowRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginBottom: 2,
+    flexWrap: 'wrap',
+  },
   headerEyebrow: {
     fontSize: 11,
     fontFamily: 'GoogleSansFlex_600SemiBold',
     letterSpacing: 1.2,
     textTransform: 'uppercase',
-    marginBottom: 2,
+  },
+  headerStatusLabel: {
+    fontSize: 11,
+    fontFamily: 'GoogleSansFlex_500Medium',
   },
   headerTitle: {
     fontSize: 30,

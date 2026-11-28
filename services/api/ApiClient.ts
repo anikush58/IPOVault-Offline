@@ -19,6 +19,13 @@ export interface ApiRequestTrace {
   errorCode?: string;
 }
 
+export interface ConditionalGetResult<T> {
+  status: number;
+  notModified: boolean;
+  etag: string | null;
+  response: MobileApiResponse<T> | null;
+}
+
 export type ApiRequestListener = (trace: ApiRequestTrace) => void;
 
 export class ApiClient {
@@ -60,6 +67,38 @@ export class ApiClient {
     customHeaders?: Record<string, string>,
     isRetry = false,
   ): Promise<MobileApiResponse<T>> {
+    const result = await this.executeConditionalGet<T>(
+      path,
+      params,
+      customHeaders,
+      isRetry,
+      false,
+    );
+    return result.response as MobileApiResponse<T>;
+  }
+
+  public async getConditional<T>(
+    path: string,
+    params?: Record<string, string | number>,
+    customHeaders?: Record<string, string>,
+    isRetry = false,
+  ): Promise<ConditionalGetResult<T>> {
+    return this.executeConditionalGet<T>(
+      path,
+      params,
+      customHeaders,
+      isRetry,
+      true,
+    );
+  }
+
+  private async executeConditionalGet<T>(
+    path: string,
+    params?: Record<string, string | number>,
+    customHeaders?: Record<string, string>,
+    isRetry = false,
+    allowNotModified = true,
+  ): Promise<ConditionalGetResult<T>> {
     const cleanBaseUrl = this.baseUrl.replace(/\/+$/, '');
     const cleanPath = path.startsWith('/') ? path : `/${path}`;
     let url = `${cleanBaseUrl}${cleanPath}`;
@@ -103,16 +142,33 @@ export class ApiClient {
           const freshToken = await getFirebaseAuthToken(true);
           if (freshToken) {
             probe.finish();
-            return await this.get<T>(
+            return await this.executeConditionalGet<T>(
               path,
               params,
               { ...customHeaders, Authorization: `Bearer ${freshToken}` },
               true,
+              allowNotModified,
             );
           }
         } catch {
           // Fall through to standard 401 error handling
         }
+      }
+
+      const rawEtag =
+        typeof (response as any)?.headers?.get === 'function'
+          ? response.headers.get('ETag') || response.headers.get('etag') || null
+          : null;
+      const etagHeader = rawEtag && rawEtag.trim() ? rawEtag.trim() : null;
+
+      if (allowNotModified && httpStatus === 304) {
+        probe.finish();
+        return {
+          status: 304,
+          notModified: true,
+          etag: etagHeader || customHeaders?.['If-None-Match'] || null,
+          response: null,
+        };
       }
 
       const body: any = await response.json();
@@ -137,7 +193,12 @@ export class ApiClient {
       }
 
       probe.finish();
-      return body as MobileApiResponse<T>;
+      return {
+        status: httpStatus,
+        notModified: false,
+        etag: etagHeader,
+        response: body as MobileApiResponse<T>,
+      };
     } catch (err: unknown) {
       probe.finish(err);
       isAborted = controller.signal.aborted || (err as Error)?.name === 'AbortError';
@@ -167,7 +228,7 @@ export class ApiClient {
         endTime: Date.now(),
         durationMs: Date.now() - startTime,
         status: httpStatus,
-        success: httpStatus >= 200 && httpStatus < 300,
+        success: (httpStatus >= 200 && httpStatus < 300) || (allowNotModified && httpStatus === 304),
         aborted: isAborted,
         errorName: errName,
         errorMessage: errMsg,
