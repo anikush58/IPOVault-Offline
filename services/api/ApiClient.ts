@@ -155,10 +155,11 @@ export class ApiClient {
         }
       }
 
-      const etagHeader =
+      const rawEtag =
         typeof (response as any)?.headers?.get === 'function'
           ? response.headers.get('ETag') || response.headers.get('etag') || null
           : null;
+      const etagHeader = rawEtag && rawEtag.trim() ? rawEtag.trim() : null;
 
       if (allowNotModified && httpStatus === 304) {
         probe.finish();

@@ -178,8 +178,9 @@ export class BackendIpoApiService {
       limit: 100,
       ...(filter as Record<string, string | number>),
     };
-    const customHeaders = options?.etag
-      ? { 'If-None-Match': options.etag }
+    const trimmedEtag = options?.etag?.trim();
+    const customHeaders = trimmedEtag
+      ? { 'If-None-Match': trimmedEtag }
       : undefined;
 
     const page1 = await this.apiClient.getConditional<

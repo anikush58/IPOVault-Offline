@@ -380,6 +380,79 @@ export async function runIpoHubEtagSWRTests() {
       'Test 5',
       'Header status label formats "Up to date" and "Updated just now" accurately',
     );
+
+    // -----------------------------------------------------------------------
+    // 6. Cache-key isolation across filters/pagination & missing ETag header fallback
+    // -----------------------------------------------------------------------
+    const baseKey = buildIpoHubCacheKey(ENDPOINTS.IPOS);
+    const page2Key = buildIpoHubCacheKey(ENDPOINTS.IPOS, { page: 2 });
+    const queryKey = buildIpoHubCacheKey(ENDPOINTS.IPOS, { q: '  tata  ' });
+    const statusKeyA = buildIpoHubCacheKey(ENDPOINTS.IPOS, { status: ['OPEN', 'UPCOMING'] });
+    const statusKeyB = buildIpoHubCacheKey(ENDPOINTS.IPOS, { status: ['UPCOMING', 'OPEN'] });
+    const segKey = buildIpoHubCacheKey(ENDPOINTS.IPOS, { marketSegment: 'SME' });
+    assert(
+      new Set([baseKey, page2Key, queryKey, statusKeyA, segKey]).size === 5 &&
+        statusKeyA === statusKeyB,
+      'Test 6.1',
+      'buildIpoHubCacheKey cleanly isolates filtered and paginated requests while normalizing status arrays',
+    );
+
+    // Backend responds 200 OK WITHOUT any ETag header (e.g., pre-deploy backend)
+    const noEtagIpo = makeBackendIpo({
+      id: 'ipo-hub-no-etag',
+      symbol: 'NOETAG',
+      companyName: 'No ETag Fallback Ltd',
+      status: 'UPCOMING',
+    });
+    global.fetch = (async (url: string, init?: RequestInit) => {
+      capturedRequests.push({
+        url: String(url),
+        headers: (init?.headers as Record<string, string>) || {},
+      });
+      return {
+        status: 200,
+        ok: true,
+        headers: { get: () => null },
+        json: async () => ({
+          success: true,
+          data: [updatedIpo1, newIpo2, noEtagIpo],
+          meta: { page: 1, limit: 100, total: 3, totalPages: 1 },
+        }),
+      } as any;
+    }) as any;
+
+    const noEtagTimeMs = forcedNowMs + 2000;
+    const noEtagRes = await syncIpoHubCatalog({
+      db,
+      apiService: apiSvc,
+      force: true,
+      nowMs: noEtagTimeMs,
+    });
+    const metaNoEtag = await getHttpCacheMetadata(db, cacheKey);
+    assert(
+      noEtagRes.status === 'updated' &&
+        noEtagRes.etag === null &&
+        noEtagRes.didWrite === true &&
+        metaNoEtag?.etag === null &&
+        metaNoEtag?.lastCheckedAt === noEtagTimeMs,
+      'Test 6.2',
+      'Missing backend ETag degrades cleanly to 200 OK upsert and stores null ETag in metadata',
+    );
+
+    // Next forced refresh must NOT send "If-None-Match: null" or stale ETag
+    const afterNullCount = capturedRequests.length;
+    await syncIpoHubCatalog({
+      db,
+      apiService: apiSvc,
+      force: true,
+      nowMs: noEtagTimeMs + 1000,
+    });
+    assert(
+      capturedRequests.length === afterNullCount + 1 &&
+        capturedRequests[afterNullCount].headers['If-None-Match'] === undefined,
+      'Test 6.3',
+      'Subsequent request omits If-None-Match cleanly when stored ETag is null',
+    );
   } finally {
     global.fetch = originalFetch;
     rawDb.close();

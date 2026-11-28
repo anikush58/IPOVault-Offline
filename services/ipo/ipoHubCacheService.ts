@@ -599,15 +599,29 @@ export function buildIpoHubCacheKey(
   endpoint: string = ENDPOINTS.IPOS,
   filter?: BackendIpoListFilter,
 ): string {
-  const normalizedFilter: Record<string, string | number> = {
+  const normalizedFilter: Record<string, string | number | string[] | undefined> = {
     limit: 100,
-    ...(filter as Record<string, string | number>),
+    ...(filter as Record<string, string | number | string[] | undefined>),
   };
   const keys = Object.keys(normalizedFilter)
-    .filter((k) => normalizedFilter[k] !== undefined && normalizedFilter[k] !== null && normalizedFilter[k] !== '')
+    .filter((k) => {
+      const val = normalizedFilter[k];
+      if (val === undefined || val === null) return false;
+      if (typeof val === 'string') return val.trim().length > 0;
+      if (Array.isArray(val)) return val.length > 0;
+      return true;
+    })
     .sort();
   const query = keys
-    .map((k) => `${encodeURIComponent(k)}=${encodeURIComponent(String(normalizedFilter[k]))}`)
+    .map((k) => {
+      const val = normalizedFilter[k];
+      const serialized = Array.isArray(val)
+        ? [...val].map((v) => String(v).trim()).filter(Boolean).sort().join(',')
+        : typeof val === 'string'
+        ? val.trim()
+        : String(val);
+      return `${encodeURIComponent(k)}=${encodeURIComponent(serialized)}`;
+    })
     .join('&');
   return query ? `GET:${endpoint}?${query}` : `GET:${endpoint}`;
 }
