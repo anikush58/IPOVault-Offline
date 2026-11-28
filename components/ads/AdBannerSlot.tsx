@@ -25,6 +25,7 @@ import { useRouter } from 'expo-router';
 import { Feather } from '@expo/vector-icons';
 import { useColors } from '@/hooks/useColors';
 import { useTheme } from '@/context/ThemeContext';
+import { useAdContext } from '@/context/AdContext';
 import { useEntitlements } from '@/hooks/useEntitlements';
 import {
   getBannerAdUnitId,
@@ -44,6 +45,7 @@ export const AdBannerSlot: React.FC<AdBannerSlotProps> = ({
   style,
   testID = 'ad-banner-slot',
 }) => {
+  const { adsEnabled, canRequestAds } = useAdContext();
   const { isPro, limits } = useEntitlements();
   const colors = useColors();
   const { resolvedScheme } = useTheme();
@@ -53,8 +55,8 @@ export const AdBannerSlot: React.FC<AdBannerSlotProps> = ({
   const [hasError, setHasError] = useState(false);
   const [isLoaded, setIsLoaded] = useState(false);
 
-  // 1. Pro users are 100% ad-free (0px height)
-  if (isPro || !limits.adsEnabled || hasError) {
+  // 1. Pro users, consent denial, or ad load failures collapse cleanly to 0px
+  if (isPro || !limits.adsEnabled || !adsEnabled || !canRequestAds || hasError) {
     return null;
   }
 
@@ -84,25 +86,32 @@ export const AdBannerSlot: React.FC<AdBannerSlotProps> = ({
           style={[
             styles.container,
             {
-              backgroundColor: isDark ? 'rgba(255,255,255,0.02)' : 'rgba(0,0,0,0.02)',
-              borderColor: colors.border,
+              paddingVertical: isLoaded ? 4 : 0,
+              backgroundColor: isLoaded
+                ? isDark
+                  ? 'rgba(255,255,255,0.02)'
+                  : 'rgba(0,0,0,0.02)'
+                : 'transparent',
+              borderColor: isLoaded ? colors.border : 'transparent',
             },
             style,
           ]}
         >
-          <View style={styles.headerRow}>
-            <View style={[styles.adBadge, { borderColor: colors.border }]}>
-              <Text style={[styles.adBadgeText, { color: colors.mutedForeground }]}>AD</Text>
+          {isLoaded && (
+            <View style={styles.headerRow}>
+              <View style={[styles.adBadge, { borderColor: colors.border }]}>
+                <Text style={[styles.adBadgeText, { color: colors.mutedForeground }]}>AD</Text>
+              </View>
+              <TouchableOpacity
+                activeOpacity={0.7}
+                onPress={handleGoAdFreePress}
+                style={styles.goAdFreeBtn}
+              >
+                <Feather name="zap" size={11} color={colors.primary} style={{ marginRight: 3 }} />
+                <Text style={[styles.goAdFreeText, { color: colors.primary }]}>Go Ad-Free</Text>
+              </TouchableOpacity>
             </View>
-            <TouchableOpacity
-              activeOpacity={0.7}
-              onPress={handleGoAdFreePress}
-              style={styles.goAdFreeBtn}
-            >
-              <Feather name="zap" size={11} color={colors.primary} style={{ marginRight: 3 }} />
-              <Text style={[styles.goAdFreeText, { color: colors.primary }]}>Go Ad-Free</Text>
-            </TouchableOpacity>
-          </View>
+          )}
 
           <BannerAd
             unitId={adUnitId}

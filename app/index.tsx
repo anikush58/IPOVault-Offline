@@ -15,7 +15,7 @@ const STARTUP_TIMEOUT_MS = 3500;
 export default function RootIndexGate() {
   const { user, isLoading: isAuthLoading } = useAuth();
   const { isLoading: isDbLoading } = useDB();
-  const { isLoading: isExperienceLoading } = useAppExperience();
+  const { isLoading: isExperienceLoading, isNonPro } = useAppExperience();
   const colors = useColors();
 
   const isAuthReady = !isAuthLoading;
@@ -105,7 +105,7 @@ export default function RootIndexGate() {
     return <Redirect href="/auth" />;
   }
 
-  return <Redirect href="/(tabs)" />;
+  return <Redirect href={(isNonPro ? '/(tabs)/ipos' : '/(tabs)') as any} />;
 }
 
 const styles = StyleSheet.create({

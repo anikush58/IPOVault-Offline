@@ -176,14 +176,6 @@ class UserEntitlementService {
       } catch {}
     }
 
-    if (user.username) {
-      const unameKey = user.username.trim().toLowerCase();
-      if (!this.knownProIdentifiers.has(unameKey)) {
-        this.knownProIdentifiers.add(unameKey);
-        changed = true;
-      }
-    }
-
     if (changed) {
       try {
         await safeAsyncStorage.setItem(
@@ -353,13 +345,11 @@ class UserEntitlementService {
       return this.currentState;
     }
 
-    // Check if known Pro identifier (UID, email, or username)
+    // Check if known Pro identifier (unique UID or verified email only; never mutable displayName)
     const email = (firebaseAuth as any)?.currentUser?.email || null;
-    const displayName = (firebaseAuth as any)?.currentUser?.displayName || null;
     if (
       this.isKnownProIdentifier(activeUid) ||
-      this.isKnownProIdentifier(email) ||
-      this.isKnownProIdentifier(displayName)
+      this.isKnownProIdentifier(email)
     ) {
       this.currentState = {
         tier: 'PRO',
@@ -392,7 +382,7 @@ class UserEntitlementService {
 
       if (raw) {
         const parsed = JSON.parse(raw);
-        if (parsed && (parsed.tier === 'PRO' || parsed.tier === 'NON_PRO') && (parsed.userId === activeUid || parsed.isPro)) {
+        if (parsed && (parsed.tier === 'PRO' || parsed.tier === 'NON_PRO') && (!parsed.userId || parsed.userId === activeUid)) {
           this.currentState = {
             tier: parsed.tier,
             isPro: parsed.tier === 'PRO',
@@ -517,11 +507,10 @@ class UserEntitlementService {
     const normEmail = email || (firebaseAuth as any)?.currentUser?.email || null;
     const normUsername = username || (firebaseAuth as any)?.currentUser?.displayName || null;
 
-    // Check if new user is already known Pro (via email, username, or UID)
+    // Check if new user is already known Pro (strictly by unique UID or email)
     const isKnown =
       this.isKnownProIdentifier(newUid) ||
-      this.isKnownProIdentifier(normEmail) ||
-      this.isKnownProIdentifier(normUsername);
+      this.isKnownProIdentifier(normEmail);
 
     if (isKnown) {
       this.currentState = {
@@ -622,11 +611,10 @@ class UserEntitlementService {
     const targetEmail = params.email || (firebaseAuth as any)?.currentUser?.email || null;
     const targetUsername = params.username || (firebaseAuth as any)?.currentUser?.displayName || null;
 
-    // 1. Instant check in known Pro registry (0ms)
+    // 1. Instant check in known Pro registry strictly by unique UID or email (0ms)
     if (
       this.isKnownProIdentifier(targetUid) ||
-      this.isKnownProIdentifier(targetEmail) ||
-      this.isKnownProIdentifier(targetUsername)
+      this.isKnownProIdentifier(targetEmail)
     ) {
       this.currentState = {
         tier: 'PRO',

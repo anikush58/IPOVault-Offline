@@ -67,7 +67,7 @@ export const ProFeatureBanner: React.FC<ProFeatureBannerProps> = ({
             {featureName} is reserved for Pro members
           </Text>
           <Text style={[styles.desc, { color: isDark ? '#FDE047CC' : '#B45309' }]}>
-            This screen is part of the Pro tier. Pro access is managed through administrator User Management.
+            Upgrade to IPOVault Pro to unlock this screen and portfolio insights.
           </Text>
         </View>
       </View>

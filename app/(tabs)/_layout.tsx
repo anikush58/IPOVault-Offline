@@ -28,13 +28,6 @@ const PRO_TABS = [
   { name: 'settings',     title: 'Settings',     iconOutline: 'settings-outline' as const,      iconFilled: 'settings' as const      },
 ] as const;
 
-const NON_PRO_TABS = [
-  { name: 'ipos',              title: 'IPO Hub',           iconOutline: 'grid-outline' as const,   iconFilled: 'grid' as const   },
-  { name: 'allotment-checker', title: 'Allotment',         iconOutline: 'ticket-rupee' as const,   iconFilled: 'ticket-rupee' as const },
-  { name: 'users',             title: 'Users',             iconOutline: 'person-outline' as const, iconFilled: 'person' as const },
-  { name: 'settings',          title: 'Settings',          iconOutline: 'settings-outline' as const, iconFilled: 'settings' as const },
-] as const;
-
 const ALL_TAB_NAMES = ['index', 'applications', 'ipos', 'bids', 'settings', 'forms', 'banks', 'users', 'hub', 'allotment-checker'] as const;
 
 // Green -> Cyan -> Electric Blue -> Violet gradient matching the Auto Enhance CTA reference

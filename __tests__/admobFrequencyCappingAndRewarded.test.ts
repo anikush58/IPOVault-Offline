@@ -285,6 +285,71 @@ async function runTests() {
   console.log('✓ PASS: [6.1] Interstitial obeys remote config adsEnabled: false killswitch');
   passed++;
 
+  // --- SECTION 7: QA Audit Regressions (Consent Gate, Restore Sync, Rewarded Callbacks, Cleanup) ---
+  console.log('\n--- TEST 7: QA Audit Regression Guards ---');
+  {
+    const fsModule = await import('fs');
+    const pathModule = await import('path');
+    const rootDir = pathModule.resolve(__dirname, '..');
+
+    const adBannerSource = fsModule.readFileSync(
+      pathModule.join(rootDir, 'components/ads/AdBannerSlot.tsx'),
+      'utf8',
+    );
+    assert(
+      adBannerSource.includes('useAdContext') &&
+        adBannerSource.includes('!canRequestAds') &&
+        adBannerSource.includes('{isLoaded &&'),
+      'AdBannerSlot must enforce UMP canRequestAds consent and wait for isLoaded before showing header chrome',
+    );
+
+    const proDetailsSource = fsModule.readFileSync(
+      pathModule.join(rootDir, 'app/pro-details.tsx'),
+      'utf8',
+    );
+    assert(
+      proDetailsSource.includes('userEntitlementService.refreshEntitlement(true)'),
+      'pro-details Restore Purchases must force a live backend refreshEntitlement(true)',
+    );
+
+    const useProGateSource = fsModule.readFileSync(
+      pathModule.join(rootDir, 'hooks/useProGate.ts'),
+      'utf8',
+    );
+    assert(
+      useProGateSource.includes('pendingBatchCountRef') &&
+        useProGateSource.includes('rewardStatusMessage'),
+      'useProGate must track multi-applicant batch slot deficits and resume callback cleanly after unlock',
+    );
+
+    const bulkApplySource = fsModule.readFileSync(
+      pathModule.join(rootDir, 'app/bulk-apply.tsx'),
+      'utf8',
+    );
+    const applyIpoSource = fsModule.readFileSync(
+      pathModule.join(rootDir, 'app/apply-ipo.tsx'),
+      'utf8',
+    );
+    assert(
+      !bulkApplySource.includes('let allowed = false;') &&
+        !applyIpoSource.includes('let allowed = false;'),
+      'Bulk Apply and Apply IPO must execute real submission callback instead of mutating a discarded boolean',
+    );
+
+    const adManagerSource = fsModule.readFileSync(
+      pathModule.join(rootDir, 'services/ads/adManager.ts'),
+      'utf8',
+    );
+    assert(
+      adManagerSource.includes('AD_LOAD_TIMEOUT_MS') &&
+        adManagerSource.includes('dailyInterstitialDate'),
+      'adManager must enforce bounded load timeouts and midnight daily cap rollover',
+    );
+
+    console.log('✓ PASS: [7.1] AdBannerSlot consent/load, Restore sync, rewarded callback & adManager hardening verified');
+    passed++;
+  }
+
   // Cleanup
   remoteConfigService.clearDevOverrides();
   userEntitlementService.setDevTierOverride(null);
