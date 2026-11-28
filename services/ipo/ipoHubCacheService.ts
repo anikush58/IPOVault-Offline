@@ -1,8 +1,34 @@
 import { SQLiteDatabase } from 'expo-sqlite';
 import { BackendIpo } from '../../types/backend-ipo';
-import { safeGetAllAsync, isDatabaseOpen, isClosedResourceError } from '../../utils/sqliteDebug';
+import {
+  safeGetAllAsync,
+  safeGetFirstAsync,
+  safeRunAsync,
+  safeExecAsync,
+  runWithTransaction,
+  isDatabaseOpen,
+  isClosedResourceError,
+} from '../../utils/sqliteDebug';
 import { IPORepository } from './ipoRepository';
 import { IPOMasterRecord } from './types';
+import { ENDPOINTS } from '../api/Endpoints';
+import {
+  backendIpoApiService,
+  BackendIpoApiService,
+  BackendIpoListFilter,
+} from './BackendIpoApiService';
+import { safeAsyncStorage } from '../../utils/safeAsyncStorage';
+
+export const MARKET_HOURS_REFRESH_TTL_MS = 3 * 60 * 1000;
+export const OFF_HOURS_REFRESH_TTL_MS = 15 * 60 * 1000;
+
+export interface HttpCacheMetadata {
+  cacheKey: string;
+  endpoint: string;
+  etag: string | null;
+  lastCheckedAt: number;
+  updatedAt: string;
+}
 
 /**
  * Maps a local SQLite `ipo_master` database row to a `BackendIpo` object.
@@ -368,20 +394,26 @@ export interface CacheReconciliationResult {
   insertedCount: number;
   updatedCount: number;
   unchangedCount: number;
+  prunedCount?: number;
   hasChanges: boolean;
+}
+
+export interface ReconcileOptions {
+  pruneStaleServerRows?: boolean;
 }
 
 /**
  * Reconciles incoming BackendIpo items against local SQLite data.
- * Persists ONLY genuine new inserts and changed rows.
- * If backend data is unchanged, does not rewrite rows or update timestamps.
+ * Persists ONLY genuine new inserts and changed rows (and optional safe pruning of stale SERVER rows).
+ * Preserves user-owned local fields (`is_favorite`, custom notes/descriptions, linked listings/applications).
  */
 export async function reconcileBackendIposWithCache(
   db: SQLiteDatabase,
-  ipos: BackendIpo[]
+  ipos: BackendIpo[],
+  options?: ReconcileOptions,
 ): Promise<CacheReconciliationResult> {
   if (!db || !isDatabaseOpen(db) || !ipos || ipos.length === 0) {
-    return { insertedCount: 0, updatedCount: 0, unchangedCount: 0, hasChanges: false };
+    return { insertedCount: 0, updatedCount: 0, unchangedCount: 0, prunedCount: 0, hasChanges: false };
   }
 
   try {
@@ -398,10 +430,12 @@ export async function reconcileBackendIposWithCache(
 
     const recordsToInsert: Partial<IPOMasterRecord>[] = [];
     const recordsToUpdate: Partial<IPOMasterRecord>[] = [];
+    const activeIds: string[] = [];
     let unchangedCount = 0;
 
     for (const item of ipos) {
       if (!item || !item.id) continue;
+      activeIds.push(item.id);
       const existing = existingMap.get(item.id);
       const mapped = mapBackendIpoToRecord(item);
 
@@ -420,34 +454,100 @@ export async function reconcileBackendIposWithCache(
       }
     }
 
-    const hasChanges = recordsToInsert.length > 0 || recordsToUpdate.length > 0;
+    let staleIdsToPrune: string[] = [];
+    if (options?.pruneStaleServerRows && activeIds.length > 0) {
+      const activeIdSet = new Set(activeIds);
+      const candidateIds = (existingRows || [])
+        .filter((row: any) => {
+          const isServer = !row.source_type || row.source_type === 'SERVER';
+          const isFav = Number(row.is_favorite || 0) === 1;
+          return row.id && isServer && !isFav && !activeIdSet.has(row.id);
+        })
+        .map((row: any) => String(row.id));
+
+      if (candidateIds.length > 0) {
+        let protectedIds = new Set<string>();
+        try {
+          const linkedListings = await safeGetAllAsync<{ backend_ipo_id: string }>(
+            db,
+            'SELECT backend_ipo_id FROM ipo_listings WHERE backend_ipo_id IS NOT NULL AND deleted_at IS NULL',
+            [],
+            'ipoHubCacheService.reconcile.linkedListings',
+          );
+          for (const row of linkedListings || []) {
+            if (row.backend_ipo_id) protectedIds.add(String(row.backend_ipo_id));
+          }
+        } catch {
+          // Table may not exist in lightweight unit tests
+        }
+        try {
+          const linkedApps = await safeGetAllAsync<{ ipo_id: string }>(
+            db,
+            'SELECT ipo_id FROM ipo_applications WHERE deleted_at IS NULL',
+            [],
+            'ipoHubCacheService.reconcile.linkedApps',
+          );
+          for (const row of linkedApps || []) {
+            if (row.ipo_id) protectedIds.add(String(row.ipo_id));
+          }
+        } catch {
+          // Table may not exist in lightweight unit tests
+        }
+
+        staleIdsToPrune = candidateIds.filter((id) => !protectedIds.has(id));
+      }
+    }
+
+    const hasChanges =
+      recordsToInsert.length > 0 ||
+      recordsToUpdate.length > 0 ||
+      staleIdsToPrune.length > 0;
     if (!hasChanges) {
       return {
         insertedCount: 0,
         updatedCount: 0,
         unchangedCount,
+        prunedCount: 0,
         hasChanges: false,
       };
     }
 
-    const repo = new IPORepository(db);
     const recordsToPersist = [...recordsToInsert, ...recordsToUpdate];
-    await repo.upsertBatch(recordsToPersist, false);
+    await runWithTransaction(
+      db,
+      async () => {
+        if (recordsToPersist.length > 0) {
+          const repo = new IPORepository(db);
+          await repo.upsertBatch(recordsToPersist, false);
+        }
+        if (staleIdsToPrune.length > 0) {
+          const placeholders = staleIdsToPrune.map(() => '?').join(',');
+          await safeRunAsync(
+            db,
+            `DELETE FROM ipo_master WHERE id IN (${placeholders}) AND COALESCE(is_favorite, 0) = 0 AND (source_type = 'SERVER' OR source_type IS NULL OR source_type = '')`,
+            staleIdsToPrune,
+            'ipoHubCacheService.reconcile.pruneStale',
+          );
+        }
+      },
+      'ipoHubCacheService.reconcileBackendIposWithCache',
+    );
 
     return {
       insertedCount: recordsToInsert.length,
       updatedCount: recordsToUpdate.length,
       unchangedCount,
+      prunedCount: staleIdsToPrune.length,
       hasChanges: true,
     };
   } catch (err: any) {
     if (isClosedResourceError(err)) {
-      return { insertedCount: 0, updatedCount: 0, unchangedCount: 0, hasChanges: false };
+      return { insertedCount: 0, updatedCount: 0, unchangedCount: 0, prunedCount: 0, hasChanges: false };
     }
     if (__DEV__) {
       console.warn('[ipoHubCacheService] Failed to reconcile BackendIpos to SQLite:', err);
     }
-    return { insertedCount: 0, updatedCount: 0, unchangedCount: 0, hasChanges: false };
+    return { insertedCount: 0, updatedCount: 0, unchangedCount: 0, prunedCount: 0, hasChanges: false };
   }
 }
 
@@ -464,4 +564,286 @@ export async function saveBackendIposToCache(
 ): Promise<number> {
   const result = await reconcileBackendIposWithCache(db, ipos);
   return result.insertedCount + result.updatedCount;
+}
+
+/**
+ * Returns true during Indian equity market hours (Mon-Fri, 09:15-15:30 IST), timezone-independent.
+ */
+export function isIndianMarketHours(now: Date | number = Date.now()): boolean {
+  const utcMs = typeof now === 'number' ? now : now.getTime();
+  // IST is fixed at UTC+05:30 (+330 minutes)
+  const istDate = new Date(utcMs + 330 * 60 * 1000);
+  const day = istDate.getUTCDay();
+  if (day === 0 || day === 6) return false;
+  const minutesSinceMidnight = istDate.getUTCHours() * 60 + istDate.getUTCMinutes();
+  return minutesSinceMidnight >= 9 * 60 + 15 && minutesSinceMidnight <= 15 * 60 + 30;
+}
+
+export function getIpoHubRefreshTtlMs(now: Date | number = Date.now()): number {
+  return isIndianMarketHours(now) ? MARKET_HOURS_REFRESH_TTL_MS : OFF_HOURS_REFRESH_TTL_MS;
+}
+
+export function shouldThrottleIpoHubRefresh(
+  lastCheckedAt: number,
+  options?: { force?: boolean; nowMs?: number },
+): boolean {
+  if (options?.force) return false;
+  if (!lastCheckedAt || lastCheckedAt <= 0) return false;
+  const nowMs = options?.nowMs ?? Date.now();
+  const elapsed = nowMs - lastCheckedAt;
+  if (elapsed < 0) return false;
+  return elapsed < getIpoHubRefreshTtlMs(nowMs);
+}
+
+export function buildIpoHubCacheKey(
+  endpoint: string = ENDPOINTS.IPOS,
+  filter?: BackendIpoListFilter,
+): string {
+  const normalizedFilter: Record<string, string | number> = {
+    limit: 100,
+    ...(filter as Record<string, string | number>),
+  };
+  const keys = Object.keys(normalizedFilter)
+    .filter((k) => normalizedFilter[k] !== undefined && normalizedFilter[k] !== null && normalizedFilter[k] !== '')
+    .sort();
+  const query = keys
+    .map((k) => `${encodeURIComponent(k)}=${encodeURIComponent(String(normalizedFilter[k]))}`)
+    .join('&');
+  return query ? `GET:${endpoint}?${query}` : `GET:${endpoint}`;
+}
+
+async function ensureHttpCacheMetadataTable(db: SQLiteDatabase): Promise<void> {
+  await safeExecAsync(
+    db,
+    `CREATE TABLE IF NOT EXISTS http_cache_metadata (
+      cache_key TEXT PRIMARY KEY,
+      endpoint TEXT NOT NULL,
+      etag TEXT DEFAULT NULL,
+      last_checked_at INTEGER NOT NULL DEFAULT 0,
+      updated_at TEXT NOT NULL
+    );`,
+    'ipoHubCacheService.ensureHttpCacheMetadataTable',
+  );
+}
+
+export async function getHttpCacheMetadata(
+  db: SQLiteDatabase,
+  cacheKey: string,
+): Promise<HttpCacheMetadata | null> {
+  if (!db || !isDatabaseOpen(db) || !cacheKey) return null;
+  try {
+    await ensureHttpCacheMetadataTable(db);
+    const row = await safeGetFirstAsync<any>(
+      db,
+      'SELECT cache_key, endpoint, etag, last_checked_at, updated_at FROM http_cache_metadata WHERE cache_key = ?',
+      [cacheKey],
+      'ipoHubCacheService.getHttpCacheMetadata',
+    );
+    if (!row) return null;
+    return {
+      cacheKey: String(row.cache_key),
+      endpoint: String(row.endpoint),
+      etag: row.etag ? String(row.etag) : null,
+      lastCheckedAt: Number(row.last_checked_at || 0),
+      updatedAt: String(row.updated_at || ''),
+    };
+  } catch (err) {
+    if (__DEV__) console.warn('[ipoHubCacheService] getHttpCacheMetadata error:', err);
+    return null;
+  }
+}
+
+export async function saveHttpCacheMetadata(
+  db: SQLiteDatabase,
+  params: {
+    cacheKey: string;
+    endpoint: string;
+    etag: string | null;
+    lastCheckedAt: number;
+  },
+): Promise<void> {
+  if (!db || !isDatabaseOpen(db) || !params.cacheKey) return;
+  await ensureHttpCacheMetadataTable(db);
+  const updatedAt = new Date(params.lastCheckedAt).toISOString();
+  await safeRunAsync(
+    db,
+    `INSERT INTO http_cache_metadata (cache_key, endpoint, etag, last_checked_at, updated_at)
+     VALUES (?, ?, ?, ?, ?)
+     ON CONFLICT(cache_key) DO UPDATE SET
+       endpoint = excluded.endpoint,
+       etag = excluded.etag,
+       last_checked_at = excluded.last_checked_at,
+       updated_at = excluded.updated_at`,
+    [params.cacheKey, params.endpoint, params.etag, params.lastCheckedAt, updatedAt],
+    'ipoHubCacheService.saveHttpCacheMetadata',
+  );
+}
+
+export async function touchHttpCacheLastChecked(
+  db: SQLiteDatabase,
+  cacheKey: string,
+  endpoint: string,
+  etag: string | null,
+  lastCheckedAt: number,
+): Promise<void> {
+  if (!db || !isDatabaseOpen(db) || !cacheKey) return;
+  await ensureHttpCacheMetadataTable(db);
+  const updatedAt = new Date(lastCheckedAt).toISOString();
+  await safeRunAsync(
+    db,
+    `INSERT INTO http_cache_metadata (cache_key, endpoint, etag, last_checked_at, updated_at)
+     VALUES (?, ?, ?, ?, ?)
+     ON CONFLICT(cache_key) DO UPDATE SET
+       etag = COALESCE(excluded.etag, http_cache_metadata.etag),
+       last_checked_at = excluded.last_checked_at,
+       updated_at = excluded.updated_at`,
+    [cacheKey, endpoint, etag, lastCheckedAt, updatedAt],
+    'ipoHubCacheService.touchHttpCacheLastChecked',
+  );
+}
+
+export interface IpoHubSyncOptions {
+  db: SQLiteDatabase;
+  apiService?: Pick<BackendIpoApiService, 'listBackendIposConditional'>;
+  filter?: BackendIpoListFilter;
+  force?: boolean;
+  nowMs?: number;
+  onFirstPageReady?: (items: BackendIpo[]) => void;
+}
+
+export interface IpoHubSyncResult {
+  status: 'throttled' | 'not_modified' | 'updated';
+  etag: string | null;
+  lastCheckedAt: number;
+  didWrite: boolean;
+  insertedCount: number;
+  updatedCount: number;
+  prunedCount: number;
+  items: BackendIpo[];
+}
+
+/**
+ * Executes a local-first stale-while-revalidate conditional ETag refresh for IPO Hub:
+ * - Skips network fetch when within market-hours (3m) or off-hours (15m) TTL unless `force: true`.
+ * - Sends `If-None-Match` with stored ETag from `http_cache_metadata`.
+ * - On 304 Not Modified: updates ONLY `last_checked_at` (zero `ipo_master` SQLite writes).
+ * - On 200 OK: runs non-destructive transactional upsert and saves new ETag + `last_checked_at`.
+ */
+export async function syncIpoHubCatalog(
+  options: IpoHubSyncOptions,
+): Promise<IpoHubSyncResult> {
+  const { db, filter, force = false, onFirstPageReady } = options;
+  const nowMs = options.nowMs ?? Date.now();
+  const api = options.apiService ?? backendIpoApiService;
+  const cacheKey = buildIpoHubCacheKey(ENDPOINTS.IPOS, filter);
+
+  const meta = await getHttpCacheMetadata(db, cacheKey);
+  if (
+    shouldThrottleIpoHubRefresh(meta?.lastCheckedAt ?? 0, {
+      force,
+      nowMs,
+    })
+  ) {
+    return {
+      status: 'throttled',
+      etag: meta?.etag ?? null,
+      lastCheckedAt: meta?.lastCheckedAt ?? 0,
+      didWrite: false,
+      insertedCount: 0,
+      updatedCount: 0,
+      prunedCount: 0,
+      items: [],
+    };
+  }
+
+  const conditional = await api.listBackendIposConditional(filter, {
+    etag: meta?.etag ?? null,
+    onFirstPageReady,
+  });
+
+  if (conditional.notModified) {
+    const effectiveEtag = conditional.etag ?? meta?.etag ?? null;
+    await touchHttpCacheLastChecked(
+      db,
+      cacheKey,
+      ENDPOINTS.IPOS,
+      effectiveEtag,
+      nowMs,
+    );
+    return {
+      status: 'not_modified',
+      etag: effectiveEtag,
+      lastCheckedAt: nowMs,
+      didWrite: false,
+      insertedCount: 0,
+      updatedCount: 0,
+      prunedCount: 0,
+      items: [],
+    };
+  }
+
+  const isUnfilteredCatalog =
+    !filter ||
+    (!filter.q &&
+      !filter.status &&
+      !filter.marketSegment &&
+      !filter.exchange &&
+      !filter.page);
+
+  const reconcileResult = await reconcileBackendIposWithCache(
+    db,
+    conditional.items,
+    { pruneStaleServerRows: isUnfilteredCatalog },
+  );
+
+  await saveHttpCacheMetadata(db, {
+    cacheKey,
+    endpoint: ENDPOINTS.IPOS,
+    etag: conditional.etag,
+    lastCheckedAt: nowMs,
+  });
+
+  if (isUnfilteredCatalog) {
+    safeAsyncStorage
+      .setItem('ipo_last_synced_at', new Date(nowMs).toISOString())
+      .catch(() => {});
+  }
+
+  return {
+    status: 'updated',
+    etag: conditional.etag,
+    lastCheckedAt: nowMs,
+    didWrite: reconcileResult.hasChanges,
+    insertedCount: reconcileResult.insertedCount,
+    updatedCount: reconcileResult.updatedCount,
+    prunedCount: reconcileResult.prunedCount ?? 0,
+    items: conditional.items,
+  };
+}
+
+export function formatIpoHubStatusLabel(
+  lastCheckedAt: number,
+  lastOutcome?: 'throttled' | 'not_modified' | 'updated' | null,
+  nowMs: number = Date.now(),
+): string {
+  if (!lastCheckedAt || lastCheckedAt <= 0) {
+    return 'Cached offline';
+  }
+  const diffMs = Math.max(0, nowMs - lastCheckedAt);
+  if (lastOutcome === 'not_modified' && diffMs < 60 * 1000) {
+    return 'Up to date';
+  }
+  if (diffMs < 60 * 1000) {
+    return 'Updated just now';
+  }
+  const mins = Math.floor(diffMs / 60000);
+  if (mins < 60) {
+    return `Updated ${mins}m ago`;
+  }
+  const hours = Math.floor(mins / 60);
+  if (hours < 24) {
+    return `Updated ${hours}h ago`;
+  }
+  const days = Math.floor(hours / 24);
+  return `Updated ${days}d ago`;
 }
