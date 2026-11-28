@@ -465,9 +465,19 @@ class UserEntitlementService {
   }
 
   /**
-   * Dev-only helper to override tier in-memory without corrupting persisted entitlement
+   * Dev/test-only helper to override tier in-memory without corrupting persisted entitlement.
+   * Disabled in production builds.
    */
   public setDevTierOverride(override: UserEntitlementTier | null): void {
+    const isDevOrTest =
+      (typeof __DEV__ !== 'undefined' && __DEV__) ||
+      (typeof process !== 'undefined' &&
+        (process.env.NODE_ENV === 'test' ||
+          process.env.JEST_WORKER_ID !== undefined ||
+          process.env.VITEST !== undefined));
+    if (!isDevOrTest) {
+      return;
+    }
     this.devOverrideTier = override;
     this.notifyListeners();
   }

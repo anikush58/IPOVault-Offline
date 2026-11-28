@@ -45,7 +45,6 @@ import { useDB, type ApplicationStatus, type ApplicationWithDetails } from '@/co
 import { useTheme } from '@/context/ThemeContext';
 import { useColors } from '@/hooks/useColors';
 import { BannerAdView } from '@/components/ads/BannerAdView';
-import { useAppExperience } from '@/context/AppExperienceContext';
 import { useEntitlements } from '@/hooks/useEntitlements';
 import { useProGate } from '@/hooks/useProGate';
 import { ProGateSheet } from '@/components/gates/ProGateSheet';
@@ -1053,10 +1052,8 @@ export default function AllotmentCheckerScreen({ isTabScreen }: { isTabScreen?: 
   const colors = useColors();
   const { resolvedScheme } = useTheme();
   const isDark = resolvedScheme === 'dark';
-  const { isNonPro } = useAppExperience();
   const { canBulkCheckAllotment } = useEntitlements();
   const { isGateVisible, gatedFeature, openGate, closeGate, onRewardedSuccess } = useProGate();
-  const isPrimaryTab = Boolean(isTabScreen && isNonPro);
   const router = useRouter();
   const params = useLocalSearchParams<{ ipoId?: string; id?: string }>();
   const routeIpoId = params.ipoId || params.id;
@@ -1267,25 +1264,70 @@ export default function AllotmentCheckerScreen({ isTabScreen }: { isTabScreen?: 
           setIsLoadingPublishedIpos(true);
         }
 
-        // Primary source: dedicated /api/v1/ipos/allotment-out endpoint
-        try {
-          const allotmentOutItems = await backendIpoApiService.listAllotmentOutIpos(undefined, options);
-          _sharedAllotmentOutIposCache = allotmentOutItems;
-          setAllotmentOutIpos(allotmentOutItems);
-          addLog(`Loaded ${allotmentOutItems.length} checkable IPOs from /allotment-out`, 'info');
+        // Primary sources: fetch Allotment Out AND latest Listed IPOs in parallel
+        const [allotmentOutRes, listedRes] = await Promise.allSettled([
+          backendIpoApiService.listAllotmentOutIpos(undefined, options),
+          backendIpoApiService.listListedIpos({
+            page: 1,
+            limit: 50,
+          }),
+        ]);
+
+        const outItems =
+          allotmentOutRes.status === 'fulfilled' ? allotmentOutRes.value : [];
+        const listedItems =
+          listedRes.status === 'fulfilled' ? listedRes.value : [];
+
+        if (
+          allotmentOutRes.status === 'fulfilled' ||
+          listedRes.status === 'fulfilled'
+        ) {
+          const mergedById = new Map<string, BackendIpo>();
+          for (const item of listedItems) {
+            if (item?.id) mergedById.set(item.id, item);
+          }
+          for (const item of outItems) {
+            if (!item?.id) continue;
+            const prev = mergedById.get(item.id);
+            if (!prev) {
+              mergedById.set(item.id, item);
+            } else {
+              mergedById.set(item.id, {
+                ...prev,
+                ...item,
+                listingDate: item.listingDate || prev.listingDate,
+                allotmentDate: item.allotmentDate || prev.allotmentDate,
+                registrar: item.registrar || prev.registrar,
+                allotmentConfig: item.allotmentConfig || prev.allotmentConfig,
+              });
+            }
+          }
+          const combinedItems = Array.from(mergedById.values());
+          _sharedAllotmentOutIposCache = combinedItems;
+          setAllotmentOutIpos(combinedItems);
+          addLog(
+            `Loaded ${combinedItems.length} checkable IPOs (${outItems.length} /allotment-out + ${listedItems.length} recent /listed)`,
+            'info',
+          );
           safeAsyncStorage
-            .setItem(ALLOTMENT_OUT_IPOS_CACHE_STORAGE_KEY, JSON.stringify(allotmentOutItems))
+            .setItem(ALLOTMENT_OUT_IPOS_CACHE_STORAGE_KEY, JSON.stringify(combinedItems))
             .catch(() => {});
-          if (db && allotmentOutItems.length > 0) {
-            saveBackendIposToCache(db, allotmentOutItems).catch(() => {});
+          if (db && combinedItems.length > 0) {
+            saveBackendIposToCache(db, combinedItems).catch(() => {});
           }
           return;
-        } catch (allotmentOutErr: any) {
-          addLog(
-            `/allotment-out unavailable (${allotmentOutErr?.message || String(allotmentOutErr)}), falling back to full IPO cache`,
-            'warn',
-          );
         }
+
+        const allotmentOutErr =
+          allotmentOutRes.status === 'rejected'
+            ? allotmentOutRes.reason
+            : listedRes.status === 'rejected'
+            ? listedRes.reason
+            : null;
+        addLog(
+          `/allotment-out and /listed unavailable (${allotmentOutErr?.message || String(allotmentOutErr)}), falling back to full IPO cache`,
+          'warn',
+        );
 
         // Fallback: full published IPO list when /allotment-out is unavailable
         const items = await backendIpoApiService.listBackendIpos(undefined, options);
@@ -1418,8 +1460,6 @@ export default function AllotmentCheckerScreen({ isTabScreen }: { isTabScreen?: 
   const [ipoResolution, setIpoResolution] = useState<IpoResolutionDiagState>({
     resolutionStatus: 'WAITING',
   });
-  const [showDiagnostics, setShowDiagnostics] = useState(false);
-  const [showDevOption, setShowDevOption] = useState(false);
   const [healthState, setHealthState] = useState<{
     status: string;
     httpStatus?: number;
@@ -1507,7 +1547,7 @@ export default function AllotmentCheckerScreen({ isTabScreen }: { isTabScreen?: 
   // Polling ref for cleanup
   const pollIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
-  // Published backend IPOs filtered for allotment checking eligibility, valid registrar, deduplicated and within last 30 days
+  // Published backend IPOs filtered for allotment checking eligibility (Allotment Out + latest 15 Listed IPOs), valid registrar, deduplicated
   const selectableIpos = useMemo((): AllotmentCheckerIpoItem[] => {
     const useAllotmentOut = allotmentOutIpos !== null;
     const source = useAllotmentOut ? allotmentOutIpos : backendIpos;
@@ -2765,11 +2805,7 @@ export default function AllotmentCheckerScreen({ isTabScreen }: { isTabScreen?: 
     }
 
     // Fallback root navigation
-    if (isPrimaryTab) {
-      router.replace('/(tabs)/ipos');
-    } else {
-      router.replace('/(tabs)');
-    }
+    router.replace('/(tabs)');
   }, [
     showIpoPicker,
     showHistoryModal,
@@ -2780,7 +2816,6 @@ export default function AllotmentCheckerScreen({ isTabScreen }: { isTabScreen?: 
     router,
     selectedIpo,
     resetToDefaultPage,
-    isPrimaryTab,
   ]);
 
   // Tab transition & screen navigation lifecycle
@@ -3868,39 +3903,28 @@ export default function AllotmentCheckerScreen({ isTabScreen }: { isTabScreen?: 
     >
       {/* Top Header */}
       <View style={styles.header}>
-        {selectedIpo || !isPrimaryTab ? (
-          <View style={{ marginRight: 12, zIndex: 10, elevation: 10 }}>
-            <IconButton
-              name="arrow-left"
-              variant="surface"
-              size="md"
-              hitSlop={10}
-              onPress={handleBackPress}
-            />
-          </View>
-        ) : null}
+        <View style={{ marginRight: 12, zIndex: 10, elevation: 10 }}>
+          <IconButton
+            name="arrow-left"
+            variant="surface"
+            size="md"
+            hitSlop={10}
+            onPress={handleBackPress}
+          />
+        </View>
 
         <View
-          style={(!isPrimaryTab || selectedIpo) ? styles.headerCenterPro : { flex: 1, justifyContent: 'center' }}
+          style={styles.headerCenterPro}
           pointerEvents="box-none"
         >
-          <TouchableOpacity
-            activeOpacity={0.9}
-            delayLongPress={600}
-            onLongPress={() => {
-              try {
-                void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
-              } catch {}
-              setShowDevOption((prev) => !prev);
-            }}
-            style={{ alignItems: 'center', justifyContent: 'center' }}
-          >
+          <View style={{ width: '100%', alignItems: 'center', justifyContent: 'center' }}>
             <Text
               style={[
                 styles.headerEyebrow,
                 { color: colors.primary },
-                (!isPrimaryTab || selectedIpo) && styles.headerEyebrowPro,
+                styles.headerEyebrowPro,
               ]}
+              numberOfLines={1}
             >
               {selectedIpo ? 'ALLOTMENT RESULT' : 'REGISTRAR STATUS'}
             </Text>
@@ -3908,13 +3932,15 @@ export default function AllotmentCheckerScreen({ isTabScreen }: { isTabScreen?: 
               style={[
                 styles.headerTitle,
                 { color: colors.foreground },
-                (!isPrimaryTab || selectedIpo) ? styles.headerTitlePro : null,
+                styles.headerTitlePro,
               ]}
               numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.8}
             >
               {selectedIpo ? (selectedIpo.ipo_name || selectedIpo.company_name) : 'Allotment Checker'}
             </Text>
-          </TouchableOpacity>
+          </View>
         </View>
 
         <View style={[styles.headerRightActions, { zIndex: 10, elevation: 10 }]}>
@@ -3965,15 +3991,6 @@ export default function AllotmentCheckerScreen({ isTabScreen }: { isTabScreen?: 
               <Feather name="check" size={8} color="#FFFFFF" />
             </View>
           </TouchableOpacity>
-          {/* Developer Diagnostics Button (hidden by default, toggled via header title long-press) */}
-          {showDevOption && (
-            <IconButton
-              name="terminal"
-              variant={showDiagnostics ? 'primary' : 'surface'}
-              size="md"
-              onPress={() => setShowDiagnostics((prev) => !prev)}
-            />
-          )}
         </View>
       </View>
 
@@ -3983,27 +4000,28 @@ export default function AllotmentCheckerScreen({ isTabScreen }: { isTabScreen?: 
           !selectedIpo && styles.scrollContentIdle,
           {
             paddingTop: 18,
-            paddingBottom: Platform.OS === 'web' ? 24 : insets.bottom + (isPrimaryTab ? 96 : 16),
+            paddingBottom: Platform.OS === 'web' ? 24 : insets.bottom + 16,
           },
         ]}
         showsVerticalScrollIndicator={false}
       >
-        {/* Initial Idle IPO Selector Card (Only when no IPO is selected) */}
+        {/* Initial Idle IPO Selector & Quick Allotment Check (Only when no IPO is selected) */}
         {!selectedIpo && (
-          <TouchableOpacity
-            style={[
-              styles.ipoSelectorCard,
-              {
-                backgroundColor: isDark ? colors.card : '#FFFFFF',
-                borderColor: colors.border,
-              },
-            ]}
-            onPress={() => {
-              setIpoSearchQuery('');
-              setShowIpoPicker(true);
-            }}
-            activeOpacity={0.82}
-          >
+          <View style={styles.idleTopGroup}>
+            <TouchableOpacity
+              style={[
+                styles.ipoSelectorCard,
+                {
+                  backgroundColor: isDark ? colors.card : '#FFFFFF',
+                  borderColor: colors.border,
+                },
+              ]}
+              onPress={() => {
+                setIpoSearchQuery('');
+                setShowIpoPicker(true);
+              }}
+              activeOpacity={0.82}
+            >
             <View style={styles.ipoSelectorLeft}>
               <View style={styles.ipoSelectorTextCol}>
                 <Text
@@ -4026,10 +4044,9 @@ export default function AllotmentCheckerScreen({ isTabScreen }: { isTabScreen?: 
               style={{ marginLeft: 8, marginRight: 2 }}
             />
           </TouchableOpacity>
-        )}
 
         {/* Quick Check Section: 4 Latest IPO Cards (Shown in idle state) */}
-        {!selectedIpo && quickCheckIpos.length > 0 && (
+        {quickCheckIpos.length > 0 && (
           <View style={styles.quickSection}>
             <View style={styles.quickSectionHeader}>
               <Text style={[styles.quickSectionTitle, { color: colors.foreground }]}>
@@ -4144,9 +4161,11 @@ export default function AllotmentCheckerScreen({ isTabScreen }: { isTabScreen?: 
             </View>
           </View>
         )}
+          </View>
+        )}
 
         {/* Idle Spacer */}
-        {!selectedIpo && <View style={{ minHeight: 16 }} />}
+        {!selectedIpo && <View style={{ flex: 1, minHeight: 16 }} />}
 
         {/* Idle Intro & Trust Section */}
         {!selectedIpo && (
@@ -4703,36 +4722,6 @@ export default function AllotmentCheckerScreen({ isTabScreen }: { isTabScreen?: 
               {jobError}
             </Text>
           </View>
-        )}
-
-        {/* TEMPORARY DEVELOPER DIAGNOSTICS PANEL (Toggled via Header Icon) */}
-        {showDiagnostics && (
-          <DeveloperDiagnosticsPanel
-            appBuildMarker={APP_DEBUG_BUILD}
-            apiBaseUrl={API_BASE_URL}
-            healthState={healthState}
-            userId={activeUserId || undefined}
-            ipoResolution={ipoResolution}
-            selectedIpo={selectedIpo}
-            effectiveRegistrar={effectiveRegistrar}
-            isAutomatedSupported={isAutomatedSupported}
-            activeJob={activeJob}
-            isCreatingJob={isCreatingJob}
-            isPolling={isPolling}
-            jobError={jobError}
-            lastErrorOrigin={lastErrorOrigin}
-            abortedOrigin={abortedOrigin}
-            panSyncState={panSyncState}
-            jobCreationState={jobCreationState}
-            jobTiming={jobTiming}
-            pollingDiag={pollingDiag}
-            apiTraces={apiTraces}
-            eventLogs={eventLogs}
-            uiApplicants={uiApplicants}
-            summaryCounts={summaryCounts}
-            onClearDiagnostics={handleClearDiagnostics}
-            onRunCheckAgain={handleRunCheckAgain}
-          />
         )}
 
         {/* Summary Card (Only rendered after an IPO has been selected) */}
@@ -5680,7 +5669,7 @@ const styles = StyleSheet.create({
     position: 'absolute',
     left: 0,
     right: 0,
-    paddingLeft: 72,
+    paddingLeft: 116,
     paddingRight: 116,
     alignItems: 'center',
     justifyContent: 'center',
@@ -5759,9 +5748,13 @@ const styles = StyleSheet.create({
     paddingBottom: 24,
     gap: 16,
   },
+  idleTopGroup: {
+    width: '100%',
+    gap: 10,
+  },
   quickSection: {
     width: '100%',
-    marginTop: 4,
+    marginTop: 0,
   },
   quickSectionHeader: {
     flexDirection: 'row',
@@ -6598,7 +6591,6 @@ const styles = StyleSheet.create({
   },
   scrollContentIdle: {
     flexGrow: 1,
-    justifyContent: 'space-between',
   },
   idleHeroGraphicContainer: {
     width: '100%',

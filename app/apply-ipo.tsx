@@ -21,7 +21,6 @@ import { useSQLiteContext } from 'expo-sqlite';
 import { useColors } from '@/hooks/useColors';
 import { useDialog } from '@/context/DialogContext';
 import { useDB, User } from '@/context/DBContext';
-import { useAppExperience } from '@/context/AppExperienceContext';
 import { Button } from '@/components/ui/Button';
 import { IconButton } from '@/components/ui/IconButton';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
@@ -2043,23 +2042,6 @@ const styles = StyleSheet.create({
 });
 
 export default function ApplyIPOScreen() {
-  const { isNonPro, isLoading: isExperienceLoading } = useAppExperience();
-  const router = useRouter();
-
-  useEffect(() => {
-    if (!isExperienceLoading && isNonPro) {
-      if (typeof (router as any).navigate === 'function') {
-        (router as any).navigate('/(tabs)/ipos');
-      } else {
-        router.replace('/(tabs)/ipos');
-      }
-    }
-  }, [isNonPro, isExperienceLoading, router]);
-
-  if (isNonPro) {
-    return null;
-  }
-
   return <ApplyIPOScreenContent />;
 }
 

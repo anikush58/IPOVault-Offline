@@ -129,6 +129,15 @@ function runNameMaskingTests() {
       'TEST 6.10',
       'headerCenterPro has safe horizontal padding (paddingRight: 116) to avoid collision with both header icons'
     );
+    assert(
+      !content.includes('isPrimaryTab') &&
+        !content.includes('useAppExperience') &&
+        content.includes('style={styles.headerCenterPro}') &&
+        content.includes('paddingLeft: 116') &&
+        content.includes('name="arrow-left"'),
+      'TEST 6.11',
+      'Allotment Checker always renders back icon and symmetrically centered header for both Pro and Non-Pro users'
+    );
   }
 
   console.log('\n===============================================================');

@@ -338,6 +338,63 @@ async function runAuthStartupAndPostLoginUXTestSuite() {
     );
   }
 
+  // --- TEST 10: No Guest Mode Bypass & No Developer Settings in Production UI ---
+  console.log('\n--- TEST 10: No Guest Mode Bypass & No Developer Settings UI ---');
+  {
+    const fsModule = await import('fs');
+    const pathModule = await import('path');
+    const rootIndexSource = fsModule.readFileSync(
+      pathModule.resolve(__dirname, '../app/index.tsx'),
+      'utf8'
+    );
+    const settingsSource = fsModule.readFileSync(
+      pathModule.resolve(__dirname, '../app/(tabs)/settings.tsx'),
+      'utf8'
+    );
+    const settingsAccountSource = fsModule.readFileSync(
+      pathModule.resolve(__dirname, '../app/settings-account.tsx'),
+      'utf8'
+    );
+    const allotmentCheckerSource = fsModule.readFileSync(
+      pathModule.resolve(__dirname, '../app/allotment-checker.tsx'),
+      'utf8'
+    );
+
+    assert(
+      rootIndexSource.includes('if (!user)') && rootIndexSource.includes('<Redirect href="/auth" />'),
+      'TEST 10.1',
+      'app/index.tsx redirects unauthenticated users directly to /auth (no guest mode)'
+    );
+    assert(
+      !settingsSource.includes('Guest Account (Offline)') &&
+        !settingsAccountSource.includes("'Guest User'"),
+      'TEST 10.2',
+      'Settings screens do not fall back to guest account labels'
+    );
+    const handleLogoutSlice = settingsSource.slice(
+      settingsSource.indexOf('const handleLogout ='),
+      settingsSource.indexOf('const handleDeleteAccount =')
+    );
+    assert(
+      handleLogoutSlice.includes("router.replace('/auth')"),
+      'TEST 10.3',
+      'Settings handleLogout explicitly navigates to /auth after signOut'
+    );
+    assert(
+      !settingsSource.includes('DEVELOPER TESTING') &&
+        !settingsSource.includes('Simulate Pro Mode') &&
+        !settingsSource.includes('setDevTierOverride'),
+      'TEST 10.4',
+      'Settings screen contains no Developer Testing / Simulate Pro controls'
+    );
+    assert(
+      !allotmentCheckerSource.includes('setShowDevOption') &&
+        !allotmentCheckerSource.includes('<DeveloperDiagnosticsPanel'),
+      'TEST 10.5',
+      'Allotment Checker does not expose Developer Diagnostics UI'
+    );
+  }
+
   console.log('\n===============================================================');
   console.log(`ALL AUTH STARTUP & POST-LOGIN UX TESTS PASSED (${passCount}/${passCount})`);
   console.log('===============================================================');

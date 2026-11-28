@@ -27,7 +27,6 @@ import { ScoopedBottomSheet } from '@/components/ui/ScoopedBottomSheet';
 import { MergeOfficialBanner } from '@/components/ipo/MergeOfficialBanner';
 import { AnimatedEntrance } from '@/components/ui/AnimatedEntrance';
 import * as WebBrowser from 'expo-web-browser';
-import { useAppExperience } from '@/context/AppExperienceContext';
 import { calculateNormalizedIPOStatus } from '@/services/ipo/statusNormalizer';
 import { getRegistrarConfig } from '@/services/allotment/registrarConfig';
 import { formatDate, getResolvedLogoUrl } from '@/utils/formatters';
@@ -248,7 +247,6 @@ export function IPODetailsLayout({
   const isDark = colorScheme === 'dark';
   const insets = useSafeAreaInsets();
   const router = useRouter();
-  const { isNonPro } = useAppExperience();
 
   const [logoError, setLogoError] = useState(false);
   const [activeModal, setActiveModal] = useState<string | null>(null);
@@ -314,7 +312,7 @@ export function IPODetailsLayout({
 
   const isLive = isOpen || isClosingToday;
   const isAllotmentCheckable = isAllotmentOut || isListed || isAllotmentPending || isClosed;
-  const hasBottomCta = (isLive && !isNonPro) || isAllotmentCheckable;
+  const hasBottomCta = isLive || isAllotmentCheckable;
 
   const statusLabel = isClosingToday
     ? 'CLOSING TODAY'
@@ -1043,7 +1041,6 @@ export function IPODetailsLayout({
   };
 
   const handleApplyCta = () => {
-    if (isNonPro) return;
     try { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium); } catch {}
     if (onApply) {
       onApply();
@@ -2002,7 +1999,7 @@ export function IPODetailsLayout({
             },
           ]}
         >
-          {isLive && !isNonPro ? (
+          {isLive ? (
             <TouchableOpacity
               onPress={handleApplyCta}
               style={[

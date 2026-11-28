@@ -121,7 +121,7 @@ function DashboardScreenContent() {
   const { unreadCount } = useNotifications();
   const { showInfo } = useDialog();
   const { canViewAdvancedAnalytics } = useEntitlements();
-  const { isGateVisible, gatedFeature, openGate, closeGate, onRewardedSuccess } = useProGate();
+  const { isGateVisible, gatedFeature, openGate, closeGate, onRewardedSuccess, requireAdvancedAnalytics } = useProGate();
 
   useEffect(() => {
     SplashScreen.hideAsync().catch(() => {});
@@ -1006,21 +1006,51 @@ function DashboardScreenContent() {
               {/* 4. Leaderboard */}
               <TouchableOpacity
                 activeOpacity={0.75}
-                onPress={() => router.push('/leaderboard')}
+                onPress={() => requireAdvancedAnalytics(() => router.push('/leaderboard'))}
                 style={styles.quickActionItem}
               >
-                <View
+                <View style={{ position: 'relative' }}>
+                  <View
+                    style={[
+                      styles.quickActionIconWrap,
+                      {
+                        backgroundColor: isDark ? '#161B28' : '#FFFFFF',
+                        borderColor: isDark ? '#2D354B' : '#E2E8F0',
+                        opacity: canViewAdvancedAnalytics ? 1 : 0.72,
+                      },
+                    ]}
+                  >
+                    <MaterialCommunityIcons name="trophy-outline" size={20} color={isDark ? '#FFFFFF' : '#111827'} />
+                  </View>
+                  {!canViewAdvancedAnalytics && (
+                    <View
+                      style={{
+                        position: 'absolute',
+                        top: -2,
+                        right: -2,
+                        width: 20,
+                        height: 20,
+                        borderRadius: 10,
+                        backgroundColor: isDark ? '#2E1065' : '#F3E8FF',
+                        borderWidth: 1.5,
+                        borderColor: isDark ? '#0B0F19' : '#F8F8FA',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                      }}
+                    >
+                      <Feather name="lock" size={10} color="#8B5CF6" />
+                    </View>
+                  )}
+                </View>
+                <Text
                   style={[
-                    styles.quickActionIconWrap,
+                    styles.quickActionLabel,
                     {
-                      backgroundColor: isDark ? '#161B28' : '#FFFFFF',
-                      borderColor: isDark ? '#2D354B' : '#E2E8F0',
+                      color: canViewAdvancedAnalytics ? colors.foreground : colors.mutedForeground,
                     },
                   ]}
+                  numberOfLines={1}
                 >
-                  <MaterialCommunityIcons name="trophy-outline" size={20} color={isDark ? '#FFFFFF' : '#111827'} />
-                </View>
-                <Text style={[styles.quickActionLabel, { color: colors.foreground }]} numberOfLines={1}>
                   Leaderboard
                 </Text>
               </TouchableOpacity>
@@ -1044,7 +1074,7 @@ function DashboardScreenContent() {
               <View style={styles.lockedHeader}>
                 <View style={styles.lockedTitleGroup}>
                   <Text style={[styles.lockedCardTitle, { color: colors.foreground }]}>
-                    P&L Performance Trends
+                    Performance
                   </Text>
                   <Text style={[styles.lockedCardSub, { color: colors.mutedForeground }]}>
                     Interactive equity curve & monthly ROI analysis
@@ -1054,10 +1084,6 @@ function DashboardScreenContent() {
                   <Feather name="lock" size={11} color="#8B5CF6" style={{ marginRight: 4 }} />
                   <Text style={[styles.lockedBadgeText, { color: '#8B5CF6' }]}>PRO</Text>
                 </View>
-              </View>
-              <View style={styles.lockedPreviewWrap}>
-                <View style={[styles.lockedBar, { backgroundColor: isDark ? '#1F2937' : '#E5E7EB', width: '85%' }]} />
-                <View style={[styles.lockedBar, { backgroundColor: isDark ? '#1F2937' : '#E5E7EB', width: '55%' }]} />
               </View>
             </TouchableOpacity>
           )}
@@ -1079,7 +1105,7 @@ function DashboardScreenContent() {
               <View style={styles.lockedHeader}>
                 <View style={styles.lockedTitleGroup}>
                   <Text style={[styles.lockedCardTitle, { color: colors.foreground }]}>
-                    Account Hit Rate Leaderboard
+                    Leaderboard
                   </Text>
                   <Text style={[styles.lockedCardSub, { color: colors.mutedForeground }]}>
                     Allotment success rates & profit share per PAN
@@ -1356,7 +1382,7 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
   },
   quickActionLabel: {
-    fontSize: 13,
+    fontSize: 11,
     fontFamily: 'GoogleSansFlex_600SemiBold',
   },
 
@@ -1635,7 +1661,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: 8,
   },
   lockedTitleGroup: {
     flex: 1,
@@ -1663,15 +1688,6 @@ const styles = StyleSheet.create({
     fontSize: 10,
     fontFamily: 'GoogleSansFlex_700Bold',
     letterSpacing: 0.5,
-  },
-  lockedPreviewWrap: {
-    marginTop: 6,
-    gap: 6,
-    opacity: 0.5,
-  },
-  lockedBar: {
-    height: 8,
-    borderRadius: 4,
   },
 });
 

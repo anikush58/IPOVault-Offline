@@ -293,7 +293,7 @@ export default function ProDetailsScreen() {
                 {displayName}
               </Text>
               <Text style={[styles.accountTierSubtitle, { color: colors.mutedForeground }]} numberOfLines={1}>
-                {authUser?.email || 'Local-first profile'}
+                {authUser?.email || 'Signed-in account'}
               </Text>
             </View>
 

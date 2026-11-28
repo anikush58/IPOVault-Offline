@@ -305,7 +305,6 @@ async function runEntitlementLifecycleTests() {
       'index',
       'applications',
       'bids',
-      'bulk-apply',
       'analytics-dashboard',
       'portfolio-report',
     ];
@@ -323,19 +322,36 @@ async function runEntitlementLifecycleTests() {
 
     // In Pro mode: complete existing navigation preserved
     assert(proPrimaryTabs.length === 4, 'Test 11.3', 'Pro preserves complete existing 4 primary tabs');
-    assert(proOnlyRoutes.includes('bulk-apply'), 'Test 11.4', 'Bulk Apply is verified as a protected Pro action');
 
-    // Individual IPO Apply / Bidding route & action guard verification
     const fsModule = await import('fs');
     const pathModule = await import('path');
+    const tabLayoutSource = fsModule.readFileSync(
+      pathModule.resolve(__dirname, '../app/(tabs)/_layout.tsx'),
+      'utf8'
+    );
+    const bulkApplySource = fsModule.readFileSync(
+      pathModule.resolve(__dirname, '../app/bulk-apply.tsx'),
+      'utf8'
+    );
+    assert(
+      !tabLayoutSource.includes('{!isNonPro && (') &&
+        tabLayoutSource.includes("router.push('/bulk-apply')") &&
+        bulkApplySource.includes('requireApplicationCapacity'),
+      'Test 11.4',
+      'Floating + FAB and Bulk Apply flow are accessible in Non-Pro with application capacity limits enforced'
+    );
+
+    // Individual IPO Apply / Bidding route & action guard verification
     const applyIpoSource = fsModule.readFileSync(
       pathModule.resolve(__dirname, '../app/apply-ipo.tsx'),
       'utf8'
     );
     assert(
-      applyIpoSource.includes('isNonPro') && applyIpoSource.includes("router.replace('/(tabs)/ipos')"),
+      !applyIpoSource.includes('isNonPro') &&
+        applyIpoSource.includes('requireApplicationCapacity') &&
+        applyIpoSource.includes('ProGateSheet'),
       'Test 11.5',
-      'Individual Apply screen (app/apply-ipo.tsx) enforces isNonPro route redirection'
+      'Individual Apply screen (app/apply-ipo.tsx) allows access and enforces restricted capacity limits'
     );
 
     const ipoDetailsSource = fsModule.readFileSync(
@@ -343,9 +359,11 @@ async function runEntitlementLifecycleTests() {
       'utf8'
     );
     assert(
-      ipoDetailsSource.includes('if (isNonPro) return;') && ipoDetailsSource.includes('isLive && !isNonPro'),
+      !ipoDetailsSource.includes('if (isNonPro) return;') &&
+        ipoDetailsSource.includes('{isLive ? (') &&
+        ipoDetailsSource.includes('Apply Now'),
       'Test 11.6',
-      'IPODetailsLayout enforces action guard and suppresses Apply Now for Non-Pro users'
+      'IPODetailsLayout displays Apply Now CTA and navigates to /apply-ipo for all users'
     );
 
     const ipoCardSource = fsModule.readFileSync(
@@ -353,9 +371,10 @@ async function runEntitlementLifecycleTests() {
       'utf8'
     );
     assert(
-      ipoCardSource.includes("isNonPro ? 'Details' : 'Apply Now'"),
+      !ipoCardSource.includes("isNonPro ? 'Details' : 'Apply Now'") &&
+        ipoCardSource.includes("return 'Apply Now';"),
       'Test 11.7',
-      'IPOCard displays Details instead of Apply Now for Non-Pro users'
+      'IPOCard displays Apply Now for live IPOs across both Pro and Non-Pro users'
     );
 
     // -------------------------------------------------------------------------
@@ -541,12 +560,20 @@ async function runEntitlementLifecycleTests() {
       'app/(tabs)/applications.tsx',
       'app/applications.tsx',
       'app/portfolio-report.tsx',
+      'app/(tabs)/banks.tsx',
+      'app/banks.tsx',
+      'app/bulk-apply.tsx',
+      'app/apply-ipo.tsx',
     ];
 
     for (const screenPath of freemiumUnlockedScreens) {
       const src = fs.readFileSync(path.resolve(__dirname, `../${screenPath}`), 'utf8');
+      const hasNonProRedirect =
+        src.includes('if (!isExperienceLoading && isNonPro)') ||
+        (screenPath !== 'app/apply-ipo.tsx' &&
+          (src.includes("router.replace('/(tabs)/ipos')") || src.includes("router.replace('/(tabs)/users')")));
       assert(
-        !src.includes("router.replace('/(tabs)/ipos')") && !src.includes("router.replace('/(tabs)/users')"),
+        !hasNonProRedirect,
         `Test 16.freemium.${freemiumUnlockedScreens.indexOf(screenPath) + 1}`,
         `Screen ${screenPath} allows freemium access without non-pro redirects`
       );
@@ -556,10 +583,6 @@ async function runEntitlementLifecycleTests() {
     const prohibitedScreens = [
       'app/(tabs)/bids.tsx',
       'app/(tabs)/forms.tsx',
-      'app/(tabs)/banks.tsx',
-      'app/banks.tsx',
-      'app/apply-ipo.tsx',
-      'app/bulk-apply.tsx',
       'app/analytics-dashboard.tsx',
       'app/favorite-applications.tsx',
     ];
@@ -572,6 +595,19 @@ async function runEntitlementLifecycleTests() {
         `Screen guard present in ${screenPath}`
       );
     }
+
+    const indexSrc = fs.readFileSync(path.resolve(__dirname, '../app/(tabs)/index.tsx'), 'utf8');
+    const leaderboardSrc = fs.readFileSync(path.resolve(__dirname, '../app/leaderboard.tsx'), 'utf8');
+    assert(
+      indexSrc.includes("requireAdvancedAnalytics(() => router.push('/leaderboard'))"),
+      'Test 16.leaderboard.quickAction',
+      'Leaderboard Quick Action is gated via requireAdvancedAnalytics for Non-Pro users'
+    );
+    assert(
+      leaderboardSrc.includes('canViewAdvancedAnalytics'),
+      'Test 16.leaderboard.route',
+      'Leaderboard route enforces canViewAdvancedAnalytics entitlement check'
+    );
 
     // -------------------------------------------------------------------------
     // TEST 17: Automatic Periodic Polling Lifecycle & Active State Management

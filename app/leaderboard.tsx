@@ -22,6 +22,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useColors } from '@/hooks/useColors';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { useSwipeGesture } from '@/hooks/useSwipeGesture';
+import { useEntitlements } from '@/hooks/useEntitlements';
 import { useDB, type ApplicationWithDetails } from '@/context/DBContext';
 import { Tabs } from '@/components/ui/Tabs';
 import { Icon } from '@/components/ui/Icon';
@@ -861,7 +862,7 @@ const badge = StyleSheet.create({
 
 // ── Screen Component ──────────────────────────────────────────────────────────
 
-export default function LeaderboardScreen() {
+function LeaderboardScreenContent() {
   const colors = useColors();
   const colorScheme = useColorScheme();
   const isDark = colorScheme === 'dark';
@@ -1160,6 +1161,27 @@ export default function LeaderboardScreen() {
       />
     </View>
   );
+}
+
+export default function LeaderboardScreen() {
+  const { canViewAdvancedAnalytics } = useEntitlements();
+  const router = useRouter();
+
+  React.useEffect(() => {
+    if (!canViewAdvancedAnalytics) {
+      if (router.canGoBack()) {
+        router.back();
+      } else {
+        router.replace('/(tabs)');
+      }
+    }
+  }, [canViewAdvancedAnalytics, router]);
+
+  if (!canViewAdvancedAnalytics) {
+    return null;
+  }
+
+  return <LeaderboardScreenContent />;
 }
 
 const styles = StyleSheet.create({

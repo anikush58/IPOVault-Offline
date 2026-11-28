@@ -28,7 +28,6 @@ import { useColors } from '@/hooks/useColors';
 import { useTheme } from '@/context/ThemeContext';
 import { useDB, type BankAccount } from '@/context/DBContext';
 import { useDialog } from '@/context/DialogContext';
-import { useAppExperience } from '@/context/AppExperienceContext';
 import { BanksOverviewCard } from '@/components/BanksOverviewCard';
 import { BankSheet } from '@/components/BankSheet';
 import { BanksSkeleton } from '@/components/banks/BanksSkeleton';
@@ -568,22 +567,5 @@ const styles = StyleSheet.create({
 });
 
 export default function BanksScreen() {
-  const { isNonPro, isLoading: isExperienceLoading } = useAppExperience();
-  const router = useRouter();
-
-  React.useEffect(() => {
-    if (!isExperienceLoading && isNonPro) {
-      if (typeof (router as any).navigate === 'function') {
-        (router as any).navigate('/(tabs)/ipos');
-      } else {
-        router.replace('/(tabs)/ipos');
-      }
-    }
-  }, [isNonPro, isExperienceLoading, router]);
-
-  if (isNonPro) {
-    return null;
-  }
-
   return <BanksScreenContent />;
 }

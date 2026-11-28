@@ -5,6 +5,7 @@
 import {
   deduplicateCheckerIpos,
   filterAndSortCheckerIpos,
+  isIpoWithin10Days,
   isIpoWithin30Days,
   getLatestIpoActivityTimestamp,
   sortCheckerIposByAllotmentRecency,
@@ -246,6 +247,71 @@ export function run30DayFilterTestSuite() {
       formatCheckerRegistrarLabel('KFINTECH') === 'Registrar: KFintech',
     'Registrar Display Label',
     'Must format missing/UNKNOWN registrars as Registrar unavailable'
+  );
+
+  // 8. Default Allotment Checker picker filter: includes all Allotment Out + latest 15 Listed IPOs
+  const allotmentPlus15Candidates: BackendIpo[] = [
+    {
+      id: 'ipo-allot-1',
+      symbol: 'ALLOT1',
+      companyName: 'Recent Allotment One Ltd',
+      status: 'ALLOTMENT_COMPLETED',
+      marketSegment: 'MAINBOARD',
+      allotmentDate: new Date(now - 2 * oneDayMs).toISOString(),
+      registrar: 'KFINTECH',
+    } as any,
+    {
+      id: 'ipo-allot-2',
+      symbol: 'ALLOT2',
+      companyName: 'Recent Allotment Two Ltd',
+      status: 'ALLOTMENT_OUT',
+      marketSegment: 'MAINBOARD',
+      allotmentDate: new Date(now - 14 * oneDayMs).toISOString(),
+      registrar: 'Maashitla Securities',
+    } as any,
+    ...Array.from({ length: 18 }, (_, idx) => {
+      const daysAgo = idx + 3; // 3..20 days ago
+      return {
+        id: `ipo-listed-${idx + 1}`,
+        symbol: `LST${idx + 1}`,
+        companyName: `Listed Co ${idx + 1} Ltd`,
+        status: 'LISTED',
+        marketSegment: 'MAINBOARD',
+        listingDate: new Date(now - daysAgo * oneDayMs).toISOString(),
+        registrar: 'Link Intime India Private Ltd',
+      } as any;
+    }),
+  ];
+
+  const filteredAllotPlus15 = filterAndSortCheckerIpos(allotmentPlus15Candidates, {
+    now,
+    fromAllotmentOutEndpoint: true,
+  });
+  const filteredIds = filteredAllotPlus15.map((i) => i.id);
+  assert(
+    filteredIds.length === 17 &&
+      filteredIds.includes('ipo-allot-1') &&
+      filteredIds.includes('ipo-allot-2') &&
+      filteredIds.includes('ipo-listed-1') &&
+      filteredIds.includes('ipo-listed-15') &&
+      !filteredIds.includes('ipo-listed-16') &&
+      !filteredIds.includes('ipo-listed-18'),
+    'Allotment Out + Last 15 Listed Filter',
+    `Expected 2 ALLOTMENT_OUT + 15 newest LISTED = 17 IPOs, got ${filteredIds.length}`
+  );
+
+  // 9. Verify allotment-checker.tsx fetches both /allotment-out and recent /listed for all users
+  const fsMod = require('fs');
+  const pathMod = require('path');
+  const checkerSrc = fsMod.readFileSync(
+    pathMod.resolve(__dirname, '../app/allotment-checker.tsx'),
+    'utf8'
+  );
+  assert(
+    checkerSrc.includes('listAllotmentOutIpos') &&
+      checkerSrc.includes('listListedIpos'),
+    'Allotment Checker Dual Fetch',
+    'app/allotment-checker.tsx fetches both /allotment-out and /listed IPOs cleanly'
   );
 
   console.log('\n========================================================================');

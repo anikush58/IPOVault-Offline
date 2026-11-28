@@ -173,7 +173,7 @@ export default function SettingsAccountScreen() {
 
   const topPad = Platform.OS === 'web' ? 24 : insets.top;
 
-  const emailStr = authUser?.email?.trim() || 'Guest User';
+  const emailStr = authUser?.email?.trim() || '';
   const nameStr =
     (customUsername && customUsername.trim()) ||
     (authUser?.displayName && authUser.displayName.trim()) ||
@@ -368,9 +368,11 @@ export default function SettingsAccountScreen() {
                 <Icon name="edit-2" size={13} color={colors.primary} />
               </TouchableOpacity>
             </View>
-            <Text style={[styles.profileEmail, { color: colors.mutedForeground }]} numberOfLines={1}>
-              {emailStr}
-            </Text>
+            {!!emailStr && (
+              <Text style={[styles.profileEmail, { color: colors.mutedForeground }]} numberOfLines={1}>
+                {emailStr}
+              </Text>
+            )}
           </View>
         </View>
 
@@ -605,9 +607,11 @@ export default function SettingsAccountScreen() {
                 <Text style={[styles.profileName, { color: colors.foreground }]} numberOfLines={1}>
                   {nameStr}
                 </Text>
-                <Text style={[styles.profileEmail, { color: colors.mutedForeground }]} numberOfLines={1}>
-                  {emailStr}
-                </Text>
+                {!!emailStr && (
+                  <Text style={[styles.profileEmail, { color: colors.mutedForeground }]} numberOfLines={1}>
+                    {emailStr}
+                  </Text>
+                )}
                 <View style={[styles.googleBadge, { marginTop: 4, backgroundColor: '#10B981', borderWidth: 0 }]}>
                   <Icon name="check-circle" size={10} color="#FFFFFF" />
                   <Text style={[styles.googleBadgeText, { color: '#FFFFFF' }]}>

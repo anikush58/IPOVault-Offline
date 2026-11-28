@@ -8,6 +8,8 @@ export interface BackendIpoListFilter {
   status?: string | string[];
   marketSegment?: 'MAINBOARD' | 'SME';
   exchange?: 'NSE' | 'BSE' | 'BOTH';
+  listingDateFrom?: string;
+  listingDateTo?: string;
   page?: number;
   limit?: number;
 }

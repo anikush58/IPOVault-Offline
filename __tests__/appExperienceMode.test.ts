@@ -231,6 +231,26 @@ async function runTests() {
   console.log('✓ PASS: [5.1] AppExperienceService is 100% decoupled from SQLite, broker OAuth, and Firestore sync');
   passed++;
 
+  // Verify Manage Users always uses secondary header style (back button + centered title) for both Pro and Non-Pro
+  const fsMod = await import('fs');
+  const pathMod = await import('path');
+  const usersStackSrc = fsMod.readFileSync(pathMod.resolve(__dirname, '../app/users.tsx'), 'utf8');
+  const usersTabSrc = fsMod.readFileSync(pathMod.resolve(__dirname, '../app/(tabs)/users.tsx'), 'utf8');
+  assert(
+    !usersStackSrc.includes('isNonPro') &&
+      usersStackSrc.includes('style={styles.headerCenterPro}') &&
+      usersStackSrc.includes('name="arrow-left"'),
+    'app/users.tsx always renders secondary centered header with back button'
+  );
+  assert(
+    !usersTabSrc.includes('isNonPro') &&
+      usersTabSrc.includes('style={styles.headerCenterPro}') &&
+      usersTabSrc.includes('name="arrow-left"'),
+    'app/(tabs)/users.tsx always renders secondary centered header with back button'
+  );
+  console.log('✓ PASS: [5.2] Manage Users uses secondary centered header with back button for all users');
+  passed++;
+
   console.log('\n===============================================================');
   console.log(`ALL PRO & NON-PRO APP EXPERIENCE REGRESSION TESTS PASSED (${passed}/${passed})`);
   console.log('===============================================================\n');

@@ -25,7 +25,6 @@ import { useColors } from '@/hooks/useColors';
 import { useTheme } from '@/context/ThemeContext';
 import { useDialog } from '@/context/DialogContext';
 import { useDB, type User, type IPOListing } from '@/context/DBContext';
-import { useAppExperience } from '@/context/AppExperienceContext';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import { AnimatedEntrance } from '@/components/ui/AnimatedEntrance';
 import { backendSyncEmitter } from '@/services/ipo/BackendSyncEmitter';
@@ -2492,22 +2491,5 @@ const ApplicantCardItem = React.memo(function ApplicantCardItem({
 });
 
 export default function BulkApplyScreen() {
-  const { isNonPro, isLoading: isExperienceLoading } = useAppExperience();
-  const router = useRouter();
-
-  useEffect(() => {
-    if (!isExperienceLoading && isNonPro) {
-      if (typeof (router as any).navigate === 'function') {
-        (router as any).navigate('/(tabs)/ipos');
-      } else {
-        router.replace('/(tabs)/ipos');
-      }
-    }
-  }, [isNonPro, isExperienceLoading, router]);
-
-  if (isNonPro) {
-    return null;
-  }
-
   return <BulkApplyScreenContent />;
 }

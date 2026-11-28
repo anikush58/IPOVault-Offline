@@ -294,39 +294,37 @@ function CustomFloatingTabBar({ state, descriptors, navigation, onOpenApply }: B
           })}
         </View>
 
-        {/* ── Animated Center FAB Button (Pro mode only) ── */}
-        {!isNonPro && (
-          <Animated.View style={{ transform: [{ scale: fabScaleAnim }] }}>
-            <TouchableOpacity
-              onPress={handlePlusPress}
-              activeOpacity={0.85}
-              style={[
-                styles.circleBtn,
-                isNarrow && { width: 58, height: 58, borderRadius: 29 },
-                {
-                  backgroundColor: isDestructiveState ? colors.destructive : 'transparent',
-                  borderColor: isDestructiveState ? colors.destructive : 'transparent',
-                  overflow: 'hidden',
-                },
-              ]}
-            >
-              {!isDestructiveState && (
-                <LinearGradient
-                  colors={ACTIVE_TAB_GRADIENT}
-                  start={{ x: 0, y: 0.15 }}
-                  end={{ x: 1, y: 0.85 }}
-                  style={StyleSheet.absoluteFill}
-                />
-              )}
-              <Icon
-                name={getFabIconName()}
-                size={24}
-                color="#FFFFFF"
-                strokeWidth={2.2}
+        {/* ── Animated Center FAB Button ── */}
+        <Animated.View style={{ transform: [{ scale: fabScaleAnim }] }}>
+          <TouchableOpacity
+            onPress={handlePlusPress}
+            activeOpacity={0.85}
+            style={[
+              styles.circleBtn,
+              isNarrow && { width: 58, height: 58, borderRadius: 29 },
+              {
+                backgroundColor: isDestructiveState ? colors.destructive : 'transparent',
+                borderColor: isDestructiveState ? colors.destructive : 'transparent',
+                overflow: 'hidden',
+              },
+            ]}
+          >
+            {!isDestructiveState && (
+              <LinearGradient
+                colors={ACTIVE_TAB_GRADIENT}
+                start={{ x: 0, y: 0.15 }}
+                end={{ x: 1, y: 0.85 }}
+                style={StyleSheet.absoluteFill}
               />
-            </TouchableOpacity>
-          </Animated.View>
-        )}
+            )}
+            <Icon
+              name={getFabIconName()}
+              size={24}
+              color="#FFFFFF"
+              strokeWidth={2.2}
+            />
+          </TouchableOpacity>
+        </Animated.View>
       </View>
     </>
   );
@@ -337,9 +335,8 @@ export default function TabLayout() {
   const { isNonPro } = useAppExperience();
 
   const handleOpenApply = useCallback(() => {
-    if (isNonPro) return;
     router.push('/bulk-apply');
-  }, [router, isNonPro]);
+  }, [router]);
 
   useEffect(() => {
     SplashScreen.hideAsync().catch(() => {});
@@ -347,7 +344,6 @@ export default function TabLayout() {
 
   useEffect(() => {
     const sub = DeviceEventEmitter.addListener('OPEN_BULK_APPLY', (paramIpoId?: string) => {
-      if (isNonPro) return;
       if (paramIpoId && typeof paramIpoId === 'string') {
         router.push({ pathname: '/bulk-apply', params: { ipoId: paramIpoId } });
       } else {
@@ -355,7 +351,7 @@ export default function TabLayout() {
       }
     });
     return () => sub.remove();
-  }, [router, isNonPro]);
+  }, [router]);
 
   return (
     <View style={{ flex: 1 }}>

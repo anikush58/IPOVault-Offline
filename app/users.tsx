@@ -35,7 +35,6 @@ import { UsersSkeleton } from '@/components/users/UsersSkeleton';
 
 import { useSwipeGesture } from '@/hooks/useSwipeGesture';
 import { Tabs } from '@/components/ui/Tabs';
-import { useAppExperience } from '@/context/AppExperienceContext';
 import { useEntitlements } from '@/hooks/useEntitlements';
 import { useProGate } from '@/hooks/useProGate';
 import { ProGateSheet } from '@/components/gates/ProGateSheet';
@@ -45,7 +44,6 @@ export default function UsersScreen() {
   const { resolvedScheme } = useTheme();
   const isDark = resolvedScheme === 'dark';
   const router = useRouter();
-  const { isNonPro } = useAppExperience();
   const { from } = useLocalSearchParams<{ from?: string }>();
   const { isPro, usage } = useEntitlements();
   const { isGateVisible, gatedFeature, closeGate, onRewardedSuccess, requireAccountCapacity } = useProGate();
@@ -230,41 +228,39 @@ export default function UsersScreen() {
         </Animated.View>
 
         <View style={styles.header}>
-          {!isNonPro || from ? (
-            <View style={{ marginRight: 12 }}>
-              <IconButton
-                name="arrow-left"
-                variant="surface"
-                size="md"
-                onPress={() => {
-                  if (from === 'bids') router.replace('/(tabs)/bids');
-                  else if (from === 'dashboard') router.replace('/(tabs)');
-                  else if (router.canGoBack()) router.back();
-                  else router.replace('/(tabs)');
-                }}
-              />
-            </View>
-          ) : null}
+          <View style={{ marginRight: 12 }}>
+            <IconButton
+              name="arrow-left"
+              variant="surface"
+              size="md"
+              onPress={() => {
+                if (from === 'bids') router.replace('/(tabs)/bids');
+                else if (from === 'dashboard') router.replace('/(tabs)');
+                else if (router.canGoBack()) router.back();
+                else router.replace('/(tabs)');
+              }}
+            />
+          </View>
 
           <View
-            style={(!isNonPro || from) ? styles.headerCenterPro : { flex: 1, justifyContent: 'center' }}
-            pointerEvents={(!isNonPro || from) ? 'none' : undefined}
+            style={styles.headerCenterPro}
+            pointerEvents="none"
           >
             <Text
               style={[
                 styles.headerEyebrow,
                 { color: colors.primary },
-                (!isNonPro || from) && styles.headerEyebrowPro,
+                styles.headerEyebrowPro,
               ]}
             >
               INVESTOR PROFILES
             </Text>
-            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: (!isNonPro || from) ? 'center' : 'flex-start', gap: 8 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
               <Text
                 style={[
                   styles.headerTitle,
                   { color: colors.foreground },
-                  (!isNonPro || from) && styles.headerTitlePro,
+                  styles.headerTitlePro,
                 ]}
               >
                 Users
@@ -321,7 +317,7 @@ export default function UsersScreen() {
           style={{ flex: 1 }}
           contentContainerStyle={{
             paddingTop: topPad + 120,
-            paddingBottom: insets.bottom + (isNonPro ? 90 : 20),
+            paddingBottom: insets.bottom + 20,
           }}
           showsVerticalScrollIndicator={false}
         >
@@ -333,7 +329,7 @@ export default function UsersScreen() {
           keyExtractor={(item: any) => item.id}
         contentContainerStyle={{
           paddingTop: topPad + 120,
-          paddingBottom: insets.bottom + (isNonPro ? 90 : 20),
+          paddingBottom: insets.bottom + 20,
         }}
         onScroll={Animated.event(
           [{ nativeEvent: { contentOffset: { y: scrollY } } }],

@@ -111,7 +111,7 @@ export const IPOCard = React.memo(function IPOCard({ ipo, onPress, onToggleFavor
   const isDark = colorScheme === 'dark';
   const router = useRouter();
   const { isInCompare, toggleCompare } = useCompare();
-  const { isNonPro, isPro } = useAppExperience();
+  const { isPro } = useAppExperience();
   const { applications } = useDB();
   const [logoError, setLogoError] = React.useState(false);
 
@@ -307,8 +307,8 @@ export const IPOCard = React.memo(function IPOCard({ ipo, onPress, onToggleFavor
     if (isListed) return 'Details';
     if (isClosed) return 'Details';
     if (isUpcoming) return 'View';
-    return isNonPro ? 'Details' : 'Apply Now';
-  }, [isAllotmentOut, isAllotmentPending, isListed, isClosed, isUpcoming, isNonPro]);
+    return 'Apply Now';
+  }, [isAllotmentOut, isAllotmentPending, isListed, isClosed, isUpcoming]);
 
   const handleButtonPress = (e: any) => {
     e.stopPropagation?.();

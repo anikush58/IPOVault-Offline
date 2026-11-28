@@ -234,15 +234,30 @@ export function getLatestIpoActivityTimestamp(b: BackendIpo): number {
 }
 
 /**
+ * Checks whether an IPO has real offering date activity within the last `days` days (or in the future).
+ * Dateless IPOs (ts <= 0) or IPOs older than `days` days return false.
+ */
+export function isIpoWithinDays(b: BackendIpo, days: number, now = Date.now()): boolean {
+  if (!b) return false;
+  const ts = getLatestIpoActivityTimestamp(b);
+  if (ts <= 0) return false;
+  const windowMs = days * 24 * 60 * 60 * 1000;
+  return ts >= now - windowMs;
+}
+
+/**
+ * Checks whether an IPO has real offering date activity within the last 10 days (or in the future).
+ */
+export function isIpoWithin10Days(b: BackendIpo, now = Date.now()): boolean {
+  return isIpoWithinDays(b, 10, now);
+}
+
+/**
  * Checks whether an IPO has real offering date activity within the last 30 days (or in the future).
  * Dateless IPOs (ts <= 0) or IPOs older than 30 days return false.
  */
 export function isIpoWithin30Days(b: BackendIpo, now = Date.now()): boolean {
-  if (!b) return false;
-  const ts = getLatestIpoActivityTimestamp(b);
-  if (ts <= 0) return false;
-  const thirtyDaysMs = 30 * 24 * 60 * 60 * 1000;
-  return ts >= now - thirtyDaysMs;
+  return isIpoWithinDays(b, 30, now);
 }
 
 function normalizeCheckerCompanyKey(b: BackendIpo): string {
@@ -296,34 +311,46 @@ export function deduplicateCheckerIpos(ipos: BackendIpo[]): BackendIpo[] {
 
 /**
  * End-to-end Allotment Checker picker filter + deduplication + sort pipeline.
- * Excludes dateless IPOs, IPOs older than 30 days, and IPOs without a valid registrar.
+ * Includes all eligible Allotment Out IPOs plus the latest `maxListedCount` (default: 15) Listed IPOs
+ * that have real offering dates and a valid registrar, deduplicated and sorted by recency.
  */
 export function filterAndSortCheckerIpos(
   ipos: BackendIpo[],
-  options: { now?: number; fromAllotmentOutEndpoint?: boolean } = {},
+  options: { now?: number; maxListedCount?: number; fromAllotmentOutEndpoint?: boolean } = {},
 ): BackendIpo[] {
-  const now = options.now ?? Date.now();
-  const eligible = (ipos || []).filter((b) => {
-    if (!isBackendIpoAllotmentEligible(b)) return false;
-    if (!hasValidCheckerRegistrar(b)) return false;
+  const maxListedCount = options.maxListedCount ?? 15;
+
+  const isAllotmentOutRecord = (b: BackendIpo): boolean => {
     const upperStatus = (b.status || '').toUpperCase().replace(/[\s-]+/g, '_');
-    const isAllotmentCompleted =
+    return (
       upperStatus === 'ALLOTMENT_COMPLETED' ||
       upperStatus === 'ALLOTMENT_OUT' ||
       upperStatus === 'ALLOTMENT' ||
       upperStatus === 'ALLOTTED' ||
-      upperStatus === 'ALLOTTED_AVAILABLE';
-    if (options.fromAllotmentOutEndpoint && isAllotmentCompleted) {
-      const availAt = (b as any).allotmentResultAvailableAt
-        ? Date.parse(String((b as any).allotmentResultAvailableAt))
-        : 0;
-      if (isIpoWithin30Days(b, now) || (!isNaN(availAt) && availAt >= now - 30 * 24 * 60 * 60 * 1000)) {
-        return true;
-      }
+      upperStatus === 'ALLOTTED_AVAILABLE'
+    );
+  };
+
+  const eligible = (ipos || []).filter((b) => {
+    if (!isBackendIpoAllotmentEligible(b)) return false;
+    if (!hasValidCheckerRegistrar(b)) return false;
+    if (isAllotmentOutRecord(b)) {
+      return (
+        getLatestIpoActivityTimestamp(b) > 0 ||
+        Boolean((b as any).allotmentResultAvailableAt)
+      );
     }
-    return isIpoWithin30Days(b, now);
+    // Listed IPOs must have real offering date metadata (never dateless shells)
+    return getLatestIpoActivityTimestamp(b) > 0;
   });
 
   const deduplicated = deduplicateCheckerIpos(eligible);
-  return sortCheckerIposByAllotmentRecency(deduplicated);
+  const allotmentOutGroup = sortCheckerIposByAllotmentRecency(
+    deduplicated.filter(isAllotmentOutRecord),
+  );
+  const listedGroup = sortCheckerIposByAllotmentRecency(
+    deduplicated.filter((b) => !isAllotmentOutRecord(b)),
+  ).slice(0, maxListedCount);
+
+  return sortCheckerIposByAllotmentRecency([...allotmentOutGroup, ...listedGroup]);
 }

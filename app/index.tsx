@@ -13,7 +13,7 @@ import { useColors } from '@/hooks/useColors';
 const STARTUP_TIMEOUT_MS = 3500;
 
 export default function RootIndexGate() {
-  const { isLoading: isAuthLoading } = useAuth();
+  const { user, isLoading: isAuthLoading } = useAuth();
   const { isLoading: isDbLoading } = useDB();
   const { isLoading: isExperienceLoading } = useAppExperience();
   const colors = useColors();
@@ -101,8 +101,10 @@ export default function RootIndexGate() {
     return <Redirect href="/onboarding" />;
   }
 
-  // Local-first: unauthenticated and authenticated users both go directly to the dashboard
-  // unless they explicitly open Sign In from Settings/Account.
+  if (!user) {
+    return <Redirect href="/auth" />;
+  }
+
   return <Redirect href="/(tabs)" />;
 }
 
