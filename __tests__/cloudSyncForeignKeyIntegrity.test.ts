@@ -277,6 +277,29 @@ async function runTests() {
     );
   }
 
+  // ── TEST 5: DBContext importCriticalData does NOT confuse ipo_master with ipo_listings ─
+  console.log('\n--- 5. DBContext importCriticalData ipo_master vs ipo_listings FK Guard ---');
+  {
+    const fsModule = await import('fs');
+    const pathModule = await import('path');
+    const dbContextSrc = fsModule.readFileSync(
+      pathModule.resolve(__dirname, '../context/DBContext.tsx'),
+      'utf8'
+    );
+    const prefetchStart = dbContextSrc.indexOf("'importCriticalData.prefetchIPOs'");
+    const prefetchSlice = dbContextSrc.slice(Math.max(0, prefetchStart - 300), prefetchStart);
+    assert(
+      !prefetchSlice.includes('FROM ipo_master'),
+      'Test 5.1',
+      'importCriticalData.prefetchIPOs queries ipo_listings only so ipo_master IDs never skip shadow listing creation'
+    );
+    assert(
+      dbContextSrc.includes('if (existing && existingListingsById.has(existing.id))'),
+      'Test 5.2',
+      'importCriticalData verifies existingListingsById membership before skipping ipo_listings INSERT'
+    );
+  }
+
   console.log('\n===============================================================');
   console.log(`ALL FOREIGN KEY INTEGRITY TESTS PASSED (${passCount} passed, ${failCount} failed)`);
   console.log('===============================================================');

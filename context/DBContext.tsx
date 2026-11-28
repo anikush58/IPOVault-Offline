@@ -2564,12 +2564,8 @@ function DBProviderInner({ children }: { children: React.ReactNode }) {
         safeGetAllAsync<{ id: string; ipo_name: string }>(
           db,
           currentUid
-            ? `SELECT id, ipo_name FROM ipo_listings WHERE (owner_id = ? OR owner_id IS NULL OR owner_id = "")
-               UNION
-               SELECT id, ipo_name FROM ipo_master WHERE deleted_at IS NULL`
-            : `SELECT id, ipo_name FROM ipo_listings WHERE (owner_id IS NULL OR owner_id = "")
-               UNION
-               SELECT id, ipo_name FROM ipo_master WHERE deleted_at IS NULL`,
+            ? `SELECT id, ipo_name FROM ipo_listings WHERE (owner_id = ? OR owner_id IS NULL OR owner_id = "")`
+            : `SELECT id, ipo_name FROM ipo_listings WHERE (owner_id IS NULL OR owner_id = "")`,
           currentUid ? [currentUid] : [],
           'importCriticalData.prefetchIPOs'
         ),
@@ -2695,7 +2691,7 @@ function DBProviderInner({ children }: { children: React.ReactNode }) {
             const archivedVal = ipo.archived ? 1 : 0;
             const isFavVal = ipo.is_favorite ? 1 : 0;
 
-            if (existing) {
+            if (existing && existingListingsById.has(existing.id)) {
               ipoIdMap.set(ipoId, existing.id);
               await safeRunAsync(
                 db,
@@ -2716,7 +2712,8 @@ function DBProviderInner({ children }: { children: React.ReactNode }) {
                   issue_type = CASE WHEN ? != '' THEN ? ELSE issue_type END,
                   archived = COALESCE(?, archived),
                   is_favorite = COALESCE(?, is_favorite),
-                  logo_url = CASE WHEN ? != '' THEN ? ELSE logo_url END
+                  logo_url = CASE WHEN ? != '' THEN ? ELSE logo_url END,
+                  deleted_at = NULL
                 WHERE id = ?`,
                 [
                   ipo.buy_price || 0,
@@ -2758,7 +2755,14 @@ function DBProviderInner({ children }: { children: React.ReactNode }) {
               const newId = ipoId || Crypto.randomUUID();
               await safeRunAsync(
                 db,
-                'INSERT INTO ipo_listings (id, backend_ipo_id, symbol, company_name, ipo_name, buy_price, quantity, open_date, close_date, listing_date, logo_url, archived, is_favorite, registrar, exchange, issue_type, allotment_date, gmp_percent, gmp_value, owner_id, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+                `INSERT INTO ipo_listings (id, backend_ipo_id, symbol, company_name, ipo_name, buy_price, quantity, open_date, close_date, listing_date, logo_url, archived, is_favorite, registrar, exchange, issue_type, allotment_date, gmp_percent, gmp_value, owner_id, created_at, updated_at, deleted_at)
+                 VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,NULL)
+                 ON CONFLICT(id) DO UPDATE SET
+                   ipo_name = COALESCE(NULLIF(excluded.ipo_name, ''), ipo_listings.ipo_name),
+                   company_name = COALESCE(NULLIF(excluded.company_name, ''), ipo_listings.company_name),
+                   owner_id = COALESCE(excluded.owner_id, ipo_listings.owner_id),
+                   updated_at = excluded.updated_at,
+                   deleted_at = NULL`,
                 [
                   newId,
                   ipo.backend_ipo_id || null,
