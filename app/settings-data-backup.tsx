@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import {
   ActivityIndicator,
   Modal,
@@ -6,9 +6,7 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
-  Switch,
   Text,
-  TextInput,
   TouchableOpacity,
   View,
 } from 'react-native';
@@ -28,25 +26,6 @@ import { useAuth } from '@/context/AuthContext';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import { useProGate } from '@/hooks/useProGate';
 import { ProGateSheet } from '@/components/gates/ProGateSheet';
-import {
-  exportBackupRecoveryKey,
-  getLocalBackupSummary,
-  importBackupRecoveryKey,
-  requestAndSaveSafBackupDirectory,
-  setSafBackupDirectoryUri,
-  subscribeLocalBackupStatus,
-  type LocalBackupSummary,
-  type LocalSnapshotInfo,
-} from '@/services/cloud/localBackupService';
-import {
-  DEFAULT_SYNC_PREFERENCES,
-  loadSyncPreferences,
-  saveSyncPreferences,
-  scheduleSelectiveBackgroundSync,
-  subscribeSelectiveSyncState,
-  type SelectiveSyncRuntimeState,
-  type SyncPreferences,
-} from '@/services/cloud/selectiveSyncService';
 
 async function shareFile(
   content: string,
@@ -99,26 +78,6 @@ async function shareFile(
   return true;
 }
 
-function formatRelativeTime(ts: number | null): string {
-  if (!ts) return 'Never';
-  const diffMs = Math.max(0, Date.now() - ts);
-  const mins = Math.floor(diffMs / 60000);
-  if (mins < 1) return 'Just now';
-  if (mins < 60) return `${mins} min${mins === 1 ? '' : 's'} ago`;
-  const hrs = Math.floor(mins / 60);
-  if (hrs < 24) return `${hrs} hr${hrs === 1 ? '' : 's'} ago`;
-  const days = Math.floor(hrs / 24);
-  return `${days} day${days === 1 ? '' : 's'} ago`;
-}
-
-function formatBytes(bytes: number): string {
-  if (!bytes || bytes <= 0) return '0 KB';
-  if (bytes < 1024) return `${bytes} B`;
-  const kb = bytes / 1024;
-  if (kb < 1024) return `${kb.toFixed(1)} KB`;
-  return `${(kb / 1024).toFixed(2)} MB`;
-}
-
 export default function SettingsDataBackupScreen() {
   const colors = useColors();
   const router = useRouter();
@@ -129,76 +88,23 @@ export default function SettingsDataBackupScreen() {
   const settingIconColor = isDark ? '#FFFFFF' : '#111827';
   const settingIconBg = isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(17, 24, 39, 0.06)';
 
-  const {
-    users,
-    ipos,
-    applications,
-    exportJSON,
-    exportCSV,
-    importJSON,
-    importCSV,
-    clearAllData,
-    createSnapshotNow,
-    restoreSnapshot,
-  } = useDB();
+  const { users, ipos, applications, exportJSON, exportCSV, importJSON, importCSV, clearAllData } = useDB();
   const { showConfirm, showSuccess, showError } = useDialog();
   const { user: authUser } = useAuth();
   const { isGateVisible, gatedFeature, closeGate, onRewardedSuccess, requireExportAccess } = useProGate();
 
   const {
     isAuthenticated: isCloudAuth,
+    isSyncing,
     isRestoring,
     lastSyncTime,
     latestMetadata,
+    syncNow,
     restoreNow,
   } = useFirestoreSync();
 
   const [busy, setBusy] = useState(false);
-  const [snapshotBusy, setSnapshotBusy] = useState(false);
   const [showClearDataModal, setShowClearDataModal] = useState(false);
-  const [showSnapshotPicker, setShowSnapshotPicker] = useState(false);
-  const [showRecoveryKeyModal, setShowRecoveryKeyModal] = useState(false);
-  const [recoveryKeyValue, setRecoveryKeyValue] = useState<string>('');
-  const [importRecoveryKeyInput, setImportRecoveryKeyInput] = useState<string>('');
-  const [externalRecoveryKeyInput, setExternalRecoveryKeyInput] = useState<string>('');
-  const [backupSummary, setBackupSummary] = useState<LocalBackupSummary>({
-    lastSnapshotAt: null,
-    snapshotCount: 0,
-    maxSnapshots: 5,
-    snapshots: [],
-    safDirectoryUri: null,
-  });
-  const [syncPrefs, setSyncPrefs] = useState<SyncPreferences>(DEFAULT_SYNC_PREFERENCES);
-  const [syncRuntime, setSyncRuntime] = useState<SelectiveSyncRuntimeState>({
-    status: 'idle',
-    lastSyncedAt: null,
-    pendingOffline: false,
-    error: null,
-  });
-
-  const refreshLocalBackupSummary = useCallback(async () => {
-    const summary = await getLocalBackupSummary();
-    setBackupSummary(summary);
-  }, []);
-
-  useEffect(() => {
-    refreshLocalBackupSummary();
-    const unsubBackup = subscribeLocalBackupStatus((summary) => {
-      setBackupSummary(summary);
-    });
-    const unsubSync = subscribeSelectiveSyncState((state) => {
-      setSyncRuntime(state);
-    });
-    return () => {
-      unsubBackup();
-      unsubSync();
-    };
-  }, [refreshLocalBackupSummary]);
-
-  useEffect(() => {
-    const uid = authUser?.uid;
-    loadSyncPreferences(uid).then(setSyncPrefs).catch(() => {});
-  }, [authUser?.uid]);
 
   const topPad = Platform.OS === 'web' ? 24 : insets.top;
 
@@ -288,186 +194,33 @@ export default function SettingsDataBackupScreen() {
     }
   };
 
-  const handleSnapshotNow = async () => {
+  const handleCloudSyncNow = async () => {
     try {
       Haptics.selectionAsync();
     } catch {}
-    setSnapshotBusy(true);
+
+    if (!isCloudAuth) {
+      router.push('/auth');
+      return;
+    }
+
+    setBusy(true);
     try {
-      const res = await createSnapshotNow();
+      const res = await syncNow();
       if (res.success) {
-        await refreshLocalBackupSummary();
         Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
         showSuccess(
-          'Device Snapshot Created',
-          `Saved atomic SQLite backup (${formatBytes(res.sizeBytes || 0)}).`
+          'Cloud Sync Complete',
+          'Successfully backed up all IPOVault data to Cloud Firestore.'
         );
       } else {
-        showError('Snapshot Failed', res.error || 'Could not create local snapshot.');
+        showError('Sync Failed', res.error || 'Failed to sync with Cloud Firestore.');
       }
     } catch (e: any) {
-      showError('Snapshot Failed', e?.message || 'Unexpected error creating snapshot.');
+      showError('Sync Failed', e?.message || 'Unexpected cloud sync error.');
     } finally {
-      setSnapshotBusy(false);
+      setBusy(false);
     }
-  };
-
-  const handleConfigureSafFolder = async () => {
-    try {
-      Haptics.selectionAsync();
-    } catch {}
-
-    if (backupSummary.safDirectoryUri) {
-      showConfirm({
-        title: 'External Folder Mirroring',
-        message: 'Encrypted backups are currently mirrored to your selected external folder. Do you want to change the folder or disable mirroring?',
-        confirmText: 'Change Folder',
-        cancelText: 'Disable Mirroring',
-        onConfirm: async () => {
-          const res = await requestAndSaveSafBackupDirectory();
-          if (res.granted) {
-            await refreshLocalBackupSummary();
-            showSuccess('Folder Updated', 'Future encrypted snapshots will mirror to the new external folder.');
-          }
-        },
-        onCancel: async () => {
-          await setSafBackupDirectoryUri(null);
-          await refreshLocalBackupSummary();
-        },
-      });
-      return;
-    }
-
-    const res = await requestAndSaveSafBackupDirectory();
-    if (res.granted) {
-      await refreshLocalBackupSummary();
-      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-      showSuccess('External Mirror Enabled', 'Encrypted .ipovaultbak snapshots will automatically mirror to your selected folder.');
-    }
-  };
-
-  const handleOpenRecoveryKey = async () => {
-    try {
-      const keyStr = await exportBackupRecoveryKey();
-      setRecoveryKeyValue(keyStr);
-      setImportRecoveryKeyInput('');
-      setShowRecoveryKeyModal(true);
-    } catch (e: any) {
-      showError('Keystore Error', e?.message || 'Could not access device Keystore.');
-    }
-  };
-
-  const handleShareRecoveryKey = async () => {
-    if (!recoveryKeyValue) return;
-    await shareFile(
-      `IPOVault Encrypted Backup Recovery Key\nIMPORTANT: Store this key SEPARATELY from your .ipovaultbak backup folder (e.g., in a password manager or printed note). Never save it in the same folder as your backups.\n\n${recoveryKeyValue}\n`,
-      'ipovault_recovery_key.txt',
-      'text/plain',
-      (title, msg) =>
-        showSuccess(
-          title,
-          `${msg}\n\nReminder: Keep this recovery key stored separately from your .ipovaultbak backup folder.`
-        )
-    );
-  };
-
-  const handleSaveImportedRecoveryKey = async () => {
-    if (!importRecoveryKeyInput.trim()) return;
-    try {
-      await importBackupRecoveryKey(importRecoveryKeyInput.trim());
-      const updated = await exportBackupRecoveryKey();
-      setRecoveryKeyValue(updated);
-      setImportRecoveryKeyInput('');
-      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-      showSuccess('Recovery Key Imported', 'Device Keystore updated with your recovery key.');
-    } catch (e: any) {
-      showError('Invalid Key', e?.message || 'Check the recovery key format and try again.');
-    }
-  };
-
-  const handlePickExternalSnapshot = async () => {
-    try {
-      const result = await DocumentPicker.getDocumentAsync({
-        type: ['application/octet-stream', '*/*'],
-        copyToCacheDirectory: true,
-      });
-      if (result.canceled || !result.assets?.[0]) return;
-
-      const asset = result.assets[0];
-      setShowSnapshotPicker(false);
-      setBusy(true);
-      try {
-        const keyOverride = externalRecoveryKeyInput.trim() || undefined;
-        const res = await restoreSnapshot(asset.uri, keyOverride);
-        if (res.success) {
-          setExternalRecoveryKeyInput('');
-          await refreshLocalBackupSummary();
-          Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-          showSuccess('External Backup Restored', `Restored database from ${asset.name || 'selected snapshot'}.`);
-        } else {
-          showError('Restore Failed', res.error || 'Could not decrypt or restore selected file.');
-        }
-      } finally {
-        setBusy(false);
-      }
-    } catch (e: any) {
-      showError('Picker Error', e?.message || 'Could not open file picker.');
-    }
-  };
-
-  const handleRestoreLocalSnapshot = (snap: LocalSnapshotInfo) => {
-    setShowSnapshotPicker(false);
-    showConfirm({
-      title: 'Restore Device Snapshot',
-      message: `Restore from snapshot taken ${new Date(snap.timestamp).toLocaleString()} (${formatBytes(snap.sizeBytes)})?\n\nA pre-restore safety snapshot of your current data will be created automatically first.`,
-      confirmText: 'Restore Now',
-      cancelText: 'Cancel',
-      onConfirm: async () => {
-        setBusy(true);
-        try {
-          const res = await restoreSnapshot(snap.fileUri);
-          if (res.success) {
-            await refreshLocalBackupSummary();
-            Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-            showSuccess('Device Restored', 'Your local SQLite database has been restored from the selected snapshot.');
-          } else {
-            showError('Restore Failed', res.error || 'Could not restore from snapshot.');
-          }
-        } catch (e: any) {
-          showError('Restore Failed', e?.message || 'Unexpected restore error.');
-        } finally {
-          setBusy(false);
-        }
-      },
-    });
-  };
-
-  const handleToggleSyncPref = async (key: keyof Omit<SyncPreferences, 'updatedAt'>, value: boolean) => {
-    const uid = authUser?.uid;
-    if (!uid) return;
-    try {
-      Haptics.selectionAsync();
-    } catch {}
-
-    const applyUpdate = async () => {
-      const updated = await saveSyncPreferences(uid, { [key]: value });
-      setSyncPrefs(updated);
-      scheduleSelectiveBackgroundSync(uid, exportJSON, 1000);
-    };
-
-    if (key === 'syncConfidentialPii' && value) {
-      showConfirm({
-        title: 'Sync Confidential PII?',
-        message:
-          'Enabling this will include family PAN numbers, demat/DP client IDs, and bank/UPI details in your encrypted Firestore sync for multi-device restore. Keep this off if you want sensitive PII strictly on-device.',
-        confirmText: 'Enable PII Sync',
-        cancelText: 'Keep Local Only',
-        onConfirm: applyUpdate,
-      });
-      return;
-    }
-
-    await applyUpdate();
   };
 
   const handleCloudRestoreNow = async () => {
@@ -525,19 +278,14 @@ export default function SettingsDataBackupScreen() {
     }
   };
 
-  const syncStatusLabel = (() => {
-    if (!isCloudAuth) return 'Sign in to enable selective sync';
-    if (syncRuntime.status === 'syncing') return 'Syncing to cloud...';
-    if (syncRuntime.status === 'offline_queued' || syncRuntime.pendingOffline) return 'Offline — queued';
-    if (syncRuntime.status === 'error') return syncRuntime.error || 'Sync paused';
-    if (syncRuntime.status === 'synced' || syncRuntime.lastSyncedAt) {
-      return `Synced ${formatRelativeTime(syncRuntime.lastSyncedAt).toLowerCase()}`;
-    }
-    if (lastSyncTime) {
-      return `Synced ${formatRelativeTime(Date.parse(lastSyncTime)).toLowerCase()}`;
-    }
-    return authUser?.email || 'Auto-sync active (3s debounce)';
-  })();
+  const formattedLastSync = lastSyncTime
+    ? new Date(lastSyncTime).toLocaleString([], {
+        month: 'short',
+        day: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+      })
+    : null;
 
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
@@ -598,290 +346,23 @@ export default function SettingsDataBackupScreen() {
           </View>
         </View>
 
-        {/* ── SECTION 2: AUTOMATIC DEVICE BACKUPS ── */}
-        <Text style={[styles.sectionLabel, { color: colors.mutedForeground, marginTop: 20 }]}>AUTOMATIC DEVICE BACKUPS</Text>
+        {/* ── SECTION 2: BACKUP DATA (SLICK GROUPED CARD) ── */}
+        <Text style={[styles.sectionLabel, { color: colors.mutedForeground, marginTop: 20 }]}>BACKUP DATA</Text>
         <View style={[styles.slickGroupCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
-          <View style={styles.slickActionRow}>
-            <View style={[styles.actionIconWrap, { backgroundColor: settingIconBg }]}>
-              <Icon name="database" size={17} color={settingIconColor} />
-            </View>
-            <View style={styles.actionTextWrap}>
-              <View style={styles.actionTitleRow}>
-                <Text style={[styles.actionTitle, { color: colors.foreground }]}>SQLite Snapshots</Text>
-                <View style={[styles.metaBadge, { backgroundColor: '#10B981' }]}>
-                  <Text style={[styles.metaBadgeText, { color: '#FFFFFF' }]}>AUTO</Text>
-                </View>
-              </View>
-              <Text style={[styles.actionSub, { color: colors.mutedForeground }]} numberOfLines={2}>
-                Last local snapshot: {formatRelativeTime(backupSummary.lastSnapshotAt)} • {backupSummary.snapshotCount}/{backupSummary.maxSnapshots} snapshots retained
-              </Text>
-            </View>
-            <TouchableOpacity
-              style={[
-                styles.pillPrimaryBtn,
-                { backgroundColor: colors.primary, width: 104 },
-                (busy || snapshotBusy) && { opacity: 0.65 },
-              ]}
-              activeOpacity={0.8}
-              onPress={handleSnapshotNow}
-              disabled={busy || snapshotBusy}
-            >
-              {snapshotBusy ? (
-                <ActivityIndicator size="small" color={colors.primaryForeground} />
-              ) : (
-                <>
-                  <Icon name="save" size={12.5} color={colors.primaryForeground} />
-                  <Text style={[styles.pillPrimaryText, { color: colors.primaryForeground }]}>Back Up Now</Text>
-                </>
-              )}
-            </TouchableOpacity>
-          </View>
-
-          <View style={[styles.rowDivider, { backgroundColor: colors.border }]} />
-
-          <View style={styles.slickActionRow}>
-            <View style={[styles.actionIconWrap, { backgroundColor: settingIconBg }]}>
-              <Icon name="rotate-ccw" size={17} color={settingIconColor} />
-            </View>
-            <View style={styles.actionTextWrap}>
-              <Text style={[styles.actionTitle, { color: colors.foreground }]}>Restore from Device Snapshot</Text>
-              <Text style={[styles.actionSub, { color: colors.mutedForeground }]} numberOfLines={1}>
-                {backupSummary.snapshots.length > 0
-                  ? `${backupSummary.snapshots.length} local .db snapshot(s) available`
-                  : 'Create a snapshot first to enable recovery'}
-              </Text>
-            </View>
-            <TouchableOpacity
-              style={[
-                styles.pillSecondaryBtn,
-                {
-                  backgroundColor: isDark ? 'rgba(255, 255, 255, 0.08)' : '#F1F5F9',
-                  borderColor: colors.border,
-                },
-                busy && { opacity: 0.5 },
-              ]}
-              activeOpacity={0.8}
-              onPress={() => setShowSnapshotPicker(true)}
-              disabled={busy}
-            >
-              <Icon name="folder" size={12.5} color={colors.foreground} />
-              <Text style={[styles.pillSecondaryText, { color: colors.foreground }]}>Choose</Text>
-            </TouchableOpacity>
-          </View>
-
-          {Platform.OS === 'android' && (
-            <>
-              <View style={[styles.rowDivider, { backgroundColor: colors.border }]} />
-              <View style={styles.slickActionRow}>
-                <View style={[styles.actionIconWrap, { backgroundColor: settingIconBg }]}>
-                  <Icon name="hard-drive" size={17} color={settingIconColor} />
-                </View>
-                <View style={styles.actionTextWrap}>
-                  <View style={styles.actionTitleRow}>
-                    <Text style={[styles.actionTitle, { color: colors.foreground }]}>External Folder Mirror</Text>
-                    <View
-                      style={[
-                        styles.metaBadge,
-                        { backgroundColor: backupSummary.safDirectoryUri ? '#10B981' : isDark ? 'rgba(255,255,255,0.12)' : '#E2E8F0' },
-                      ]}
-                    >
-                      <Text
-                        style={[
-                          styles.metaBadgeText,
-                          { color: backupSummary.safDirectoryUri ? '#FFFFFF' : colors.mutedForeground },
-                        ]}
-                      >
-                        {backupSummary.safDirectoryUri ? 'ACTIVE' : 'OPTIONAL'}
-                      </Text>
-                    </View>
-                  </View>
-                  <Text style={[styles.actionSub, { color: colors.mutedForeground }]} numberOfLines={1}>
-                    {backupSummary.safDirectoryUri
-                      ? 'Mirrors rolling 5 .ipovaultbak files to external storage'
-                      : 'Keep encrypted backups outside app uninstall scope'}
-                  </Text>
-                </View>
-                <TouchableOpacity
-                  style={[
-                    styles.pillSecondaryBtn,
-                    {
-                      backgroundColor: isDark ? 'rgba(255, 255, 255, 0.08)' : '#F1F5F9',
-                      borderColor: colors.border,
-                    },
-                  ]}
-                  activeOpacity={0.8}
-                  onPress={handleConfigureSafFolder}
-                >
-                  <Icon name="folder-plus" size={12.5} color={colors.foreground} />
-                  <Text style={[styles.pillSecondaryText, { color: colors.foreground }]}>
-                    {backupSummary.safDirectoryUri ? 'Manage' : 'Select'}
-                  </Text>
-                </TouchableOpacity>
-              </View>
-            </>
-          )}
-
-          <View style={[styles.rowDivider, { backgroundColor: colors.border }]} />
-
-          <View style={styles.slickActionRow}>
-            <View style={[styles.actionIconWrap, { backgroundColor: settingIconBg }]}>
-              <Icon name="key" size={17} color={settingIconColor} />
-            </View>
-            <View style={styles.actionTextWrap}>
-              <View style={styles.actionTitleRow}>
-                <Text style={[styles.actionTitle, { color: colors.foreground }]}>Backup Recovery Key</Text>
-                <View style={[styles.metaBadge, { backgroundColor: '#6366F1' }]}>
-                  <Text style={[styles.metaBadgeText, { color: '#FFFFFF' }]}>AES-256</Text>
-                </View>
-              </View>
-              <Text style={[styles.actionSub, { color: colors.mutedForeground }]} numberOfLines={1}>
-                Export Keystore key to decrypt backups on a new phone
-              </Text>
-            </View>
-            <TouchableOpacity
-              style={[
-                styles.pillSecondaryBtn,
-                {
-                  backgroundColor: isDark ? 'rgba(255, 255, 255, 0.08)' : '#F1F5F9',
-                  borderColor: colors.border,
-                },
-              ]}
-              activeOpacity={0.8}
-              onPress={handleOpenRecoveryKey}
-            >
-              <Icon name="shield" size={12.5} color={colors.foreground} />
-              <Text style={[styles.pillSecondaryText, { color: colors.foreground }]}>Key</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-
-        {/* ── SECTION 3: SELECTIVE CLOUD SYNC ── */}
-        <Text style={[styles.sectionLabel, { color: colors.mutedForeground, marginTop: 20 }]}>CLOUD SYNC PREFERENCES</Text>
-        <View style={[styles.slickGroupCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
-          <View style={styles.slickActionRow}>
-            <View style={[styles.actionIconWrap, { backgroundColor: settingIconBg }]}>
-              <Icon name="cloud" size={17} color={settingIconColor} />
-            </View>
-            <View style={styles.actionTextWrap}>
-              <View style={styles.actionTitleRow}>
-                <Text style={[styles.actionTitle, { color: colors.foreground }]}>Selective Firestore Sync</Text>
-                <View
-                  style={[
-                    styles.metaBadge,
-                    {
-                      backgroundColor: !isCloudAuth
-                        ? '#F59E0B'
-                        : syncRuntime.status === 'offline_queued'
-                        ? '#F59E0B'
-                        : '#10B981',
-                    },
-                  ]}
-                >
-                  <View style={[styles.metaBadgeDot, { backgroundColor: '#FFFFFF' }]} />
-                  <Text style={[styles.metaBadgeText, { color: '#FFFFFF' }]}>
-                    {!isCloudAuth ? 'OFFLINE' : syncRuntime.status === 'offline_queued' ? 'QUEUED' : 'AUTO'}
-                  </Text>
-                </View>
-              </View>
-              <Text style={[styles.actionSub, { color: colors.mutedForeground }]} numberOfLines={1}>
-                {syncStatusLabel}
-              </Text>
-            </View>
-            {!isCloudAuth && (
-              <TouchableOpacity
-                style={[styles.pillPrimaryBtn, { backgroundColor: colors.primary }]}
-                activeOpacity={0.8}
-                onPress={() => router.push('/auth')}
-              >
-                <Icon name="log-in" size={12.5} color={colors.primaryForeground} />
-                <Text style={[styles.pillPrimaryText, { color: colors.primaryForeground }]}>Sign In</Text>
-              </TouchableOpacity>
-            )}
-          </View>
-
-          {isCloudAuth && (
-            <>
-              <View style={[styles.rowDivider, { backgroundColor: colors.border }]} />
-              {[
-                {
-                  key: 'syncPreferences' as const,
-                  title: 'App Preferences',
-                  sub: 'Theme, layout & notification settings',
-                  value: syncPrefs.syncPreferences,
-                },
-                {
-                  key: 'syncTrackedIpos' as const,
-                  title: 'Tracked IPOs & Watchlist',
-                  sub: 'Watchlists & non-PII application status',
-                  value: syncPrefs.syncTrackedIpos,
-                },
-                {
-                  key: 'syncAccountLabelsOnly' as const,
-                  title: 'Account Labels Only',
-                  sub: 'Display names only (strips PAN & demat IDs)',
-                  value: syncPrefs.syncAccountLabelsOnly,
-                },
-                {
-                  key: 'syncConfidentialPii' as const,
-                  title: 'Confidential PII (Opt-In)',
-                  sub: 'PAN numbers, demat IDs & bank/UPI details',
-                  value: syncPrefs.syncConfidentialPii,
-                },
-              ].map((item, idx) => (
-                <React.Fragment key={item.key}>
-                  {idx > 0 && <View style={[styles.rowDivider, { backgroundColor: colors.border, marginLeft: 16 }]} />}
-                  <View style={styles.syncToggleRow}>
-                    <View style={{ flex: 1, gap: 2 }}>
-                      <View style={styles.actionTitleRow}>
-                        <Text style={[styles.syncToggleTitle, { color: colors.foreground }]}>{item.title}</Text>
-                        <View
-                          style={[
-                            styles.metaBadge,
-                            { backgroundColor: item.value ? '#0EA5E9' : isDark ? 'rgba(255,255,255,0.12)' : '#E2E8F0' },
-                          ]}
-                        >
-                          <Text
-                            style={[
-                              styles.metaBadgeText,
-                              { color: item.value ? '#FFFFFF' : colors.mutedForeground },
-                            ]}
-                          >
-                            {item.value ? 'SYNCED TO CLOUD' : 'LOCAL ONLY'}
-                          </Text>
-                        </View>
-                      </View>
-                      <Text style={[styles.actionSub, { color: colors.mutedForeground }]}>{item.sub}</Text>
-                    </View>
-                    <Switch
-                      value={item.value}
-                      onValueChange={(val) => handleToggleSyncPref(item.key, val)}
-                      trackColor={{ false: isDark ? '#334155' : '#CBD5E1', true: '#10B98180' }}
-                      thumbColor={item.value ? '#10B981' : '#FFFFFF'}
-                    />
-                  </View>
-                </React.Fragment>
-              ))}
-            </>
-          )}
-        </View>
-
-        {/* ── SECTION 4: MANUAL EXPORT & CLOUD RESTORE ── */}
-        <Text style={[styles.sectionLabel, { color: colors.mutedForeground, marginTop: 20 }]}>MANUAL EXPORT & RECOVERY</Text>
-        <View style={[styles.slickGroupCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
-          {/* Row 1: Manual JSON / CSV Export */}
+          {/* Row 1: Local Device Backup */}
           <View style={styles.slickActionRow}>
             <View style={[styles.actionIconWrap, { backgroundColor: settingIconBg }]}>
               <Icon name="download" size={17} color={settingIconColor} />
             </View>
             <View style={styles.actionTextWrap}>
               <View style={styles.actionTitleRow}>
-                <Text style={[styles.actionTitle, { color: colors.foreground }]}>Manual Export</Text>
+                <Text style={[styles.actionTitle, { color: colors.foreground }]}>Local Device Backup</Text>
                 <View style={[styles.metaBadge, { backgroundColor: '#3B82F6' }]}>
-                  <Text style={[styles.metaBadgeText, { color: '#FFFFFF' }]}>JSON / CSV</Text>
+                  <Text style={[styles.metaBadgeText, { color: '#FFFFFF' }]}>OFFLINE</Text>
                 </View>
               </View>
               <Text style={[styles.actionSub, { color: colors.mutedForeground }]} numberOfLines={1}>
-                Optional power-user portable file export
+                Export full database as JSON or CSV
               </Text>
             </View>
             <TouchableOpacity
@@ -907,7 +388,74 @@ export default function SettingsDataBackupScreen() {
 
           <View style={[styles.rowDivider, { backgroundColor: colors.border }]} />
 
-          {/* Row 2: Import Local Backup */}
+          {/* Row 2: Cloud Firestore Sync */}
+          <View style={styles.slickActionRow}>
+            <View style={[styles.actionIconWrap, { backgroundColor: settingIconBg }]}>
+              <Icon name="cloud" size={17} color={settingIconColor} />
+            </View>
+            <View style={styles.actionTextWrap}>
+              <View style={styles.actionTitleRow}>
+                <Text style={[styles.actionTitle, { color: colors.foreground }]}>Cloud Firestore</Text>
+                <View
+                  style={[
+                    styles.metaBadge,
+                    {
+                      backgroundColor: isCloudAuth ? '#10B981' : '#F59E0B',
+                    },
+                  ]}
+                >
+                  <View
+                    style={[
+                      styles.metaBadgeDot,
+                      { backgroundColor: '#FFFFFF' },
+                    ]}
+                  />
+                  <Text
+                    style={[
+                      styles.metaBadgeText,
+                      { color: '#FFFFFF' },
+                    ]}
+                  >
+                    {isCloudAuth ? 'CONNECTED' : 'SETUP'}
+                  </Text>
+                </View>
+              </View>
+              <Text style={[styles.actionSub, { color: colors.mutedForeground }]} numberOfLines={1}>
+                {formattedLastSync
+                  ? `Synced: ${formattedLastSync}`
+                  : isCloudAuth
+                  ? authUser?.email || 'Encrypted cloud backup'
+                  : 'Sign in to enable sync'}
+              </Text>
+            </View>
+            <TouchableOpacity
+              style={[
+                styles.pillPrimaryBtn,
+                { backgroundColor: colors.primary },
+                (busy || isSyncing) && { opacity: 0.65 },
+              ]}
+              activeOpacity={0.8}
+              onPress={handleCloudSyncNow}
+              disabled={busy || isSyncing}
+            >
+              {isSyncing ? (
+                <ActivityIndicator size="small" color={colors.primaryForeground} />
+              ) : (
+                <>
+                  <Icon name="cloud" size={12.5} color={colors.primaryForeground} />
+                  <Text style={[styles.pillPrimaryText, { color: colors.primaryForeground }]}>
+                    {isCloudAuth ? 'Sync' : 'Connect'}
+                  </Text>
+                </>
+              )}
+            </TouchableOpacity>
+          </View>
+        </View>
+
+        {/* ── SECTION 3: RESTORE DATA (SLICK GROUPED CARD) ── */}
+        <Text style={[styles.sectionLabel, { color: colors.mutedForeground, marginTop: 20 }]}>RESTORE DATA</Text>
+        <View style={[styles.slickGroupCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
+          {/* Row 1: Import Local Backup */}
           <View style={styles.slickActionRow}>
             <View style={[styles.actionIconWrap, { backgroundColor: settingIconBg }]}>
               <Icon name="upload" size={17} color={settingIconColor} />
@@ -946,7 +494,7 @@ export default function SettingsDataBackupScreen() {
 
           <View style={[styles.rowDivider, { backgroundColor: colors.border }]} />
 
-          {/* Row 3: Restore from Cloud */}
+          {/* Row 2: Restore from Cloud */}
           <View style={styles.slickActionRow}>
             <View style={[styles.actionIconWrap, { backgroundColor: settingIconBg }]}>
               <Icon name="refresh-cw" size={17} color={settingIconColor} />
@@ -963,7 +511,7 @@ export default function SettingsDataBackupScreen() {
                 ) : null}
               </View>
               <Text style={[styles.actionSub, { color: colors.mutedForeground }]} numberOfLines={1}>
-                {isCloudAuth ? 'Download synced categories from Firestore' : 'Sign in to access cloud'}
+                {isCloudAuth ? 'Download latest Firestore snapshot' : 'Sign in to access cloud'}
               </Text>
             </View>
             <TouchableOpacity
@@ -1097,176 +645,6 @@ export default function SettingsDataBackupScreen() {
           </View>
         </View>
       </ScrollView>
-
-      {/* Local Snapshot Picker Modal */}
-      <Modal visible={showSnapshotPicker} transparent animationType="fade" onRequestClose={() => setShowSnapshotPicker(false)}>
-        <Pressable style={styles.modalOverlay} onPress={() => setShowSnapshotPicker(false)}>
-          <Pressable style={[styles.modalCard, { backgroundColor: colors.card, borderColor: colors.border }]} onPress={() => {}}>
-            <Text style={[styles.modalTitle, { color: colors.foreground, marginBottom: 4 }]}>Device Snapshots</Text>
-            <Text style={[styles.actionSub, { color: colors.mutedForeground, marginBottom: 12 }]}>
-              Select a local SQLite snapshot to restore. A safety snapshot will be saved first.
-            </Text>
-            <ScrollView style={{ maxHeight: 220 }} showsVerticalScrollIndicator={false}>
-              {backupSummary.snapshots.length === 0 ? (
-                <Text style={[styles.actionSub, { color: colors.mutedForeground, textAlign: 'center', paddingVertical: 16 }]}>
-                  No app-private snapshots yet. You can still restore an external .ipovaultbak file below.
-                </Text>
-              ) : (
-                backupSummary.snapshots.map((snap) => (
-                  <TouchableOpacity
-                    key={snap.fileName}
-                    style={[
-                      styles.snapshotRow,
-                      {
-                        borderColor: colors.border,
-                        backgroundColor: isDark ? 'rgba(255,255,255,0.04)' : '#F8FAFC',
-                      },
-                    ]}
-                    activeOpacity={0.75}
-                    onPress={() => handleRestoreLocalSnapshot(snap)}
-                  >
-                    <View style={{ flex: 1 }}>
-                      <View style={styles.actionTitleRow}>
-                        <Text style={[styles.syncToggleTitle, { color: colors.foreground }]}>
-                          {new Date(snap.timestamp).toLocaleString([], {
-                            month: 'short',
-                            day: 'numeric',
-                            hour: '2-digit',
-                            minute: '2-digit',
-                          })}
-                        </Text>
-                        {snap.isEncrypted && (
-                          <View style={[styles.metaBadge, { backgroundColor: '#6366F1' }]}>
-                            <Text style={[styles.metaBadgeText, { color: '#FFFFFF' }]}>AES</Text>
-                          </View>
-                        )}
-                        {snap.isPreRestore && (
-                          <View style={[styles.metaBadge, { backgroundColor: '#F59E0B' }]}>
-                            <Text style={[styles.metaBadgeText, { color: '#FFFFFF' }]}>PRE-RESTORE</Text>
-                          </View>
-                        )}
-                      </View>
-                      <Text style={[styles.actionSub, { color: colors.mutedForeground }]}>
-                        {formatBytes(snap.sizeBytes)} • {snap.fileName}
-                      </Text>
-                    </View>
-                    <Icon name="chevron-right" size={16} color={colors.mutedForeground} />
-                  </TouchableOpacity>
-                ))
-              )}
-            </ScrollView>
-
-            <View style={{ marginTop: 10, gap: 8 }}>
-              <TextInput
-                value={externalRecoveryKeyInput}
-                onChangeText={setExternalRecoveryKeyInput}
-                placeholder="Optional recovery key (for new-device restore)"
-                placeholderTextColor={colors.mutedForeground}
-                autoCapitalize="characters"
-                autoCorrect={false}
-                style={[
-                  styles.recoveryInput,
-                  {
-                    color: colors.foreground,
-                    borderColor: colors.border,
-                    backgroundColor: isDark ? 'rgba(255,255,255,0.04)' : '#F8FAFC',
-                  },
-                ]}
-              />
-              <TouchableOpacity
-                style={[styles.deleteActionBtn, { backgroundColor: colors.primary }]}
-                activeOpacity={0.85}
-                onPress={handlePickExternalSnapshot}
-              >
-                <Text style={[styles.deleteActionBtnText, { color: colors.primaryForeground }]}>
-                  Pick External .ipovaultbak File
-                </Text>
-              </TouchableOpacity>
-            </View>
-
-            <TouchableOpacity
-              style={[
-                styles.modalCancelBtn,
-                { backgroundColor: isDark ? 'rgba(255,255,255,0.06)' : '#F1F5F9', borderColor: colors.border, marginTop: 10 },
-              ]}
-              activeOpacity={0.8}
-              onPress={() => setShowSnapshotPicker(false)}
-            >
-              <Text style={[styles.modalCancelBtnText, { color: colors.foreground }]}>Close</Text>
-            </TouchableOpacity>
-          </Pressable>
-        </Pressable>
-      </Modal>
-
-      {/* Recovery Key Export / Import Modal */}
-      <Modal visible={showRecoveryKeyModal} transparent animationType="fade" onRequestClose={() => setShowRecoveryKeyModal(false)}>
-        <Pressable style={styles.modalOverlay} onPress={() => setShowRecoveryKeyModal(false)}>
-          <Pressable style={[styles.modalCard, { backgroundColor: colors.card, borderColor: colors.border }]} onPress={() => {}}>
-            <Text style={[styles.modalTitle, { color: colors.foreground, marginBottom: 4 }]}>Backup Recovery Key</Text>
-            <Text style={[styles.actionSub, { color: colors.mutedForeground, marginBottom: 12 }]}>
-              Stored in Android Keystore. Export this key if you mirror backups externally, and always store it separately from your .ipovaultbak backup folder (never in the same directory).
-            </Text>
-            <View
-              style={[
-                styles.recoveryKeyBox,
-                {
-                  borderColor: colors.border,
-                  backgroundColor: isDark ? 'rgba(255,255,255,0.04)' : '#F8FAFC',
-                },
-              ]}
-            >
-              <Text selectable style={[styles.recoveryKeyText, { color: colors.foreground }]}>
-                {recoveryKeyValue}
-              </Text>
-            </View>
-            <TouchableOpacity
-              style={[styles.deleteActionBtn, { backgroundColor: colors.primary, marginTop: 10 }]}
-              activeOpacity={0.85}
-              onPress={handleShareRecoveryKey}
-            >
-              <Text style={[styles.deleteActionBtnText, { color: colors.primaryForeground }]}>Export Recovery Key File</Text>
-            </TouchableOpacity>
-
-            <Text style={[styles.sectionLabel, { color: colors.mutedForeground, marginTop: 16 }]}>IMPORT EXISTING KEY</Text>
-            <TextInput
-              value={importRecoveryKeyInput}
-              onChangeText={setImportRecoveryKeyInput}
-              placeholder="Paste IPOV-XXXX-... key"
-              placeholderTextColor={colors.mutedForeground}
-              autoCapitalize="characters"
-              autoCorrect={false}
-              style={[
-                styles.recoveryInput,
-                {
-                  color: colors.foreground,
-                  borderColor: colors.border,
-                  backgroundColor: isDark ? 'rgba(255,255,255,0.04)' : '#F8FAFC',
-                },
-              ]}
-            />
-            <TouchableOpacity
-              style={[
-                styles.modalCancelBtn,
-                { backgroundColor: isDark ? 'rgba(255,255,255,0.06)' : '#F1F5F9', borderColor: colors.border, marginTop: 8 },
-              ]}
-              activeOpacity={0.8}
-              onPress={handleSaveImportedRecoveryKey}
-            >
-              <Text style={[styles.modalCancelBtnText, { color: colors.foreground }]}>Save Imported Key to Keystore</Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={[
-                styles.modalCancelBtn,
-                { backgroundColor: 'transparent', borderColor: 'transparent', marginTop: 6 },
-              ]}
-              activeOpacity={0.8}
-              onPress={() => setShowRecoveryKeyModal(false)}
-            >
-              <Text style={[styles.modalCancelBtnText, { color: colors.mutedForeground }]}>Close</Text>
-            </TouchableOpacity>
-          </Pressable>
-        </Pressable>
-      </Modal>
 
       {/* Clear All Data Modal */}
       <Modal visible={showClearDataModal} transparent animationType="fade" onRequestClose={() => setShowClearDataModal(false)}>
@@ -1617,43 +995,4 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   modalCancelBtnText: { fontSize: 13.5, fontFamily: 'GoogleSansFlex_700Bold' },
-  syncToggleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 15,
-    paddingVertical: 11,
-    gap: 10,
-  },
-  syncToggleTitle: {
-    fontSize: 13.5,
-    fontFamily: 'GoogleSansFlex_600SemiBold',
-    letterSpacing: -0.1,
-  },
-  snapshotRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    padding: 12,
-    borderRadius: 12,
-    borderWidth: 1,
-    marginBottom: 8,
-    gap: 8,
-  },
-  recoveryInput: {
-    height: 42,
-    borderRadius: 12,
-    borderWidth: 1,
-    paddingHorizontal: 12,
-    fontSize: 12.5,
-    fontFamily: 'SpaceMono_400Regular',
-  },
-  recoveryKeyBox: {
-    padding: 12,
-    borderRadius: 12,
-    borderWidth: 1,
-  },
-  recoveryKeyText: {
-    fontSize: 11.5,
-    fontFamily: 'SpaceMono_400Regular',
-    lineHeight: 17,
-  },
 });
