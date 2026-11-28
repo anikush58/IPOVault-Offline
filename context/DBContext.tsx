@@ -2262,15 +2262,39 @@ function DBProviderInner({ children }: { children: React.ReactNode }) {
   const clearAllData = async (targetUid?: string, options?: { skipCloudFlush?: boolean }) => {
     syncedUidRef.current = null;
     const currentUid = targetUid || authUser?.uid || authUser?.id || null;
-    if (currentUid && !options?.skipCloudFlush) {
+    if (currentUid && !options?.skipCloudFlush && (applications.length > 0 || users.length > 0)) {
       try {
-        // Ensure all local data (applications, profiles, banks, allotments)
-        // is 100% reliably saved in Cloud Firestore BEFORE wiping local SQLite tables!
-        const fullJson = await exportJSON();
-        const fullData = JSON.parse(fullJson);
-        if (fullData?.applications?.length > 0 || fullData?.users?.length > 0) {
-          await syncUserDataToFirestore(currentUid, fullData);
-        }
+        // Lightweight pre-logout cloud flush without expensive base64 logo downloads or ipo_master dumps,
+        // strictly bounded so logout never freezes or blocks the UI on slow/offline networks.
+        const [rawListings, rawAllots] = await Promise.all([
+          safeGetAllAsync<any>(
+            db,
+            'SELECT * FROM ipo_listings WHERE owner_id = ? AND deleted_at IS NULL',
+            [currentUid],
+            'DBContext.clearAllData.listings'
+          ),
+          safeGetAllAsync<any>(
+            db,
+            `SELECT alt.* FROM ipo_allotments alt
+             JOIN ipo_applications a ON alt.application_id = a.id
+             WHERE a.owner_id = ?`,
+            [currentUid],
+            'DBContext.clearAllData.allotments'
+          ),
+        ]);
+        const lightweightFlush: IPOVaultExportData = {
+          version: 1,
+          exported_at: new Date().toISOString(),
+          users,
+          ipos: rawListings || [],
+          applications,
+          banks: bankAccounts,
+          allotments: rawAllots || allotments || [],
+        };
+        await Promise.race([
+          syncUserDataToFirestore(currentUid, lightweightFlush),
+          new Promise<void>((resolve) => setTimeout(resolve, 1500)),
+        ]);
       } catch (flushErr) {
         if (isDev) console.warn('[DBContext.clearAllData] Cloud flush before clear warning:', flushErr);
       }

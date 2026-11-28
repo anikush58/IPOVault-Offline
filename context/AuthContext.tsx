@@ -267,15 +267,22 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const signOut = async () => {
     cancelDebouncedFirestoreSync();
-    if (user?.uid) {
-      await unregisterDevicePushTokenAsync(user.uid).catch(() => {});
+    const uid = user?.uid;
+    if (uid) {
+      await Promise.race([
+        unregisterDevicePushTokenAsync(uid).catch(() => {}),
+        new Promise<void>((resolve) => setTimeout(resolve, 600)),
+      ]);
     }
     await Promise.all([
       safeAsyncStorage.removeItem('@ipovault_username'),
       safeAsyncStorage.removeItem('@ipovault_avatar_uri'),
       userEntitlementService.handleSignOut(),
+      Promise.race([
+        signOutFirebaseUser().catch(() => {}),
+        new Promise<void>((resolve) => setTimeout(resolve, 1500)),
+      ]),
     ]).catch(() => {});
-    await signOutFirebaseUser();
     setUser(null);
   };
 

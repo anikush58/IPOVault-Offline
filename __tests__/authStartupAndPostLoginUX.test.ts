@@ -307,6 +307,37 @@ async function runAuthStartupAndPostLoginUXTestSuite() {
     );
   }
 
+  // --- TEST 9: Fast Bounded Logout (No exportJSON logo fetch or unbounded HTTP hang) ---
+  console.log('\n--- TEST 9: Fast Bounded Logout Handling ---');
+  {
+    const fsModule = await import('fs');
+    const pathModule = await import('path');
+    const dbCtxSource = fsModule.readFileSync(
+      pathModule.resolve(__dirname, '../context/DBContext.tsx'),
+      'utf8'
+    );
+    const authCtxSource = fsModule.readFileSync(
+      pathModule.resolve(__dirname, '../context/AuthContext.tsx'),
+      'utf8'
+    );
+
+    const clearAllStart = dbCtxSource.indexOf('const clearAllData = async');
+    const clearAllSlice = dbCtxSource.slice(clearAllStart, clearAllStart + 2200);
+    assert(
+      !clearAllSlice.includes('await exportJSON()') && clearAllSlice.includes('Promise.race'),
+      'TEST 9.1',
+      'DBContext.clearAllData avoids full exportJSON logo downloads and bounds cloud flush with Promise.race'
+    );
+
+    const signOutStart = authCtxSource.indexOf('const signOut = async');
+    const signOutSlice = authCtxSource.slice(signOutStart, signOutStart + 800);
+    assert(
+      signOutSlice.includes('Promise.race') && signOutSlice.includes('unregisterDevicePushTokenAsync'),
+      'TEST 9.2',
+      'AuthContext.signOut bounds push-token unregister and Firebase signOut cleanly so logout never hangs'
+    );
+  }
+
   console.log('\n===============================================================');
   console.log(`ALL AUTH STARTUP & POST-LOGIN UX TESTS PASSED (${passCount}/${passCount})`);
   console.log('===============================================================');
