@@ -963,6 +963,8 @@ export default function NewIposScreen() {
   const hasInitialMountRunRef = useRef(false);
   const rawIposCountRef = useRef(rawIpos.length);
   rawIposCountRef.current = rawIpos.length;
+  const activeTabRef = useRef(activeTab);
+  activeTabRef.current = activeTab;
   const requestIdRef = useRef(0);
   const inFlightQueryRef = useRef<string | null>(null);
 
@@ -1018,7 +1020,7 @@ export default function NewIposScreen() {
             listed: listedCount,
           });
           hasAutoSelectedTabRef.current = true;
-          if (targetTab !== activeTab) {
+          if (targetTab !== activeTabRef.current) {
             setActiveTab(targetTab);
             const index = TABS.indexOf(targetTab);
             if (index > 0) {
@@ -1040,7 +1042,7 @@ export default function NewIposScreen() {
       if (__DEV__) console.warn('[IPO Hub] Cache hydration error:', err);
       return [];
     }
-  }, [db, searchQuery, activeTab, screenWidth]);
+  }, [db, searchQuery, screenWidth]);
 
   const fetchBackendIpos = useCallback(async (isUserRefresh = false) => {
     const trimmedQuery = searchQuery.trim();

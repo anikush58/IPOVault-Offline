@@ -16,15 +16,6 @@ import { safeAsyncStorage } from '@/utils/safeAsyncStorage';
 import { safeRunAsync, safeGetFirstAsync, runWithTransaction, isClosedResourceError, markDatabaseOpen } from '@/utils/sqliteDebug';
 import { saveBase64ToLocalImage } from '@/utils/imageUtils';
 import { concurrencyTelemetry } from '@/utils/concurrencyTelemetry';
-import {
-  loadSyncPreferences,
-  sanitizeExportPayloadForCloud,
-  sanitizeUserProfileForCloud,
-  sanitizeIpoForCloud,
-  sanitizeApplicationForCloud,
-  sanitizeBankForCloud,
-  sanitizeAllotmentForCloud,
-} from './selectiveSyncService';
 
 export const LAST_FIRESTORE_SYNC_KEY = 'ipovault_last_firestore_sync_ts';
 export const FIRESTORE_MIGRATED_KEY_PREFIX = 'ipovault_migrated_to_firestore_';
@@ -460,15 +451,12 @@ export async function syncUserDataToFirestore(
   isSyncInProgress = true;
   const syncProbe = concurrencyTelemetry.startExecuting('SYNC_TASK', 'firestore.syncUserData');
   try {
-    const prefs = await loadSyncPreferences(uid);
-    const sanitizedData = sanitizeExportPayloadForCloud(exportData, prefs);
-
     const nowIso = new Date().toISOString();
-    const userCount = sanitizedData.users?.length || 0;
-    const ipoCount = sanitizedData.ipos?.length || 0;
-    const applicationCount = sanitizedData.applications?.length || 0;
-    const bankCount = sanitizedData.banks?.length || 0;
-    const allotmentCount = sanitizedData.allotments?.length || 0;
+    const userCount = exportData.users?.length || 0;
+    const ipoCount = exportData.ipos?.length || 0;
+    const applicationCount = exportData.applications?.length || 0;
+    const bankCount = exportData.banks?.length || 0;
+    const allotmentCount = exportData.allotments?.length || 0;
 
     // 1. Write lightweight sync metadata & bootstrap summary
     const metaRef = doc(firestore, `users/${uid}/metadata/sync_state`);
@@ -520,59 +508,59 @@ export async function syncUserDataToFirestore(
     };
 
     // Subcollection: profiles (/users/{uid}/profiles/{id})
-    for (const u of sanitizedData.users || []) {
+    for (const u of exportData.users || []) {
       if (!u?.id) continue;
       const dRef = doc(firestore, `users/${uid}/profiles/${u.id}`);
       addBatchOp(() =>
         batches[currentBatchIndex].set(
           dRef,
-          { ...u, owner_id: uid, updated_at: u.updated_at || nowIso, deleted_at: u.deleted_at ?? null },
+          { ...u, owner_id: uid, updated_at: nowIso, deleted_at: null },
           { merge: true }
         )
       );
     }
 
     // Subcollection: ipos (/users/{uid}/ipos/{id})
-    for (const ipo of sanitizedData.ipos || []) {
+    for (const ipo of exportData.ipos || []) {
       if (!ipo?.id) continue;
       const dRef = doc(firestore, `users/${uid}/ipos/${ipo.id}`);
       addBatchOp(() =>
         batches[currentBatchIndex].set(
           dRef,
-          { ...ipo, owner_id: uid, updated_at: ipo.updated_at || nowIso, deleted_at: ipo.deleted_at ?? null },
+          { ...ipo, owner_id: uid, updated_at: nowIso, deleted_at: null },
           { merge: true }
         )
       );
     }
 
     // Subcollection: applications (/users/{uid}/applications/{id})
-    for (const app of sanitizedData.applications || []) {
+    for (const app of exportData.applications || []) {
       if (!app?.id) continue;
       const dRef = doc(firestore, `users/${uid}/applications/${app.id}`);
       addBatchOp(() =>
         batches[currentBatchIndex].set(
           dRef,
-          { ...app, owner_id: uid, updated_at: app.updated_at || nowIso, deleted_at: app.deleted_at ?? null },
+          { ...app, owner_id: uid, updated_at: nowIso, deleted_at: null },
           { merge: true }
         )
       );
     }
 
     // Subcollection: bankAccounts (/users/{uid}/bankAccounts/{id})
-    for (const b of sanitizedData.banks || []) {
+    for (const b of exportData.banks || []) {
       if (!b?.id) continue;
       const dRef = doc(firestore, `users/${uid}/bankAccounts/${b.id}`);
       addBatchOp(() =>
         batches[currentBatchIndex].set(
           dRef,
-          { ...b, upi_app: b.upi_app || '', owner_id: uid, updated_at: b.updated_at || nowIso, deleted_at: b.deleted_at ?? null },
+          { ...b, upi_app: b.upi_app || '', owner_id: uid, updated_at: nowIso, deleted_at: null },
           { merge: true }
         )
       );
     }
 
     // Subcollection: bankAccounts tombstones (/users/{uid}/bankAccounts/{id})
-    for (const b of sanitizedData.deleted_banks || []) {
+    for (const b of exportData.deleted_banks || []) {
       if (!b?.id) continue;
       const dRef = doc(firestore, `users/${uid}/bankAccounts/${b.id}`);
       addBatchOp(() =>
@@ -585,13 +573,13 @@ export async function syncUserDataToFirestore(
     }
 
     // Subcollection: allotments (/users/{uid}/allotments/{id})
-    for (const alt of sanitizedData.allotments || []) {
+    for (const alt of exportData.allotments || []) {
       if (!alt?.id) continue;
       const dRef = doc(firestore, `users/${uid}/allotments/${alt.id}`);
       addBatchOp(() =>
         batches[currentBatchIndex].set(
           dRef,
-          { ...alt, owner_id: uid, updated_at: alt.updated_at || nowIso, deleted_at: alt.deleted_at ?? null },
+          { ...alt, owner_id: uid, updated_at: nowIso, deleted_at: null },
           { merge: true }
         )
       );
@@ -1816,32 +1804,17 @@ export async function syncSingleDocUpsert(
         : collectionName === 'banks'
         ? 'bankAccounts'
         : collectionName;
-
-    const prefs = await loadSyncPreferences(uid);
-    const candidate = { ...data, id: docId };
-    let sanitized: Record<string, any> | null = null;
-    if (targetColl === 'profiles') sanitized = sanitizeUserProfileForCloud(candidate, prefs);
-    else if (targetColl === 'ipos') sanitized = sanitizeIpoForCloud(candidate, prefs);
-    else if (targetColl === 'applications') sanitized = sanitizeApplicationForCloud(candidate, prefs);
-    else if (targetColl === 'bankAccounts') sanitized = sanitizeBankForCloud(candidate, prefs);
-    else if (targetColl === 'allotments') sanitized = sanitizeAllotmentForCloud(candidate, prefs);
-
-    if (!sanitized) return;
-
-    const nowMs = Date.now();
-    const nowIso = new Date(nowMs).toISOString();
+    const nowIso = new Date().toISOString();
     const dRef = doc(firestore, `users/${uid}/${targetColl}/${docId}`);
     
     await setDoc(
       dRef,
       {
-        ...sanitized,
+        ...data,
         id: docId,
         owner_id: uid,
-        updated_at: sanitized.updated_at || nowIso,
-        updatedAt: sanitized.updatedAt || nowMs,
+        updated_at: data.updated_at || nowIso,
         deleted_at: null,
-        deletedAt: null,
       },
       { merge: true }
     );
@@ -1882,8 +1855,7 @@ export async function syncSingleDocDelete(
         : collectionName === 'banks'
         ? 'bankAccounts'
         : collectionName;
-    const nowMs = Date.now();
-    const nowIso = new Date(nowMs).toISOString();
+    const nowIso = new Date().toISOString();
     const dRef = doc(firestore, `users/${uid}/${targetColl}/${docId}`);
     
     // Write tombstone
@@ -1893,9 +1865,7 @@ export async function syncSingleDocDelete(
         id: docId,
         owner_id: uid,
         updated_at: nowIso,
-        updatedAt: nowMs,
         deleted_at: nowIso,
-        deletedAt: nowMs,
       },
       { merge: true }
     );
