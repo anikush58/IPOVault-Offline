@@ -79,9 +79,9 @@ async function runProEmailDetectionTests() {
       'Whitespace-padded email check succeeds'
     );
     assert(
-      userEntitlementService.isKnownProIdentifier('ProTrader99'),
+      !userEntitlementService.isKnownProIdentifier('ProTrader99'),
       'Test 2.4',
-      'Recognizes username as Pro'
+      'Mutable displayName/username does NOT grant cached Pro recognition'
     );
     assert(
       userEntitlementService.isKnownProIdentifier('user-pro-99'),
@@ -185,6 +185,15 @@ async function runProEmailDetectionTests() {
     assert(nonProEnt.isPro === false, 'Test 6.2', 'Non-pro email isPro is false');
     assert(appExperienceService.getCurrentMode() === 'non_pro', 'Test 6.3', 'Experience mode remains non_pro');
 
+    // Check that sharing the same displayName with a different Non-Pro account does NOT leak Pro status
+    await userEntitlementService.handleSignOut();
+    userEntitlementService.handleUserChange('user-free-same-name', 'other@example.com', 'ProTrader99');
+    assert(
+      userEntitlementService.isPro === false && appExperienceService.getCurrentMode() === 'non_pro',
+      'Test 6.4',
+      'Different user sharing same displayName remains Non-Pro without cached Pro bleed'
+    );
+
     // -------------------------------------------------------------------------
     // TEST 7: Revocation Cleans Up Registry Safely
     // -------------------------------------------------------------------------
@@ -200,15 +209,16 @@ async function runProEmailDetectionTests() {
       'Revoked email is removed from Pro registry'
     );
     assert(
-      !userEntitlementService.isKnownProIdentifier('ProTrader99'),
+      !userEntitlementService.isKnownProIdentifier('user-pro-99'),
       'Test 7.2',
-      'Revoked username is removed from Pro registry'
+      'Revoked UID is removed from Pro registry'
     );
 
     console.log('\n===============================================================');
     console.log(`ALL PRO EMAIL AUTO-DETECTION TESTS PASSED (${passCount} passed, ${failCount} failed)`);
     console.log('===============================================================');
   } finally {
+    await userEntitlementService.handleSignOut().catch(() => {});
     global.fetch = originalFetch;
     (firebaseAuth as any).currentUser = null;
   }

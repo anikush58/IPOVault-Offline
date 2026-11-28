@@ -198,9 +198,10 @@ export default function ProDetailsScreen() {
     setRestoringPurchases(true);
     try {
       const [latestState] = await Promise.all([
-        userEntitlementService.getEntitlementState(authUser?.uid),
+        userEntitlementService.refreshEntitlement(true),
         proPlanService.fetchPublishedPlans().catch(() => {}),
       ]);
+      setEntitlement(latestState);
       if (latestState.isPro) {
         showSuccess('Purchases Restored', 'Your IPOVault Pro entitlement is active on this device.');
       } else {

@@ -104,7 +104,7 @@ function BulkApplyScreenContent() {
   const db = useSQLiteContext();
   const { showError, showSuccess, showDialog } = useDialog();
   const { ipos, users, bankAccounts, applications, addBulkApplications } = useDB();
-  const { isGateVisible, gatedFeature, closeGate, onRewardedSuccess, requireApplicationCapacity } = useProGate();
+  const { isGateVisible, gatedFeature, rewardStatusMessage, closeGate, onRewardedSuccess, requireApplicationCapacity } = useProGate();
 
   const scrollY = useRef(new Animated.Value(0)).current;
 
@@ -510,82 +510,81 @@ function BulkApplyScreenContent() {
       return;
     }
 
-    const batchCount = selectedUserIds.size;
-    let allowed = false;
-    requireApplicationCapacity(() => {
-      allowed = true;
-    }, batchCount);
-    if (!allowed) {
-      return;
-    }
+    const executeBulkCreate = async () => {
+      if (isSubmittingRef.current) return;
+      const opId = `bulk_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
+      const t0 = typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now();
+      console.log(`[BulkApply Trace:${opId}] 1. Submit button registered (${selectedUserIds.size} applicant(s), IPO: ${selectedIPO.ipo_name || selectedIPO.id}, Category: ${bulkCategory}, Lots: ${bulkLots})`);
 
-    const opId = `bulk_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
-    const t0 = typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now();
-    console.log(`[BulkApply Trace:${opId}] 1. Submit button registered (${selectedUserIds.size} applicant(s), IPO: ${selectedIPO.ipo_name || selectedIPO.id}, Category: ${bulkCategory}, Lots: ${bulkLots})`);
+      isSubmittingRef.current = true;
+      setBulkLoading(true);
+      const totalSubmitTimer = startPerfTimer('BulkApplyScreen.handleBulkCreate', {
+        applicantCount: selectedUserIds.size,
+        ipoId: selectedIPO.id,
+        category: bulkCategory,
+        lots: bulkLots,
+        opId,
+      });
 
-    isSubmittingRef.current = true;
-    setBulkLoading(true);
-    const totalSubmitTimer = startPerfTimer('BulkApplyScreen.handleBulkCreate', {
-      applicantCount: selectedUserIds.size,
-      ipoId: selectedIPO.id,
-      category: bulkCategory,
-      lots: bulkLots,
-      opId,
-    });
-
-    try {
-      const result = await addBulkApplications(
-        selectedIPO.id,
-        Array.from(selectedUserIds),
-        bulkBankName ?? undefined,
-        bulkUPIApp ?? undefined,
-        bulkLots,
-        selectedIPO,
-        bulkCategory
-      );
-
-      backendSyncEmitter.notifyChange('applications');
       try {
-        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-      } catch {}
+        const result = await addBulkApplications(
+          selectedIPO.id,
+          Array.from(selectedUserIds),
+          bulkBankName ?? undefined,
+          bulkUPIApp ?? undefined,
+          bulkLots,
+          selectedIPO,
+          bulkCategory
+        );
 
-      totalSubmitTimer({ status: 'success' });
-      const elapsed = (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now()) - t0;
-      console.log(`[BulkApply Trace:${opId}] 2. Bulk apply completed in ${elapsed.toFixed(1)}ms. Created: ${result.createdCount}, Existing: ${result.alreadyExistingCount}, Failed: ${result.failedCount}`);
+        backendSyncEmitter.notifyChange('applications');
+        try {
+          Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+        } catch {}
 
-      if (result.alreadyExistingCount > 0 && result.createdCount === 0) {
-        showDialog({
-          title: 'Applications Already Active',
-          message: `All ${result.alreadyExistingCount} selected applicant(s) already have an active ${CATEGORY_OPTIONS[bulkCategory].shortLabel} application for ${selectedIPO.ipo_name}. Existing applications were preserved.\n\nNote: This is only a local application tracker and does not place an official bid on the stock exchange.`,
-          type: 'info',
-          confirmText: 'Done',
-        });
-      } else {
-        const createdCount = result.createdCount;
-        const totalLotsCount = createdCount * bulkLots;
-        const lotSize = resolveIpoLotSize(selectedIPO, bulkCategory);
-        const unitPrice = selectedIPO.buy_price || 0;
-        const totalValue = totalLotsCount * lotSize * unitPrice;
+        totalSubmitTimer({ status: 'success' });
+        const elapsed = (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now()) - t0;
+        console.log(`[BulkApply Trace:${opId}] 2. Bulk apply completed in ${elapsed.toFixed(1)}ms. Created: ${result.createdCount}, Existing: ${result.alreadyExistingCount}, Failed: ${result.failedCount}`);
 
-        setSubmittedCount(createdCount);
-        setSubmittedIpoName(selectedIPO.ipo_name || selectedIPO.company_name);
-        setSubmittedLots(totalLotsCount);
-        setSubmittedAmount(totalValue);
-        setAlreadyActiveCount(result.alreadyExistingCount);
-        setShowSuccessModal(true);
+        if (result.alreadyExistingCount > 0 && result.createdCount === 0) {
+          showDialog({
+            title: 'Applications Already Active',
+            message: `All ${result.alreadyExistingCount} selected applicant(s) already have an active ${CATEGORY_OPTIONS[bulkCategory].shortLabel} application for ${selectedIPO.ipo_name}. Existing applications were preserved.\n\nNote: This is only a local application tracker and does not place an official bid on the stock exchange.`,
+            type: 'info',
+            confirmText: 'Done',
+          });
+        } else {
+          const createdCount = result.createdCount;
+          const totalLotsCount = createdCount * bulkLots;
+          const lotSize = resolveIpoLotSize(selectedIPO, bulkCategory);
+          const unitPrice = selectedIPO.buy_price || 0;
+          const totalValue = totalLotsCount * lotSize * unitPrice;
+
+          setSubmittedCount(createdCount);
+          setSubmittedIpoName(selectedIPO.ipo_name || selectedIPO.company_name);
+          setSubmittedLots(totalLotsCount);
+          setSubmittedAmount(totalValue);
+          setAlreadyActiveCount(result.alreadyExistingCount);
+          setShowSuccessModal(true);
+        }
+
+        // Keep bulk apply screen opened and clear only the submitted applicants
+        setSelectedUserIds(new Set());
+      } catch (e: any) {
+        const errElapsed = (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now()) - t0;
+        totalSubmitTimer({ status: 'error', error: e?.message, durationMs: errElapsed });
+        console.error(`[BulkApply Trace:${opId}] Submit failed:`, e?.message || e);
+        showError('Creation Failed', e?.message || 'Failed to submit bulk applications.');
+      } finally {
+        isSubmittingRef.current = false;
+        setBulkLoading(false);
       }
+    };
 
-      // Keep bulk apply screen opened and clear only the submitted applicants
-      setSelectedUserIds(new Set());
-    } catch (e: any) {
-      const errElapsed = (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now()) - t0;
-      totalSubmitTimer({ status: 'error', error: e?.message, durationMs: errElapsed });
-      console.error(`[BulkApply Trace:${opId}] Submit failed:`, e?.message || e);
-      showError('Creation Failed', e?.message || 'Failed to submit bulk applications.');
-    } finally {
-      isSubmittingRef.current = false;
-      setBulkLoading(false);
-    }
+    const batchCount = selectedUserIds.size;
+    requireApplicationCapacity(() => {
+      void executeBulkCreate();
+    }, batchCount);
   };
 
   const topPad = Platform.OS === 'web' ? 20 : insets.top;
@@ -1404,6 +1403,7 @@ function BulkApplyScreenContent() {
       <ProGateSheet
         visible={isGateVisible}
         feature={gatedFeature}
+        statusMessage={rewardStatusMessage}
         onClose={closeGate}
         onRewardedSuccess={onRewardedSuccess}
       />

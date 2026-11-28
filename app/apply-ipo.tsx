@@ -327,7 +327,7 @@ function ApplyIPOScreenContent() {
   }>();
   const { showSuccess, showError } = useDialog();
   const { users, ipos, applications, bankAccounts, addBulkApplications } = useDB();
-  const { isGateVisible, gatedFeature, closeGate, onRewardedSuccess, requireApplicationCapacity } = useProGate();
+  const { isGateVisible, gatedFeature, rewardStatusMessage, closeGate, onRewardedSuccess, requireApplicationCapacity } = useProGate();
 
   const topPad = Platform.OS === 'web' ? 20 : insets.top;
 
@@ -738,92 +738,91 @@ function ApplyIPOScreenContent() {
       }
     }
 
+    const executeBulkSubmit = async () => {
+      if (isSubmittingRef.current) return;
+      isSubmittingRef.current = true;
+      setLoading(true);
+      try {
+        const bankNameMap: Record<string, string> = {};
+        const upiAppMap: Record<string, string> = {};
+        Array.from(selectedUserIds).forEach((uid) => {
+          const u = users.find((usr) => usr.id === uid);
+          const selectedBank = userSelectedBank[uid] || u?.bank_name || (bankAccounts[0]?.bank_name ?? '');
+          const selectedUPI = userSelectedUPI[uid] || u?.upi_id || u?.upi_app || 'HDFC UPI';
+          if (selectedBank) bankNameMap[uid] = selectedBank;
+          if (selectedUPI) upiAppMap[uid] = selectedUPI;
+        });
+
+        const count = selectedUserIds.size;
+        const targetIpoName =
+          selectedIPO?.company_name ||
+          selectedIPO?.ipo_name ||
+          masterRecord?.company_name ||
+          backendIpoRecord?.company?.displayName ||
+          backendIpoRecord?.companyName ||
+          params.name ||
+          params.company_name ||
+          'IPO';
+        const lotsCount = orderSummary.totalLots;
+        const amountVal = orderSummary.totalAmount;
+
+        // Ensure local SQLite listing has the complete enriched record before adding applications
+        const now = new Date().toISOString();
+        const cDate = selectedIPO?.close_date || bIpo?.closeDate || params.closeDate || '';
+        const oDate = selectedIPO?.open_date || bIpo?.openDate || params.openDate || '';
+        const sym = bIpo?.symbol || params.symbol || '';
+        const logo = bIpo?.company?.logoUrl || bIpo?.logoUrl || params.logoUrl || '';
+
+        await safeRunAsync(
+          db,
+          `INSERT INTO ipo_listings (
+            id, ipo_name, company_name, symbol, buy_price, quantity, open_date, close_date, listing_date, allotment_date,
+            registrar, exchange, issue_type, archived, is_favorite, logo_url, created_at, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, '', '', '', 'NSE, BSE', 'Mainboard', 0, 0, ?, ?, ?)
+          ON CONFLICT(id) DO UPDATE SET
+            ipo_name = COALESCE(NULLIF(excluded.ipo_name, ''), ipo_listings.ipo_name),
+            company_name = COALESCE(NULLIF(excluded.company_name, ''), ipo_listings.company_name),
+            symbol = COALESCE(NULLIF(excluded.symbol, ''), ipo_listings.symbol),
+            buy_price = CASE WHEN excluded.buy_price > 0 THEN excluded.buy_price ELSE ipo_listings.buy_price END,
+            quantity = CASE WHEN excluded.quantity > 0 THEN excluded.quantity ELSE ipo_listings.quantity END,
+            open_date = COALESCE(NULLIF(excluded.open_date, ''), ipo_listings.open_date),
+            close_date = COALESCE(NULLIF(excluded.close_date, ''), ipo_listings.close_date),
+            logo_url = COALESCE(NULLIF(excluded.logo_url, ''), ipo_listings.logo_url),
+            updated_at = excluded.updated_at`,
+          [selectedIpoId, targetIpoName, targetIpoName, sym, unitPrice, lotQty, oDate, cDate, logo, now, now],
+          'applyIpo.upsertListing'
+        );
+
+        await addBulkApplications(
+          selectedIpoId,
+          Array.from(selectedUserIds),
+          bankNameMap,
+          upiAppMap,
+          userLotQuantities,
+          undefined,
+          userSelectedCategory
+        );
+        backendSyncEmitter.notifyChange('applications');
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+
+        setSubmittedCount(count);
+        setSubmittedIpoName(targetIpoName);
+        setSubmittedLots(lotsCount);
+        setSubmittedAmount(amountVal);
+        setShowSuccessModal(true);
+      } catch (err: any) {
+        if (__DEV__) console.error('[ApplyIPO] Bulk application submission error:', err);
+        showError('Submission Error', 'Failed to submit IPO applications. Please try again.');
+      } finally {
+        isSubmittingRef.current = false;
+        setLoading(false);
+      }
+    };
+
     const batchCount = selectedUserIds.size || 1;
-    let allowed = false;
     requireApplicationCapacity(() => {
-      allowed = true;
+      void executeBulkSubmit();
     }, batchCount);
-    if (!allowed) {
-      return;
-    }
-
-    isSubmittingRef.current = true;
-    setLoading(true);
-    try {
-      const bankNameMap: Record<string, string> = {};
-      const upiAppMap: Record<string, string> = {};
-      Array.from(selectedUserIds).forEach((uid) => {
-        const u = users.find((usr) => usr.id === uid);
-        const selectedBank = userSelectedBank[uid] || u?.bank_name || (bankAccounts[0]?.bank_name ?? '');
-        const selectedUPI = userSelectedUPI[uid] || u?.upi_id || u?.upi_app || 'HDFC UPI';
-        if (selectedBank) bankNameMap[uid] = selectedBank;
-        if (selectedUPI) upiAppMap[uid] = selectedUPI;
-      });
-
-      const count = selectedUserIds.size;
-      const targetIpoName =
-        selectedIPO?.company_name ||
-        selectedIPO?.ipo_name ||
-        masterRecord?.company_name ||
-        backendIpoRecord?.company?.displayName ||
-        backendIpoRecord?.companyName ||
-        params.name ||
-        params.company_name ||
-        'IPO';
-      const lotsCount = orderSummary.totalLots;
-      const amountVal = orderSummary.totalAmount;
-
-      // Ensure local SQLite listing has the complete enriched record before adding applications
-      const now = new Date().toISOString();
-      const cDate = selectedIPO?.close_date || bIpo?.closeDate || params.closeDate || '';
-      const oDate = selectedIPO?.open_date || bIpo?.openDate || params.openDate || '';
-      const sym = bIpo?.symbol || params.symbol || '';
-      const logo = bIpo?.company?.logoUrl || bIpo?.logoUrl || params.logoUrl || '';
-
-      await safeRunAsync(
-        db,
-        `INSERT INTO ipo_listings (
-          id, ipo_name, company_name, symbol, buy_price, quantity, open_date, close_date, listing_date, allotment_date,
-          registrar, exchange, issue_type, archived, is_favorite, logo_url, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, '', '', '', 'NSE, BSE', 'Mainboard', 0, 0, ?, ?, ?)
-        ON CONFLICT(id) DO UPDATE SET
-          ipo_name = COALESCE(NULLIF(excluded.ipo_name, ''), ipo_listings.ipo_name),
-          company_name = COALESCE(NULLIF(excluded.company_name, ''), ipo_listings.company_name),
-          symbol = COALESCE(NULLIF(excluded.symbol, ''), ipo_listings.symbol),
-          buy_price = CASE WHEN excluded.buy_price > 0 THEN excluded.buy_price ELSE ipo_listings.buy_price END,
-          quantity = CASE WHEN excluded.quantity > 0 THEN excluded.quantity ELSE ipo_listings.quantity END,
-          open_date = COALESCE(NULLIF(excluded.open_date, ''), ipo_listings.open_date),
-          close_date = COALESCE(NULLIF(excluded.close_date, ''), ipo_listings.close_date),
-          logo_url = COALESCE(NULLIF(excluded.logo_url, ''), ipo_listings.logo_url),
-          updated_at = excluded.updated_at`,
-        [selectedIpoId, targetIpoName, targetIpoName, sym, unitPrice, lotQty, oDate, cDate, logo, now, now],
-        'applyIpo.upsertListing'
-      );
-
-      await addBulkApplications(
-        selectedIpoId,
-        Array.from(selectedUserIds),
-        bankNameMap,
-        upiAppMap,
-        userLotQuantities,
-        undefined,
-        userSelectedCategory
-      );
-      backendSyncEmitter.notifyChange('applications');
-      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-
-      setSubmittedCount(count);
-      setSubmittedIpoName(targetIpoName);
-      setSubmittedLots(lotsCount);
-      setSubmittedAmount(amountVal);
-      setShowSuccessModal(true);
-    } catch (err: any) {
-      if (__DEV__) console.error('[ApplyIPO] Bulk application submission error:', err);
-      showError('Submission Error', 'Failed to submit IPO applications. Please try again.');
-    } finally {
-      isSubmittingRef.current = false;
-      setLoading(false);
-    }
   };
 
   const handleSuccessDone = () => {
@@ -1326,6 +1325,7 @@ function ApplyIPOScreenContent() {
       <ProGateSheet
         visible={isGateVisible}
         feature={gatedFeature}
+        statusMessage={rewardStatusMessage}
         onClose={closeGate}
         onRewardedSuccess={onRewardedSuccess}
       />

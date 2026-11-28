@@ -5,7 +5,7 @@
  * or attempts to access a Pro-only feature.
  */
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   View,
   Text,
@@ -31,6 +31,7 @@ interface ProGateSheetProps {
   feature: GatedFeature | null;
   onClose: () => void;
   onRewardedSuccess?: () => void;
+  statusMessage?: string | null;
 }
 
 export const ProGateSheet: React.FC<ProGateSheetProps> = ({
@@ -38,6 +39,7 @@ export const ProGateSheet: React.FC<ProGateSheetProps> = ({
   feature,
   onClose,
   onRewardedSuccess,
+  statusMessage,
 }) => {
   const colors = useColors();
   const { resolvedScheme } = useTheme();
@@ -45,6 +47,14 @@ export const ProGateSheet: React.FC<ProGateSheetProps> = ({
   const router = useRouter();
 
   const [isLoadingAd, setIsLoadingAd] = useState(false);
+  const [adFeedback, setAdFeedback] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!visible) {
+      setIsLoadingAd(false);
+      setAdFeedback(null);
+    }
+  }, [visible]);
 
   if (!feature) {
     return null;
@@ -66,18 +76,26 @@ export const ProGateSheet: React.FC<ProGateSheetProps> = ({
 
   const handleWatchAdPress = async () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    setAdFeedback(null);
     setIsLoadingAd(true);
     try {
       const res = await adManager.showRewardedAd();
       if (res.rewarded) {
         Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-        onClose();
         if (onRewardedSuccess) {
           onRewardedSuccess();
+        } else {
+          onClose();
         }
+      } else {
+        setAdFeedback(
+          res.error
+            ? 'Ad could not be loaded right now. Please try again shortly.'
+            : 'Watch the full short ad to unlock the temporary access.'
+        );
       }
     } catch {
-      // Ignored
+      setAdFeedback('Ad could not be loaded right now. Please try again shortly.');
     } finally {
       setIsLoadingAd(false);
     }
@@ -137,34 +155,41 @@ export const ProGateSheet: React.FC<ProGateSheetProps> = ({
 
         {/* Secondary CTA: Rewarded Ad Unlock (Optional) */}
         {meta.allowRewardedUnlock && (
-          <TouchableOpacity
-            activeOpacity={0.8}
-            onPress={handleWatchAdPress}
-            disabled={isLoadingAd}
-            style={[
-              styles.secondaryBtn,
-              {
-                backgroundColor: isDark ? '#1F2937' : '#F8FAFC',
-                borderColor: colors.border,
-              },
-            ]}
-          >
-            {isLoadingAd ? (
-              <ActivityIndicator size="small" color={colors.primary} />
-            ) : (
-              <View style={styles.secondaryBtnContent}>
-                <Feather
-                  name="play-circle"
-                  size={16}
-                  color={colors.foreground}
-                  style={styles.btnIcon}
-                />
-                <Text style={[styles.secondaryBtnText, { color: colors.foreground }]}>
-                  {meta.rewardedUnlockText || 'Watch a short ad to unlock once'}
-                </Text>
-              </View>
+          <>
+            {(statusMessage || adFeedback) && (
+              <Text style={[styles.feedbackText, { color: colors.mutedForeground }]}>
+                {adFeedback || statusMessage}
+              </Text>
             )}
-          </TouchableOpacity>
+            <TouchableOpacity
+              activeOpacity={0.8}
+              onPress={handleWatchAdPress}
+              disabled={isLoadingAd}
+              style={[
+                styles.secondaryBtn,
+                {
+                  backgroundColor: isDark ? '#1F2937' : '#F8FAFC',
+                  borderColor: colors.border,
+                },
+              ]}
+            >
+              {isLoadingAd ? (
+                <ActivityIndicator size="small" color={colors.primary} />
+              ) : (
+                <View style={styles.secondaryBtnContent}>
+                  <Feather
+                    name="play-circle"
+                    size={16}
+                    color={colors.foreground}
+                    style={styles.btnIcon}
+                  />
+                  <Text style={[styles.secondaryBtnText, { color: colors.foreground }]}>
+                    {meta.rewardedUnlockText || 'Watch a short ad to unlock once'}
+                  </Text>
+                </View>
+              )}
+            </TouchableOpacity>
+          </>
         )}
 
         {/* Subtle dismiss link */}
@@ -264,6 +289,14 @@ const styles = StyleSheet.create({
   secondaryBtnText: {
     fontSize: 13.5,
     fontFamily: 'GoogleSansFlex_600SemiBold',
+  },
+  feedbackText: {
+    fontSize: 12,
+    fontFamily: 'GoogleSansFlex_500Medium',
+    textAlign: 'center',
+    lineHeight: 17,
+    marginBottom: 8,
+    paddingHorizontal: 8,
   },
   dismissBtn: {
     paddingVertical: 8,

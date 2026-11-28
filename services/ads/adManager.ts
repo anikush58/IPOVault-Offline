@@ -36,6 +36,7 @@ function isWebEnvironment(): boolean {
 const STORAGE_KEY_SESSION_COUNT = '@ipovault_ad_session_count_v1';
 const STORAGE_KEY_DAILY_INTERSTITIAL = '@ipovault_ad_interstitial_daily_v1';
 const STORAGE_KEY_LAST_INTERSTITIAL_TS = '@ipovault_ad_last_interstitial_ts_v1';
+const AD_LOAD_TIMEOUT_MS = 12000;
 
 interface DailyAdRecord {
   date: string; // YYYY-MM-DD
@@ -45,6 +46,7 @@ interface DailyAdRecord {
 class AdManager {
   private sessionCount = 0;
   private dailyInterstitials = 0;
+  private dailyInterstitialDate = '';
   private lastInterstitialTs = 0;
   private isInitialized = false;
   private inFlightInit: Promise<void> | null = null;
@@ -67,6 +69,7 @@ class AdManager {
 
         // 2. Load daily interstitials
         const today = this.getTodayDateString();
+        this.dailyInterstitialDate = today;
         const rawDaily = await safeAsyncStorage.getItem(STORAGE_KEY_DAILY_INTERSTITIAL);
         if (rawDaily) {
           try {
@@ -122,7 +125,12 @@ class AdManager {
       };
     }
 
-    // Rule 2: Daily cap (e.g. max 2 per day)
+    // Rule 2: Daily cap (resets cleanly if calendar day changes while app stays active)
+    const today = this.getTodayDateString();
+    if (this.dailyInterstitialDate && this.dailyInterstitialDate !== today) {
+      this.dailyInterstitials = 0;
+      this.dailyInterstitialDate = today;
+    }
     if (this.dailyInterstitials >= limits.maxInterstitialsPerDay) {
       return {
         eligible: false,
@@ -172,57 +180,70 @@ class AdManager {
       }
 
       return new Promise<boolean>((resolve) => {
+        let resolved = false;
+        let loadTimer: ReturnType<typeof setTimeout> | null = null;
+        let unsubscribeLoaded = () => {};
+        let unsubscribeClosed = () => {};
+        let unsubscribeError = () => {};
+
+        const cleanup = () => {
+          if (loadTimer) {
+            clearTimeout(loadTimer);
+            loadTimer = null;
+          }
+          unsubscribeLoaded();
+          unsubscribeClosed();
+          unsubscribeError();
+        };
+
+        const settle = (shown: boolean) => {
+          cleanup();
+          if (!resolved) {
+            resolved = true;
+            resolve(shown);
+          }
+        };
+
         try {
           const interstitial = InterstitialAd.createForAdRequest(
             adUnitId,
             buildSanitizedAdRequestOptions(),
           );
 
-          let resolved = false;
-          const unsubscribeLoaded = interstitial.addAdEventListener(
+          unsubscribeLoaded = interstitial.addAdEventListener(
             AdEventType.LOADED,
             () => {
+              if (loadTimer) {
+                clearTimeout(loadTimer);
+                loadTimer = null;
+              }
               try {
                 interstitial.show();
               } catch {
-                if (!resolved) {
-                  resolved = true;
-                  resolve(false);
-                }
+                settle(false);
               }
             },
           );
 
-          const unsubscribeClosed = interstitial.addAdEventListener(
+          unsubscribeClosed = interstitial.addAdEventListener(
             AdEventType.CLOSED,
             async () => {
-              unsubscribeLoaded();
-              unsubscribeClosed();
-              unsubscribeError();
               await this.recordInterstitialImpression();
-              if (!resolved) {
-                resolved = true;
-                resolve(true);
-              }
+              settle(true);
             },
           );
 
-          const unsubscribeError = interstitial.addAdEventListener(
+          unsubscribeError = interstitial.addAdEventListener(
             AdEventType.ERROR,
             () => {
-              unsubscribeLoaded();
-              unsubscribeClosed();
-              unsubscribeError();
-              if (!resolved) {
-                resolved = true;
-                resolve(false);
-              }
+              settle(false);
             },
           );
 
+          loadTimer = setTimeout(() => settle(false), AD_LOAD_TIMEOUT_MS);
           interstitial.load();
         } catch {
-          resolve(false);
+          settle(false);
         }
       });
     } catch {
@@ -232,13 +253,18 @@ class AdManager {
 
   private async recordInterstitialImpression(): Promise<void> {
     const now = Date.now();
+    const today = this.getTodayDateString();
+    if (this.dailyInterstitialDate && this.dailyInterstitialDate !== today) {
+      this.dailyInterstitials = 0;
+    }
+    this.dailyInterstitialDate = today;
     this.lastInterstitialTs = now;
     this.dailyInterstitials += 1;
 
     try {
       await safeAsyncStorage.setItem(STORAGE_KEY_LAST_INTERSTITIAL_TS, String(now));
       const dailyPayload: DailyAdRecord = {
-        date: this.getTodayDateString(),
+        date: today,
         count: this.dailyInterstitials,
       };
       await safeAsyncStorage.setItem(
@@ -277,6 +303,30 @@ class AdManager {
       return new Promise((resolve) => {
         let earned = false;
         let resolved = false;
+        let loadTimer: ReturnType<typeof setTimeout> | null = null;
+        let unsubscribeLoaded = () => {};
+        let unsubscribeEarned = () => {};
+        let unsubscribeClosed = () => {};
+        let unsubscribeError = () => {};
+
+        const cleanup = () => {
+          if (loadTimer) {
+            clearTimeout(loadTimer);
+            loadTimer = null;
+          }
+          unsubscribeLoaded();
+          unsubscribeEarned();
+          unsubscribeClosed();
+          unsubscribeError();
+        };
+
+        const settle = (result: { rewarded: boolean; error?: string }) => {
+          cleanup();
+          if (!resolved) {
+            resolved = true;
+            resolve(result);
+          }
+        };
 
         try {
           const rewardedAd = RewardedAd.createForAdRequest(
@@ -284,59 +334,49 @@ class AdManager {
             buildSanitizedAdRequestOptions(),
           );
 
-          const unsubscribeLoaded = rewardedAd.addAdEventListener(
+          unsubscribeLoaded = rewardedAd.addAdEventListener(
             RewardedAdEventType.LOADED,
             () => {
+              if (loadTimer) {
+                clearTimeout(loadTimer);
+                loadTimer = null;
+              }
               try {
                 rewardedAd.show();
               } catch {
-                if (!resolved) {
-                  resolved = true;
-                  resolve({ rewarded: false, error: 'show_failed' });
-                }
+                settle({ rewarded: false, error: 'show_failed' });
               }
             },
           );
 
-          const unsubscribeEarned = rewardedAd.addAdEventListener(
+          unsubscribeEarned = rewardedAd.addAdEventListener(
             RewardedAdEventType.EARNED_REWARD,
             () => {
               earned = true;
             },
           );
 
-          const unsubscribeClosed = rewardedAd.addAdEventListener(
+          unsubscribeClosed = rewardedAd.addAdEventListener(
             RewardedAdEventType.CLOSED,
             () => {
-              cleanup();
-              if (!resolved) {
-                resolved = true;
-                resolve({ rewarded: earned });
-              }
+              settle({ rewarded: earned });
             },
           );
 
-          const unsubscribeError = rewardedAd.addAdEventListener(
+          unsubscribeError = rewardedAd.addAdEventListener(
             RewardedAdEventType.ERROR,
             (err: any) => {
-              cleanup();
-              if (!resolved) {
-                resolved = true;
-                resolve({ rewarded: false, error: err?.message || 'ad_load_error' });
-              }
+              settle({ rewarded: false, error: err?.message || 'ad_load_error' });
             },
           );
 
-          const cleanup = () => {
-            unsubscribeLoaded();
-            unsubscribeEarned();
-            unsubscribeClosed();
-            unsubscribeError();
-          };
-
+          loadTimer = setTimeout(
+            () => settle({ rewarded: false, error: 'ad_load_timeout' }),
+            AD_LOAD_TIMEOUT_MS
+          );
           rewardedAd.load();
         } catch (err: any) {
-          resolve({ rewarded: false, error: err?.message || 'init_failed' });
+          settle({ rewarded: false, error: err?.message || 'init_failed' });
         }
       });
     } catch (err: any) {

@@ -161,7 +161,7 @@ export function BulkApplySheet({ visible, onClose }: Props) {
   const db = useSQLiteContext();
   const { ipos, users, applications, bankAccounts, addBulkApplications } = useDB();
   const { showError } = useDialog();
-  const { isGateVisible, gatedFeature, closeGate, onRewardedSuccess, requireApplicationCapacity } = useProGate();
+  const { isGateVisible, gatedFeature, rewardStatusMessage, closeGate, onRewardedSuccess, requireApplicationCapacity } = useProGate();
 
   const [bulkIPOId, setBulkIPOId] = useState<string | null>(null);
   const [bulkBankName, setBulkBankName] = useState<string | null>(null);
@@ -514,77 +514,76 @@ export function BulkApplySheet({ visible, onClose }: Props) {
       return;
     }
 
+    const executeBulkCreate = async () => {
+      if (isSubmittingRef.current) return;
+      const opId = `bulk_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
+      const t0 = typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now();
+      console.log(`[BulkApply Trace:${opId}] 1. Submit button registered (${selectedUserIds.size} applicant(s), IPO: ${selectedIPO.ipo_name || selectedIPO.id}, Category: ${bulkCategory}, Lots: ${bulkLots})`);
+
+      isSubmittingRef.current = true;
+      setBulkLoading(true);
+      const totalSubmitTimer = startPerfTimer('BulkApplySheet.handleBulkCreate', {
+        applicantCount: selectedUserIds.size,
+        ipoId: selectedIPO.id,
+        category: bulkCategory,
+        lots: bulkLots,
+        opId,
+      });
+
+      try {
+        // 1. Add bulk applications with complete IPO metadata directly in one unified persistence call
+        const tAddStart = typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now();
+        try {
+          await addBulkApplications(
+            selectedIPO.id,
+            Array.from(selectedUserIds),
+            bulkBankName ?? undefined,
+            bulkUPIApp ?? undefined,
+            bulkLots,
+            selectedIPO,
+            bulkCategory
+          );
+        } finally {
+          const addDuration = (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now()) - tAddStart;
+          console.log(`[BulkApply Trace:${opId}] 2. Local SQLite database save completed in ${addDuration.toFixed(1)}ms`);
+        }
+
+        // 2. Dispatch event to subscribers
+        const tEvtStart = typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now();
+        try {
+          backendSyncEmitter.notifyChange('applications');
+        } finally {
+          const evtDuration = (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now()) - tEvtStart;
+          console.log(`[BulkApply Trace:${opId}] 3. Scoped event dispatch completed in ${evtDuration.toFixed(1)}ms`);
+        }
+
+        // 3. Trigger Haptics and close the sheet immediately
+        const tCloseStart = typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now();
+        try {
+          Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+          totalSubmitTimer({ status: 'success' });
+          onClose();
+        } finally {
+          const closeDuration = (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now()) - tCloseStart;
+          const totalDuration = (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now()) - t0;
+          console.log(`[BulkApply Trace:${opId}] 4. Sheet-close triggered in ${closeDuration.toFixed(1)}ms`);
+          console.log(`[BulkApply Trace:${opId}] 5. Total submit-to-close elapsed time: ${totalDuration.toFixed(1)}ms`);
+        }
+      } catch (e: any) {
+        const errDuration = (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now()) - t0;
+        totalSubmitTimer({ status: 'error', error: e?.message, durationMs: errDuration });
+        console.error(`[BulkApply Trace:${opId}] Submit failed after ${errDuration.toFixed(1)}ms:`, e?.message || e);
+        showError('Error', e?.message || 'Failed to create bulk applications.');
+      } finally {
+        isSubmittingRef.current = false;
+        setBulkLoading(false);
+      }
+    };
+
     const batchCount = selectedUserIds.size;
-    let allowed = false;
     requireApplicationCapacity(() => {
-      allowed = true;
+      void executeBulkCreate();
     }, batchCount);
-    if (!allowed) {
-      return;
-    }
-
-    const opId = `bulk_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
-    const t0 = typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now();
-    console.log(`[BulkApply Trace:${opId}] 1. Submit button registered (${selectedUserIds.size} applicant(s), IPO: ${selectedIPO.ipo_name || selectedIPO.id}, Category: ${bulkCategory}, Lots: ${bulkLots})`);
-
-    isSubmittingRef.current = true;
-    setBulkLoading(true);
-    const totalSubmitTimer = startPerfTimer('BulkApplySheet.handleBulkCreate', {
-      applicantCount: selectedUserIds.size,
-      ipoId: selectedIPO.id,
-      category: bulkCategory,
-      lots: bulkLots,
-      opId,
-    });
-
-    try {
-      // 1. Add bulk applications with complete IPO metadata directly in one unified persistence call
-      const tAddStart = typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now();
-      try {
-        await addBulkApplications(
-          selectedIPO.id,
-          Array.from(selectedUserIds),
-          bulkBankName ?? undefined,
-          bulkUPIApp ?? undefined,
-          bulkLots,
-          selectedIPO,
-          bulkCategory
-        );
-      } finally {
-        const addDuration = (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now()) - tAddStart;
-        console.log(`[BulkApply Trace:${opId}] 2. Local SQLite database save completed in ${addDuration.toFixed(1)}ms`);
-      }
-
-      // 2. Dispatch event to subscribers
-      const tEvtStart = typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now();
-      try {
-        backendSyncEmitter.notifyChange('applications');
-      } finally {
-        const evtDuration = (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now()) - tEvtStart;
-        console.log(`[BulkApply Trace:${opId}] 3. Scoped event dispatch completed in ${evtDuration.toFixed(1)}ms`);
-      }
-
-      // 3. Trigger Haptics and close the sheet immediately
-      const tCloseStart = typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now();
-      try {
-        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
-        totalSubmitTimer({ status: 'success' });
-        onClose();
-      } finally {
-        const closeDuration = (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now()) - tCloseStart;
-        const totalDuration = (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now()) - t0;
-        console.log(`[BulkApply Trace:${opId}] 4. Sheet-close triggered in ${closeDuration.toFixed(1)}ms`);
-        console.log(`[BulkApply Trace:${opId}] 5. Total submit-to-close elapsed time: ${totalDuration.toFixed(1)}ms`);
-      }
-    } catch (e: any) {
-      const errDuration = (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now()) - t0;
-      totalSubmitTimer({ status: 'error', error: e?.message, durationMs: errDuration });
-      console.error(`[BulkApply Trace:${opId}] Submit failed after ${errDuration.toFixed(1)}ms:`, e?.message || e);
-      showError('Error', e?.message || 'Failed to create bulk applications.');
-    } finally {
-      isSubmittingRef.current = false;
-      setBulkLoading(false);
-    }
   };
 
   const renderPickerOverlay = () => {
@@ -1127,6 +1126,7 @@ export function BulkApplySheet({ visible, onClose }: Props) {
       <ProGateSheet
         visible={isGateVisible}
         feature={gatedFeature}
+        statusMessage={rewardStatusMessage}
         onClose={closeGate}
         onRewardedSuccess={onRewardedSuccess}
       />
