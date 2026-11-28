@@ -294,7 +294,6 @@ export default function SettingsDataBackupScreen() {
         title="Data & Backup"
         centerTitle
         showBack
-        transparent
       />
 
       <ScrollView

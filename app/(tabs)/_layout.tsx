@@ -45,7 +45,7 @@ const ACTIVE_TAB_GRADIENT: readonly [string, string, ...string[]] = [
   '#7662FA',
 ];
 
-function CustomFloatingTabBar({ state, descriptors, navigation, onOpenApply }: BottomTabBarProps & { onOpenApply: () => void }) {
+const CustomFloatingTabBar = React.memo(function CustomFloatingTabBar({ state, descriptors, navigation, onOpenApply }: BottomTabBarProps & { onOpenApply: () => void }) {
   const colors = useColors();
   const { resolvedScheme } = useTheme();
   const isDark = resolvedScheme === 'dark';
@@ -72,23 +72,27 @@ function CustomFloatingTabBar({ state, descriptors, navigation, onOpenApply }: B
 
   useEffect(() => {
     if (activeIndex >= 0) {
+      indicatorAnim.stopAnimation();
+      liquidStretchAnim.stopAnimation();
       Animated.parallel([
         Animated.spring(indicatorAnim, {
           toValue: activeIndex,
-          friction: 8,
-          tension: 50,
+          stiffness: 420,
+          damping: 32,
+          mass: 0.75,
           useNativeDriver: true,
         }),
         Animated.sequence([
           Animated.timing(liquidStretchAnim, {
-            toValue: 1.06,
-            duration: 90,
+            toValue: 1.05,
+            duration: 55,
             useNativeDriver: true,
           }),
           Animated.spring(liquidStretchAnim, {
             toValue: 1.0,
-            friction: 5,
-            tension: 50,
+            stiffness: 420,
+            damping: 26,
+            mass: 0.75,
             useNativeDriver: true,
           }),
         ]),
@@ -99,9 +103,10 @@ function CustomFloatingTabBar({ state, descriptors, navigation, onOpenApply }: B
   useEffect(() => {
     const subSel = DeviceEventEmitter.addListener('SELECTION_MODE_CHANGED', (active: boolean) => {
       setIsAppSelectionActive(active);
+      fabScaleAnim.stopAnimation();
       Animated.sequence([
-        Animated.timing(fabScaleAnim, { toValue: 0.85, duration: 90, useNativeDriver: true }),
-        Animated.spring(fabScaleAnim, { toValue: 1, friction: 5, tension: 40, useNativeDriver: true }),
+        Animated.timing(fabScaleAnim, { toValue: 0.88, duration: 55, useNativeDriver: true }),
+        Animated.spring(fabScaleAnim, { toValue: 1, stiffness: 420, damping: 24, mass: 0.75, useNativeDriver: true }),
       ]).start();
     });
 
@@ -136,10 +141,11 @@ function CustomFloatingTabBar({ state, descriptors, navigation, onOpenApply }: B
     : ['rgba(248,249,250,0)', 'rgba(248,249,250,0.45)', 'rgba(248,249,250,0.88)', colors.background];
 
   const handlePlusPress = () => {
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    try { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium); } catch {}
+    fabScaleAnim.stopAnimation();
     Animated.sequence([
-      Animated.timing(fabScaleAnim, { toValue: 0.85, duration: 80, useNativeDriver: true }),
-      Animated.spring(fabScaleAnim, { toValue: 1, friction: 4, useNativeDriver: true }),
+      Animated.timing(fabScaleAnim, { toValue: 0.88, duration: 55, useNativeDriver: true }),
+      Animated.spring(fabScaleAnim, { toValue: 1, stiffness: 420, damping: 24, mass: 0.75, useNativeDriver: true }),
     ]).start();
 
     if (currentRouteName === 'applications') {
@@ -182,11 +188,20 @@ function CustomFloatingTabBar({ state, descriptors, navigation, onOpenApply }: B
         style={[styles.blurMask, { height: isAppSelectionActive ? bottomPad + 60 : blurMaskHeight, opacity: isAppSelectionActive ? 0 : 1 }]}
         pointerEvents="none"
       >
-        <BlurView
-          intensity={Platform.OS === 'ios' ? 45 : 30}
-          tint={isDark ? 'dark' : 'light'}
-          style={StyleSheet.absoluteFill}
-        />
+        {Platform.OS === 'ios' ? (
+          <BlurView
+            intensity={45}
+            tint={isDark ? 'dark' : 'light'}
+            style={StyleSheet.absoluteFill}
+          />
+        ) : (
+          <View
+            style={[
+              StyleSheet.absoluteFill,
+              { backgroundColor: isDark ? 'rgba(9,10,15,0.65)' : 'rgba(248,249,250,0.65)' },
+            ]}
+          />
+        )}
         <LinearGradient
           colors={gradientColors}
           locations={[0, 0.35, 0.72, 1]}
@@ -240,7 +255,7 @@ function CustomFloatingTabBar({ state, descriptors, navigation, onOpenApply }: B
             const isFocused = currentRouteName === name;
 
             const onPress = () => {
-              Haptics.selectionAsync();
+              try { Haptics.selectionAsync(); } catch {}
               const targetRoute = state.routes.find((r) => r.name === name);
               const event = navigation.emit({
                 type: 'tabPress',
@@ -264,6 +279,7 @@ function CustomFloatingTabBar({ state, descriptors, navigation, onOpenApply }: B
               <TouchableOpacity
                 key={name}
                 onPress={onPress}
+                delayPressIn={0}
                 activeOpacity={0.85}
                 style={[
                   styles.tabItem,
@@ -328,7 +344,7 @@ function CustomFloatingTabBar({ state, descriptors, navigation, onOpenApply }: B
       </View>
     </>
   );
-}
+});
 
 export default function TabLayout() {
   const router = useRouter();
@@ -337,6 +353,16 @@ export default function TabLayout() {
   const handleOpenApply = useCallback(() => {
     router.push('/bulk-apply');
   }, [router]);
+
+  const renderTabBar = useCallback(
+    (props: BottomTabBarProps) => (
+      <CustomFloatingTabBar
+        {...props}
+        onOpenApply={handleOpenApply}
+      />
+    ),
+    [handleOpenApply]
+  );
 
   useEffect(() => {
     SplashScreen.hideAsync().catch(() => {});
@@ -358,14 +384,11 @@ export default function TabLayout() {
       <Tabs
         key={isNonPro ? 'tabs-non-pro' : 'tabs-pro'}
         initialRouteName={isNonPro ? 'ipos' : 'index'}
-        tabBar={(props) => (
-          <CustomFloatingTabBar
-            {...props}
-            onOpenApply={handleOpenApply}
-          />
-        )}
+        tabBar={renderTabBar}
         screenOptions={{
           headerShown: false,
+          lazy: true,
+          freezeOnBlur: true,
         }}
       >
         {ALL_TAB_NAMES.map((name) => (

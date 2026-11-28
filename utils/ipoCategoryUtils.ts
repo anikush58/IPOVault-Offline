@@ -282,6 +282,17 @@ export interface CategoryValidationResult {
 }
 
 /**
+ * Returns true if an IPO record belongs to the SME segment.
+ */
+export function isSmeIpo(
+  ipo?: { issue_type?: string | null; marketSegment?: string | null; issueType?: string | null } | null
+): boolean {
+  if (!ipo) return false;
+  const raw = (ipo.issue_type || ipo.marketSegment || ipo.issueType || '').toUpperCase().trim();
+  return raw === 'SME' || raw.includes('SME');
+}
+
+/**
  * Validates bidding quantity, lots, and amount against category-specific rules.
  */
 export function validateCategoryBid({
@@ -322,19 +333,29 @@ export function validateCategoryBid({
 
   const bidAmount = lots * lotCost;
 
-  // 2. Retail Validation (Max ₹2,00,000 standard SEBI limit)
-  if (normCategory === 'RETAIL') {
+  // 2. Retail & Shareholder Category Validation (Max ₹2,00,000 standard SEBI limit; SME retail allows 2-lot default floor)
+  if (normCategory === 'RETAIL' || normCategory === 'SHAREHOLDER') {
+    const label =
+      normCategory === 'RETAIL' ? 'Retail applications' : 'Shareholder quota applications';
     const configuredMaxAmount =
       categoryConfig?.maxAmount != null ? Number(categoryConfig.maxAmount) : 200000;
+    const smeFloorLots =
+      isSme && categoryConfig?.maxAmount == null
+        ? Math.max(minLotsRequired, 2)
+        : minLotsRequired;
     const maxLotsAllowed = Math.max(
-      minLotsRequired,
+      smeFloorLots,
       categoryConfig?.maxLots || Math.floor(configuredMaxAmount / lotCost)
     );
+    const effectiveMaxAmount =
+      isSme && lots <= smeFloorLots && categoryConfig?.maxAmount == null
+        ? Math.max(configuredMaxAmount, lots * lotCost)
+        : configuredMaxAmount;
 
-    if (bidAmount > configuredMaxAmount) {
+    if (bidAmount > effectiveMaxAmount) {
       return {
         valid: false,
-        error: `Retail applications cannot exceed ₹${configuredMaxAmount.toLocaleString('en-IN')} (maximum ${maxLotsAllowed} lot${maxLotsAllowed > 1 ? 's' : ''}).`,
+        error: `${label} cannot exceed ₹${configuredMaxAmount.toLocaleString('en-IN')} (maximum ${maxLotsAllowed} lot${maxLotsAllowed > 1 ? 's' : ''}).`,
         maxLots: maxLotsAllowed,
         maxAmount: configuredMaxAmount,
         minLots: minLotsRequired,
@@ -344,32 +365,6 @@ export function validateCategoryBid({
     return {
       valid: true,
       maxLots: maxLotsAllowed,
-      maxAmount: configuredMaxAmount,
-      minLots: minLotsRequired,
-    };
-  }
-
-  // 3. Shareholder Category Validation
-  if (normCategory === 'SHAREHOLDER') {
-    // If backend defines maxAmount for shareholder category, use it; otherwise standard SEBI ceiling is ₹2,00,000 for retail shareholder (UPI mandate limit ₹5,00,000)
-    const configuredMaxAmount =
-      categoryConfig?.maxAmount != null ? Number(categoryConfig.maxAmount) : 200000;
-    const configuredMaxLots =
-      categoryConfig?.maxLots || Math.max(minLotsRequired, Math.floor(configuredMaxAmount / lotCost));
-
-    if (bidAmount > configuredMaxAmount) {
-      return {
-        valid: false,
-        error: `Shareholder quota applications cannot exceed ₹${configuredMaxAmount.toLocaleString('en-IN')} (maximum ${configuredMaxLots} lot${configuredMaxLots > 1 ? 's' : ''}).`,
-        maxLots: configuredMaxLots,
-        maxAmount: configuredMaxAmount,
-        minLots: minLotsRequired,
-      };
-    }
-
-    return {
-      valid: true,
-      maxLots: configuredMaxLots,
       maxAmount: configuredMaxAmount,
       minLots: minLotsRequired,
     };
@@ -438,19 +433,20 @@ export function getCategoryLotLimits({
     categoryConfig?.minLots && categoryConfig.minLots > 0
       ? categoryConfig.minLots
       : 1;
+  const defaultSegmentLots = isSme ? Math.max(minLotsRequired, 2) : minLotsRequired;
 
   if (safeUnitPrice <= 0 || safeLotSize <= 0) {
     return {
       minLots: minLotsRequired,
-      maxLots: minLotsRequired,
-      defaultLots: minLotsRequired,
+      maxLots: defaultSegmentLots,
+      defaultLots: defaultSegmentLots,
       lotSize: Math.max(0, safeLotSize),
       unitPrice: Math.max(0, safeUnitPrice),
       lotCost: 0,
       minAmount: 0,
       maxAmount: 0,
       hasValidLotData: false,
-      options: [minLotsRequired],
+      options: [defaultSegmentLots],
       errorMessage: 'Lot size or price band is unavailable for this IPO.',
     };
   }
@@ -491,42 +487,16 @@ export function getCategoryLotLimits({
     };
   }
 
-  if (normCategory === 'SHAREHOLDER') {
-    const configuredMaxAmount =
-      categoryConfig?.maxAmount != null ? Number(categoryConfig.maxAmount) : 200000;
-    const configuredMaxLots =
-      categoryConfig?.maxLots ||
-      (categoryConfig?.maxShares && safeLotSize > 0
-        ? Math.floor(Number(categoryConfig.maxShares) / safeLotSize)
-        : Math.max(minLotsRequired, Math.floor(configuredMaxAmount / lotCost)));
-    const maxLots = Math.max(minLotsRequired, configuredMaxLots);
-
-    const options: number[] = [];
-    for (let l = minLotsRequired; l <= maxLots; l++) {
-      options.push(l);
-    }
-
-    return {
-      minLots: minLotsRequired,
-      maxLots,
-      defaultLots: minLotsRequired,
-      lotSize: safeLotSize,
-      unitPrice: safeUnitPrice,
-      lotCost,
-      minAmount: minLotsRequired * lotCost,
-      maxAmount: maxLots * lotCost,
-      hasValidLotData: true,
-      options: options.length > 0 ? options : [minLotsRequired],
-    };
-  }
-
-  // RETAIL
+  // SHAREHOLDER or RETAIL
   const configuredMaxAmount =
     categoryConfig?.maxAmount != null ? Number(categoryConfig.maxAmount) : 200000;
   const configuredMaxLots =
     categoryConfig?.maxLots ||
-    Math.max(minLotsRequired, Math.floor(configuredMaxAmount / lotCost));
-  const maxLots = Math.max(minLotsRequired, configuredMaxLots);
+    (normCategory === 'SHAREHOLDER' && categoryConfig?.maxShares && safeLotSize > 0
+      ? Math.floor(Number(categoryConfig.maxShares) / safeLotSize)
+      : Math.max(defaultSegmentLots, Math.floor(configuredMaxAmount / lotCost)));
+  const maxLots = Math.max(defaultSegmentLots, configuredMaxLots);
+  const resolvedDefaultLots = Math.min(maxLots, defaultSegmentLots);
 
   const options: number[] = [];
   for (let l = minLotsRequired; l <= maxLots; l++) {
@@ -536,13 +506,13 @@ export function getCategoryLotLimits({
   return {
     minLots: minLotsRequired,
     maxLots,
-    defaultLots: minLotsRequired,
+    defaultLots: resolvedDefaultLots,
     lotSize: safeLotSize,
     unitPrice: safeUnitPrice,
     lotCost,
     minAmount: minLotsRequired * lotCost,
     maxAmount: maxLots * lotCost,
     hasValidLotData: true,
-    options: options.length > 0 ? options : [minLotsRequired],
+    options: options.length > 0 ? options : [resolvedDefaultLots],
   };
 }

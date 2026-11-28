@@ -19,6 +19,7 @@ import { Feather } from '@expo/vector-icons';
 import { useFonts } from 'expo-font';
 import { Stack, useRouter } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
+import { enableFreeze } from 'react-native-screens';
 import { DBProvider, useDB } from '@/context/DBContext';
 import { AuthProvider, useAuth } from '@/context/AuthContext';
 import { ThemeProvider, useTheme } from '@/context/ThemeContext';
@@ -34,6 +35,7 @@ import {
   setupNotificationResponseListener,
 } from '@/services/notifications/notificationEngine';
 
+enableFreeze(true);
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
 const queryClient = new QueryClient();

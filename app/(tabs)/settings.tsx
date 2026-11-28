@@ -2,6 +2,7 @@ import React, { useState, useRef, useEffect, useCallback } from 'react';
 import {
   Animated,
   Image,
+  InteractionManager,
   Platform,
   ScrollView,
   StyleSheet,
@@ -226,47 +227,52 @@ export default function SettingsScreen() {
   useFocusEffect(
     useCallback(() => {
       let isMounted = true;
-      safeAsyncStorage.getItem('@ipovault_username').then((stored) => {
+      const interactionTask = InteractionManager.runAfterInteractions(() => {
         if (!isMounted) return;
-        if (stored && stored.trim()) {
-          setUsernameStr(stored.trim());
-          if (!showEditProfileModalRef.current) {
-            setEditNameInput(stored.trim());
+        safeAsyncStorage.getItem('@ipovault_username').then((stored) => {
+          if (!isMounted) return;
+          if (stored && stored.trim()) {
+            const nextName = stored.trim();
+            setUsernameStr((prev) => (prev === nextName ? prev : nextName));
+            if (!showEditProfileModalRef.current) {
+              setEditNameInput((prev) => (prev === nextName ? prev : nextName));
+            }
+          } else {
+            const fallback =
+              (authUserRef.current?.displayName && authUserRef.current.displayName.trim()) ||
+              defaultDisplayNameRef.current;
+            setUsernameStr((prev) => (prev === fallback ? prev : fallback));
+            if (!showEditProfileModalRef.current) {
+              setEditNameInput((prev) => (prev === fallback ? prev : fallback));
+            }
           }
-        } else {
-          const fallback =
-            (authUserRef.current?.displayName && authUserRef.current.displayName.trim()) ||
-            defaultDisplayNameRef.current;
-          setUsernameStr(fallback);
-          if (!showEditProfileModalRef.current) {
-            setEditNameInput(fallback);
-          }
-        }
-      });
-      safeAsyncStorage.getItem('@ipovault_avatar_uri').then((stored) => {
-        if (!isMounted) return;
-        if (stored && isCustomAvatarUrl(stored)) {
-          setAvatarUri(stored.trim());
-        } else if (authUserRef.current?.photoURL && isCustomAvatarUrl(authUserRef.current.photoURL)) {
-          setAvatarUri(authUserRef.current.photoURL.trim());
-        } else {
-          setAvatarUri(null);
-        }
-      });
-      getNotificationPreferences().then((prefs) => {
-        if (!isMounted) return;
-        setIpoUpdates(prefs.ipoUpdates);
-        setAllotmentResults(prefs.allotmentResults);
-        setPriceAlerts(prefs.priceAlerts);
-        setAppUpdates(prefs.appUpdates);
-        setNotificationSound(prefs.sound);
+        });
+        safeAsyncStorage.getItem('@ipovault_avatar_uri').then((stored) => {
+          if (!isMounted) return;
+          const nextAvatar =
+            stored && isCustomAvatarUrl(stored)
+              ? stored.trim()
+              : authUserRef.current?.photoURL && isCustomAvatarUrl(authUserRef.current.photoURL)
+              ? authUserRef.current.photoURL.trim()
+              : null;
+          setAvatarUri((prev) => (prev === nextAvatar ? prev : nextAvatar));
+        });
+        getNotificationPreferences().then((prefs) => {
+          if (!isMounted) return;
+          setIpoUpdates((prev) => (prev === prefs.ipoUpdates ? prev : prefs.ipoUpdates));
+          setAllotmentResults((prev) => (prev === prefs.allotmentResults ? prev : prefs.allotmentResults));
+          setPriceAlerts((prev) => (prev === prefs.priceAlerts ? prev : prefs.priceAlerts));
+          setAppUpdates((prev) => (prev === prefs.appUpdates ? prev : prefs.appUpdates));
+          setNotificationSound((prev) => (prev === prefs.sound ? prev : prefs.sound));
+        });
       });
       return () => {
         isMounted = false;
-        setShowNotificationsSheet(false);
-        setShowPrivacySheet(false);
-        setShowTermsSheet(false);
-        setShowLicensesSheet(false);
+        interactionTask?.cancel?.();
+        setShowNotificationsSheet((prev) => (prev ? false : prev));
+        setShowPrivacySheet((prev) => (prev ? false : prev));
+        setShowTermsSheet((prev) => (prev ? false : prev));
+        setShowLicensesSheet((prev) => (prev ? false : prev));
         setShowEditProfileModal(false);
       };
     }, [])

@@ -453,6 +453,116 @@ export async function runIpoHubEtagSWRTests() {
       'Test 6.3',
       'Subsequent request omits If-None-Match cleanly when stored ETag is null',
     );
+
+    // -----------------------------------------------------------------------
+    // 7. Single IPO Detail In-Memory Cache + ETag (If-None-Match / 304)
+    // -----------------------------------------------------------------------
+    const detailV1 = makeBackendIpo({
+      id: 'ipo-detail-cache-1',
+      symbol: 'DETAILCACHE',
+      companyName: 'Detail Cache Ltd',
+      currentGmp: {
+        gmpAmount: 42,
+        gmpPercentage: 35,
+        estProfitPerLot: 4200,
+        observedAt: '2026-11-28T10:00:00.000Z',
+      },
+    });
+    const detailV2 = {
+      ...detailV1,
+      currentGmp: {
+        gmpAmount: 65,
+        gmpPercentage: 54,
+        estProfitPerLot: 6500,
+        observedAt: '2026-11-28T11:00:00.000Z',
+      },
+    };
+
+    let detailCallNum = 0;
+    const detailHeadersSeen: Array<string | undefined> = [];
+    global.fetch = (async (_url: string, init?: RequestInit) => {
+      detailCallNum++;
+      const headers = (init?.headers as Record<string, string>) || {};
+      detailHeadersSeen.push(headers['If-None-Match']);
+      if (detailCallNum === 1) {
+        return {
+          status: 200,
+          ok: true,
+          headers: { get: (n: string) => (n.toLowerCase() === 'etag' ? '"detail-v1"' : null) },
+          json: async () => ({ success: true, data: detailV1 }),
+        } as any;
+      }
+      if (detailCallNum === 2) {
+        return {
+          status: 304,
+          ok: false,
+          headers: { get: (n: string) => (n.toLowerCase() === 'etag' ? '"detail-v1"' : null) },
+          json: async () => ({}),
+        } as any;
+      }
+      if (detailCallNum === 3) {
+        return {
+          status: 200,
+          ok: true,
+          headers: { get: () => null },
+          json: async () => ({ success: true, data: detailV1 }),
+        } as any;
+      }
+      return {
+        status: 200,
+        ok: true,
+        headers: { get: (n: string) => (n.toLowerCase() === 'etag' ? '"detail-v2"' : null) },
+        json: async () => ({ success: true, data: detailV2 }),
+      } as any;
+    }) as any;
+
+    assert(
+      apiSvc.getCachedBackendIpoDetail('ipo-detail-cache-1') === null,
+      'Test 7.1',
+      'Uncached detail returns null synchronously before first fetch',
+    );
+
+    const d1 = await apiSvc.getBackendIpoDetailConditional('ipo-detail-cache-1');
+    const cachedAfterD1 = apiSvc.getCachedBackendIpoDetail('ipo-detail-cache-1');
+    const cachedBySymbol = apiSvc.getCachedBackendIpoDetail('DETAILCACHE');
+    assert(
+      !d1.notModified &&
+        d1.hasChanges &&
+        d1.etag === '"detail-v1"' &&
+        cachedAfterD1?.currentGmp?.gmpAmount === 42 &&
+        cachedBySymbol?.id === 'ipo-detail-cache-1',
+      'Test 7.2',
+      'First detail fetch populates in-memory cache by both id and symbol',
+    );
+
+    const d2 = await apiSvc.getBackendIpoDetailConditional('ipo-detail-cache-1');
+    assert(
+      detailHeadersSeen[1] === '"detail-v1"' &&
+        d2.notModified === true &&
+        d2.hasChanges === false &&
+        d2.item?.currentGmp?.gmpAmount === 42,
+      'Test 7.3',
+      'Revisit sends If-None-Match ETag and keeps cached detail untouched on 304',
+    );
+
+    const d3 = await apiSvc.getBackendIpoDetailConditional('ipo-detail-cache-1');
+    assert(
+      d3.notModified === false &&
+        d3.hasChanges === false &&
+        d3.item?.currentGmp?.gmpAmount === 42,
+      'Test 7.4',
+      'Identical 200 OK payload reports hasChanges=false to prevent UI flicker',
+    );
+
+    const d4 = await apiSvc.getBackendIpoDetailConditional('ipo-detail-cache-1');
+    assert(
+      d4.notModified === false &&
+        d4.hasChanges === true &&
+        d4.item?.currentGmp?.gmpAmount === 65 &&
+        apiSvc.getCachedBackendIpoDetail('ipo-detail-cache-1')?.currentGmp?.gmpAmount === 65,
+      'Test 7.5',
+      'Updated backend detail reports hasChanges=true and refreshes in-memory cache',
+    );
   } finally {
     global.fetch = originalFetch;
     rawDb.close();

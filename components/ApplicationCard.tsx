@@ -64,7 +64,11 @@ export const ApplicationCard = React.memo(function ApplicationCard({
   const pan = useRef(new Animated.ValueXY()).current;
 
   const isFav = app.is_favorite === 1;
-  const showFavStar = app.status !== 'Applied' && app.status !== 'Mandate Approved' && app.status !== 'Not Allotted';
+  const showFavStar =
+    Boolean(onToggleFavorite) &&
+    app.status !== 'Applied' &&
+    app.status !== 'Mandate Approved' &&
+    app.status !== 'Not Allotted';
 
   // Values calculation
   const isAllottedState =

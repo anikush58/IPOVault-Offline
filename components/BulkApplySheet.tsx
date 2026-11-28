@@ -43,6 +43,7 @@ import {
   getCategoryLotLimits,
   CategoryLotLimits,
   resolveIpoLotSize,
+  isSmeIpo,
 } from '@/utils/ipoCategoryUtils';
 
 function parseDateOnly(dateStr?: string | null): string | null {
@@ -454,7 +455,7 @@ export function BulkApplySheet({ visible, onClose }: Props) {
       category: bulkCategory,
       unitPrice: selectedIPO.buy_price,
       lotSize: resolveIpoLotSize(selectedIPO, bulkCategory),
-      isSme: selectedIPO.issue_type === 'SME',
+      isSme: isSmeIpo(selectedIPO),
       categoryConfig: currentCategoryConfig,
     });
   }, [selectedIPO, bulkCategory, currentCategoryConfig]);
@@ -499,7 +500,7 @@ export function BulkApplySheet({ visible, onClose }: Props) {
     // Validate bid parameters for the chosen category
     const unitPrice = selectedIPO.buy_price;
     const lotQty = resolveIpoLotSize(selectedIPO, bulkCategory);
-    const isSme = selectedIPO.issue_type === 'SME';
+    const isSme = isSmeIpo(selectedIPO);
     const val = validateCategoryBid({
       category: bulkCategory,
       lots: bulkLots,
@@ -744,9 +745,9 @@ export function BulkApplySheet({ visible, onClose }: Props) {
             showsVerticalScrollIndicator={true}
             keyboardShouldPersistTaps="handled"
           >
-            {/* 1. SELECT IPO */}
+            {/* SELECT IPO */}
             <View>
-              <Text style={[styles.stepLabel, { color: colors.mutedForeground }]}>1. SELECT IPO</Text>
+              <Text style={[styles.stepLabel, { color: colors.mutedForeground }]}>IPO</Text>
               <TouchableOpacity
                 onPress={handleOpenIPOPicker}
                 style={[
@@ -960,9 +961,9 @@ export function BulkApplySheet({ visible, onClose }: Props) {
               )}
             </View>
 
-            {/* 2. BANK & PAYMENT METHOD */}
+            {/* PAYMENT */}
             <View>
-              <Text style={[styles.stepLabel, { color: colors.mutedForeground }]}>2. BANK & PAYMENT METHOD</Text>
+              <Text style={[styles.stepLabel, { color: colors.mutedForeground }]}>PAYMENT</Text>
               <View style={{ flexDirection: 'row', gap: 10 }}>
                 <TouchableOpacity
                   onPress={handleOpenBankPicker}
@@ -1014,11 +1015,11 @@ export function BulkApplySheet({ visible, onClose }: Props) {
               </View>
             </View>
 
-            {/* 3. SELECT APPLICANTS */}
+            {/* SELECT APPLICANTS */}
             <View>
               <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
                 <Text style={[styles.stepLabel, { color: colors.mutedForeground, marginBottom: 0 }]}>
-                  3. SELECT APPLICANTS ({selectedUserIds.size} Selected)
+                  SELECT APPLICANTS ({selectedUserIds.size} Selected)
                 </Text>
                 <TouchableOpacity onPress={toggleSelectAllUsers} activeOpacity={0.7} style={{ minHeight: 44, justifyContent: 'center', paddingHorizontal: 4 }}>
                   <Text style={{ fontSize: 13, fontFamily: 'GoogleSansFlex_700Bold', color: colors.foreground }}>

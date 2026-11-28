@@ -244,7 +244,7 @@ export default function ProDetailsScreen() {
         contentContainerStyle={{
           paddingHorizontal: DesignSystem.spacing.lg,
           paddingTop: topPad + 60 + DesignSystem.spacing.sm,
-          paddingBottom: insets.bottom + DesignSystem.spacing.section,
+          paddingBottom: Math.max(insets.bottom, 16) + 96,
         }}
       >
         {/* ── EDITORIAL INTRO ── */}
@@ -480,19 +480,7 @@ export default function ProDetailsScreen() {
           </View>
         )}
 
-        {/* ── PRIMARY CTA + RESTORE PURCHASES ── */}
-        <TouchableOpacity
-          activeOpacity={0.85}
-          onPress={handlePrimaryCta}
-          style={[styles.primaryCtaBtn, { backgroundColor: colors.primary }]}
-        >
-          <Text style={[styles.primaryCtaText, { color: colors.primaryForeground }]}>
-            {isUserPro
-              ? 'IPOVault Pro Active'
-              : `Upgrade to Pro • ₹${activePlan.priceInr.toLocaleString('en-IN')}`}
-          </Text>
-        </TouchableOpacity>
-
+        {/* ── RESTORE PURCHASES ── */}
         <TouchableOpacity
           activeOpacity={0.75}
           onPress={handleRestorePurchases}
@@ -518,6 +506,30 @@ export default function ProDetailsScreen() {
           </Text>
         </View>
       </Animated.ScrollView>
+
+      {/* ── STICKY BOTTOM PRIMARY CTA ── */}
+      <View
+        style={[
+          styles.stickyFooter,
+          {
+            backgroundColor: isDark ? 'rgba(9, 10, 15, 0.95)' : 'rgba(255, 255, 255, 0.95)',
+            borderTopColor: colors.border,
+            paddingBottom: Math.max(insets.bottom, 16),
+          },
+        ]}
+      >
+        <TouchableOpacity
+          activeOpacity={0.85}
+          onPress={handlePrimaryCta}
+          style={[styles.primaryCtaBtn, { backgroundColor: colors.primary }]}
+        >
+          <Text style={[styles.primaryCtaText, { color: colors.primaryForeground }]}>
+            {isUserPro
+              ? 'IPOVault Pro Active'
+              : `Upgrade to Pro • ₹${activePlan.priceInr.toLocaleString('en-IN')}`}
+          </Text>
+        </TouchableOpacity>
+      </View>
     </View>
   );
 }
@@ -733,12 +745,20 @@ const styles = StyleSheet.create({
   },
 
   // CTAs
+  stickyFooter: {
+    position: 'absolute',
+    bottom: 0,
+    left: 0,
+    right: 0,
+    paddingHorizontal: DesignSystem.spacing.lg,
+    paddingTop: 12,
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
   primaryCtaBtn: {
     height: 48,
     borderRadius: 12,
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: 8,
   },
   primaryCtaText: {
     fontSize: 15,

@@ -31,12 +31,28 @@ export interface ConditionalIpoListResult {
   items: BackendIpo[];
 }
 
+export interface ConditionalIpoDetailResult {
+  notModified: boolean;
+  hasChanges: boolean;
+  etag: string | null;
+  item: BackendIpo | null;
+}
+
+interface DetailCacheEntry {
+  data: BackendIpo;
+  etag: string | null;
+  fingerprint: string;
+  fetchedAt: number;
+}
+
 export class BackendIpoApiService {
   private apiClient: ApiClient;
   private inFlightListRequest: Promise<BackendIpo[]> | null = null;
   private inMemoryListCache: { data: BackendIpo[]; timestamp: number } | null = null;
   private inFlightAllotmentOutRequest: Promise<BackendIpo[]> | null = null;
   private inMemoryAllotmentOutCache: { data: BackendIpo[]; timestamp: number } | null = null;
+  private detailCache = new Map<string, DetailCacheEntry>();
+  private inFlightDetailRequests = new Map<string, Promise<ConditionalIpoDetailResult>>();
   private readonly CACHE_TTL_MS = 60 * 1000; // 60s memory cache
 
   constructor(baseUrl?: string) {
@@ -55,6 +71,16 @@ export class BackendIpoApiService {
 
   public getCachedAllotmentOutIpos(): BackendIpo[] | null {
     return this.inMemoryAllotmentOutCache?.data || null;
+  }
+
+  /**
+   * Synchronously returns a previously fetched IPO detail record if cached in memory.
+   */
+  public getCachedBackendIpoDetail(idOrSymbol?: string | null): BackendIpo | null {
+    if (!idOrSymbol) return null;
+    const key = String(idOrSymbol).trim();
+    if (!key) return null;
+    return this.detailCache.get(key)?.data ?? null;
   }
 
   public async listAllotmentOutIpos(
@@ -410,13 +436,102 @@ export class BackendIpoApiService {
     return deduplicated.map(normalizeBackendIpo);
   }
 
+  /**
+   * Fetches a single IPO detail conditionally using ETag (`If-None-Match`) and an in-memory cache.
+   * Returns cached data immediately on HTTP 304 and reports whether the payload changed.
+   */
+  public async getBackendIpoDetailConditional(
+    idOrSymbol: string,
+    options?: { forceRefresh?: boolean },
+  ): Promise<ConditionalIpoDetailResult> {
+    const key = String(idOrSymbol || '').trim();
+    if (!key) {
+      return { notModified: false, hasChanges: false, etag: null, item: null };
+    }
+
+    const existing = this.detailCache.get(key);
+    if (!options?.forceRefresh) {
+      const inFlight = this.inFlightDetailRequests.get(key);
+      if (inFlight) {
+        return inFlight;
+      }
+    }
+
+    const requestPromise = (async (): Promise<ConditionalIpoDetailResult> => {
+      const customHeaders =
+        !options?.forceRefresh && existing?.etag
+          ? { 'If-None-Match': existing.etag }
+          : undefined;
+
+      const res = await this.apiClient.getConditional<BackendIpo>(
+        `${ENDPOINTS.IPOS}/${key}`,
+        undefined,
+        customHeaders,
+      );
+
+      if (res.notModified) {
+        if (existing) {
+          existing.fetchedAt = Date.now();
+          if (res.etag) existing.etag = res.etag;
+        }
+        return {
+          notModified: true,
+          hasChanges: false,
+          etag: res.etag || existing?.etag || null,
+          item: existing?.data || null,
+        };
+      }
+
+      const rawItem = res.response?.data;
+      if (!rawItem) {
+        return {
+          notModified: false,
+          hasChanges: false,
+          etag: res.etag || existing?.etag || null,
+          item: existing?.data || null,
+        };
+      }
+
+      const normalized = normalizeBackendIpo(rawItem);
+      const fingerprint = JSON.stringify(normalized);
+      const hasChanges = !existing || existing.fingerprint !== fingerprint;
+      const entry: DetailCacheEntry = {
+        data: normalized,
+        etag: res.etag ?? existing?.etag ?? null,
+        fingerprint,
+        fetchedAt: Date.now(),
+      };
+
+      this.detailCache.set(key, entry);
+      if (normalized.id) {
+        this.detailCache.set(normalized.id, entry);
+      }
+      if (normalized.symbol) {
+        this.detailCache.set(normalized.symbol, entry);
+      }
+
+      return {
+        notModified: false,
+        hasChanges,
+        etag: entry.etag,
+        item: normalized,
+      };
+    })().finally(() => {
+      if (this.inFlightDetailRequests.get(key) === requestPromise) {
+        this.inFlightDetailRequests.delete(key);
+      }
+    });
+
+    this.inFlightDetailRequests.set(key, requestPromise);
+    return requestPromise;
+  }
+
   public async getBackendIpoDetail(
     idOrSymbol: string,
+    options?: { forceRefresh?: boolean },
   ): Promise<BackendIpo | null> {
-    const res = await this.apiClient.get<BackendIpo>(
-      `${ENDPOINTS.IPOS}/${idOrSymbol}`,
-    );
-    return res.data ? normalizeBackendIpo(res.data) : null;
+    const res = await this.getBackendIpoDetailConditional(idOrSymbol, options);
+    return res.item;
   }
 }
 

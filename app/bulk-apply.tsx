@@ -41,6 +41,7 @@ import { isCustomAvatarUrl } from '@/utils/avatarUtils';
 import { safeAsyncStorage } from '@/utils/safeAsyncStorage';
 import { useProGate } from '@/hooks/useProGate';
 import { ProGateSheet } from '@/components/gates/ProGateSheet';
+import { ApplicationSuccessModal } from '@/components/ApplicationSuccessModal';
 import {
   IpoCategory,
   CATEGORY_OPTIONS,
@@ -49,6 +50,7 @@ import {
   getCategoryLotLimits,
   CategoryLotLimits,
   resolveIpoLotSize,
+  isSmeIpo,
 } from '@/utils/ipoCategoryUtils';
 
 export interface BulkIPOOption {
@@ -454,7 +456,7 @@ function BulkApplyScreenContent() {
       category: bulkCategory,
       unitPrice: selectedIPO.buy_price,
       lotSize: resolveIpoLotSize(selectedIPO, bulkCategory),
-      isSme: selectedIPO.issue_type === 'SME',
+      isSme: isSmeIpo(selectedIPO),
       categoryConfig: currentCategoryConfig,
     });
   }, [selectedIPO, bulkCategory, currentCategoryConfig]);
@@ -494,7 +496,7 @@ function BulkApplyScreenContent() {
     // Category-specific bid validation
     const unitPrice = selectedIPO.buy_price;
     const lotQty = resolveIpoLotSize(selectedIPO, bulkCategory);
-    const isSme = selectedIPO.issue_type === 'SME';
+    const isSme = isSmeIpo(selectedIPO);
     const val = validateCategoryBid({
       category: bulkCategory,
       lots: bulkLots,
@@ -617,70 +619,10 @@ function BulkApplyScreenContent() {
         scrollEventThrottle={16}
         keyboardShouldPersistTaps="handled"
       >
-        {/* Step Progress Visual Tracker */}
-        <AnimatedEntrance delay={0} distance={10}>
-          <View style={[styles.stepBar, { backgroundColor: colors.card, borderColor: colors.border }]}>
-            <View style={styles.stepItem}>
-              <View style={[styles.stepCircle, { backgroundColor: selectedIPO ? '#10B981' : colors.primary }]}>
-                {selectedIPO ? (
-                  <Feather name="check" size={13} color="#FFFFFF" />
-                ) : (
-                  <Text style={styles.stepNumText}>1</Text>
-                )}
-              </View>
-              <Text style={[styles.stepText, { color: colors.foreground }]}>Select IPO</Text>
-            </View>
-
-            <View style={[styles.stepLine, { backgroundColor: selectedIPO ? colors.primary : colors.border }]} />
-
-            <View style={styles.stepItem}>
-              <View
-                style={[
-                  styles.stepCircle,
-                  {
-                    backgroundColor: bulkBankName || bulkUPIApp ? '#10B981' : (selectedIPO ? colors.primary : colors.surface),
-                    borderColor: colors.border,
-                    borderWidth: bulkBankName || bulkUPIApp || selectedIPO ? 0 : 1,
-                  },
-                ]}
-              >
-                {bulkBankName || bulkUPIApp ? (
-                  <Feather name="check" size={13} color="#FFFFFF" />
-                ) : (
-                  <Text style={[styles.stepNumText, { color: selectedIPO ? '#FFFFFF' : colors.mutedForeground }]}>2</Text>
-                )}
-              </View>
-              <Text style={[styles.stepText, { color: selectedIPO ? colors.foreground : colors.mutedForeground }]}>Mandate</Text>
-            </View>
-
-            <View style={[styles.stepLine, { backgroundColor: selectedUserIds.size > 0 ? colors.primary : colors.border }]} />
-
-            <View style={styles.stepItem}>
-              <View
-                style={[
-                  styles.stepCircle,
-                  {
-                    backgroundColor: selectedUserIds.size > 0 ? '#10B981' : colors.surface,
-                    borderColor: colors.border,
-                    borderWidth: selectedUserIds.size > 0 ? 0 : 1,
-                  },
-                ]}
-              >
-                {selectedUserIds.size > 0 ? (
-                  <Feather name="check" size={13} color="#FFFFFF" />
-                ) : (
-                  <Text style={[styles.stepNumText, { color: colors.mutedForeground }]}>3</Text>
-                )}
-              </View>
-              <Text style={[styles.stepText, { color: selectedUserIds.size > 0 ? colors.foreground : colors.mutedForeground }]}>Applicants</Text>
-            </View>
-          </View>
-        </AnimatedEntrance>
-
-        {/* SECTION 1: TARGET IPO */}
+        {/* SECTION 1: IPO */}
         <AnimatedEntrance delay={40} distance={12}>
           <View style={styles.sectionHeaderRow}>
-            <Text style={[styles.sectionEyebrow, { color: colors.mutedForeground }]}>STEP 1 · TARGET IPO</Text>
+            <Text style={[styles.sectionEyebrow, { color: colors.mutedForeground }]}>IPO</Text>
             {selectedIPO && (
               <TouchableOpacity
                 onPress={() => setShowIPOPicker(true)}
@@ -969,10 +911,10 @@ function BulkApplyScreenContent() {
           )}
         </AnimatedEntrance>
 
-        {/* SECTION 2: PAYMENT & MANDATE CONFIG */}
+        {/* SECTION 2: PAYMENT */}
         <AnimatedEntrance delay={80} distance={12}>
           <View style={[styles.sectionHeaderRow, { marginTop: 20 }]}>
-            <Text style={[styles.sectionEyebrow, { color: colors.mutedForeground }]}>STEP 2 · PAYMENT & MANDATE</Text>
+            <Text style={[styles.sectionEyebrow, { color: colors.mutedForeground }]}>PAYMENT</Text>
           </View>
 
           <View style={styles.mandateRow}>
@@ -1036,7 +978,7 @@ function BulkApplyScreenContent() {
         <AnimatedEntrance delay={120} distance={12}>
           <View style={[styles.sectionHeaderRow, { marginTop: 22 }]}>
             <Text style={[styles.sectionEyebrow, { color: colors.mutedForeground }]}>
-              STEP 3 · APPLICANTS ({selectedUserIds.size} / {filteredUsers.length} SELECTED)
+              APPLICANTS ({selectedUserIds.size} / {filteredUsers.length} SELECTED)
             </Text>
             {filteredUsers.length > 0 && (
               <TouchableOpacity
@@ -1112,7 +1054,7 @@ function BulkApplyScreenContent() {
 
               <View style={styles.summaryRowsContainer}>
                 <View style={styles.summaryRow}>
-                  <Text style={[styles.summaryLabel, { color: colors.mutedForeground }]}>Target IPO</Text>
+                  <Text style={[styles.summaryLabel, { color: colors.mutedForeground }]}>IPO</Text>
                   <Text style={[styles.summaryVal, { color: colors.foreground }]}>{selectedIPO.ipo_name}</Text>
                 </View>
                 <View style={styles.summaryRow}>
@@ -1449,102 +1391,15 @@ function BulkApplyScreenContent() {
       </Modal>
 
       {/* ── Submission Success Modal ── */}
-      <Modal
+      <ApplicationSuccessModal
         visible={showSuccessModal}
-        transparent
-        animationType="fade"
-        onRequestClose={handleSuccessDone}
-      >
-        <View style={styles.centerModalOverlay}>
-          <Pressable style={styles.backdropDismiss} onPress={handleSuccessDone} />
-          <View style={[styles.successCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
-            {/* Success Icon Halo */}
-            <View style={[styles.successIconHalo, { backgroundColor: isDark ? 'rgba(16, 185, 129, 0.16)' : '#DCFCE7' }]}>
-              <View style={styles.successIconCircle}>
-                <Feather name="check" size={28} color="#FFFFFF" />
-              </View>
-            </View>
-
-            {/* Title & Subtitle */}
-            <Text style={[styles.successTitle, { color: colors.foreground }]}>
-              Applications Recorded
-            </Text>
-            <Text style={[styles.successSubtitle, { color: colors.mutedForeground }]}>
-              Successfully recorded <Text style={{ color: colors.foreground, fontFamily: 'GoogleSansFlex_700Bold' }}>{submittedCount}</Text> {submittedCount === 1 ? 'application' : 'applications'} locally for
-            </Text>
-            <Text style={[styles.successIpoName, { color: colors.primary }]} numberOfLines={2}>
-              {submittedIpoName}
-            </Text>
-
-            {alreadyActiveCount > 0 && (
-              <View style={[styles.alreadyActiveBox, { backgroundColor: isDark ? 'rgba(59, 130, 246, 0.12)' : '#EFF6FF', borderColor: isDark ? 'rgba(59, 130, 246, 0.25)' : '#BFDBFE' }]}>
-                <Feather name="info" size={13} color="#3B82F6" />
-                <Text style={[styles.alreadyActiveText, { color: isDark ? '#93C5FD' : '#1D4ED8' }]}>
-                  {alreadyActiveCount} applicant(s) already had active applications and were preserved.
-                </Text>
-              </View>
-            )}
-
-            {/* Quick Stat Summary Badge */}
-            <View style={[styles.successStatsBox, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-              <View style={styles.successStatItem}>
-                <Text style={[styles.successStatVal, { color: colors.foreground }]}>{submittedCount}</Text>
-                <Text style={[styles.successStatLabel, { color: colors.mutedForeground }]}>Applicants</Text>
-              </View>
-              <View style={[styles.successStatDivider, { backgroundColor: colors.border }]} />
-              <View style={styles.successStatItem}>
-                <Text style={[styles.successStatVal, { color: colors.foreground }]}>{submittedLots}</Text>
-                <Text style={[styles.successStatLabel, { color: colors.mutedForeground }]}>Total Lots</Text>
-              </View>
-              <View style={[styles.successStatDivider, { backgroundColor: colors.border }]} />
-              <View style={styles.successStatItem}>
-                <Text style={[styles.successStatVal, { color: colors.foreground }]}>{formatCurrency(submittedAmount)}</Text>
-                <Text style={[styles.successStatLabel, { color: colors.mutedForeground }]}>Total Value</Text>
-              </View>
-            </View>
-
-            {/* Prominent Local Application Notice */}
-            <View
-              style={[
-                styles.prominentNoticeBox,
-                {
-                  backgroundColor: isDark ? 'rgba(245, 158, 11, 0.12)' : '#FFFBEB',
-                  borderColor: isDark ? 'rgba(245, 158, 11, 0.32)' : '#FDE68A',
-                },
-              ]}
-            >
-              <View style={styles.prominentNoticeHeader}>
-                <Feather name="alert-circle" size={15} color={isDark ? '#FBBF24' : '#D97706'} />
-                <Text
-                  style={[
-                    styles.prominentNoticeTitle,
-                    { color: isDark ? '#FCD34D' : '#B45309' },
-                  ]}
-                >
-                  Local Application Only
-                </Text>
-              </View>
-              <Text
-                style={[
-                  styles.prominentNoticeBody,
-                  { color: isDark ? '#FDE68A' : '#92400E' },
-                ]}
-              >
-                This application is recorded locally on your device for tracking. It does not place an official bid on the stock exchange. Please apply through your broker or bank ASBA and approve the UPI mandate.
-              </Text>
-            </View>
-
-            {/* Done CTA */}
-            <TouchableOpacity
-              activeOpacity={0.85}
-              onPress={handleSuccessDone}
-              style={[styles.successDoneBtn, { backgroundColor: colors.primary }]}
-            >
-              <Text style={[styles.successDoneBtnText, { color: colors.primaryForeground }]}>Done</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      </Modal>
+        submittedCount={submittedCount}
+        submittedIpoName={submittedIpoName}
+        submittedLots={submittedLots}
+        submittedAmount={submittedAmount}
+        alreadyActiveCount={alreadyActiveCount}
+        onDone={handleSuccessDone}
+      />
 
       <ProGateSheet
         visible={isGateVisible}
@@ -1562,45 +1417,6 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     paddingHorizontal: 16,
-  },
-
-  // Step Progress
-  stepBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    borderRadius: 20,
-    borderWidth: 1,
-    marginBottom: 16,
-  },
-  stepItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  stepCircle: {
-    width: 22,
-    height: 22,
-    borderRadius: 11,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  stepNumText: {
-    fontSize: 11,
-    fontFamily: 'GoogleSansFlex_700Bold',
-    color: '#FFFFFF',
-  },
-  stepText: {
-    fontSize: 12.5,
-    fontFamily: 'GoogleSansFlex_600SemiBold',
-  },
-  stepLine: {
-    flex: 1,
-    height: 2,
-    marginHorizontal: 8,
-    borderRadius: 1,
   },
 
   // Section Headers
@@ -2248,143 +2064,6 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontFamily: 'GoogleSansFlex_400Regular',
     flex: 1,
-  },
-  // Success Modal
-  successCard: {
-    width: '100%',
-    maxWidth: 360,
-    borderRadius: 24,
-    borderWidth: 1,
-    padding: 24,
-    alignItems: 'center',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 10 },
-    shadowOpacity: 0.25,
-    shadowRadius: 20,
-    elevation: 10,
-  },
-  successIconHalo: {
-    width: 72,
-    height: 72,
-    borderRadius: 36,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 16,
-  },
-  successIconCircle: {
-    width: 50,
-    height: 50,
-    borderRadius: 25,
-    backgroundColor: '#10B981',
-    alignItems: 'center',
-    justifyContent: 'center',
-    shadowColor: '#10B981',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.35,
-    shadowRadius: 8,
-    elevation: 4,
-  },
-  successTitle: {
-    fontSize: 20,
-    fontFamily: 'GoogleSansFlex_700Bold',
-    textAlign: 'center',
-    marginBottom: 6,
-  },
-  successSubtitle: {
-    fontSize: 13,
-    fontFamily: 'GoogleSansFlex_400Regular',
-    textAlign: 'center',
-    lineHeight: 18,
-  },
-  successIpoName: {
-    fontSize: 15,
-    fontFamily: 'GoogleSansFlex_700Bold',
-    textAlign: 'center',
-    marginTop: 2,
-    marginBottom: 16,
-  },
-  alreadyActiveBox: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 8,
-    borderWidth: 1,
-    marginBottom: 14,
-    width: '100%',
-  },
-  alreadyActiveText: {
-    fontSize: 11,
-    fontFamily: 'GoogleSansFlex_500Medium',
-    flex: 1,
-  },
-  successStatsBox: {
-    width: '100%',
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-around',
-    borderRadius: 14,
-    borderWidth: 1,
-    paddingVertical: 12,
-    paddingHorizontal: 8,
-    marginBottom: 14,
-  },
-  successStatItem: {
-    flex: 1,
-    alignItems: 'center',
-  },
-  successStatVal: {
-    fontSize: 14,
-    fontFamily: 'GoogleSansFlex_700Bold',
-  },
-  successStatLabel: {
-    fontSize: 10,
-    fontFamily: 'GoogleSansFlex_500Medium',
-    marginTop: 2,
-  },
-  successStatDivider: {
-    width: 1,
-    height: 24,
-  },
-  prominentNoticeBox: {
-    width: '100%',
-    borderRadius: 14,
-    borderWidth: 1,
-    paddingVertical: 12,
-    paddingHorizontal: 14,
-    marginBottom: 20,
-  },
-  prominentNoticeHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    marginBottom: 5,
-  },
-  prominentNoticeTitle: {
-    fontSize: 12,
-    fontFamily: 'GoogleSansFlex_700Bold',
-    letterSpacing: 0.3,
-    textTransform: 'uppercase',
-  },
-  prominentNoticeBody: {
-    fontSize: 12,
-    fontFamily: 'GoogleSansFlex_500Medium',
-    lineHeight: 17,
-  },
-  successDoneBtn: {
-    width: '100%',
-    height: 48,
-    borderRadius: 9999,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-  },
-  successDoneBtnText: {
-    color: '#FFFFFF',
-    fontSize: 15,
-    fontFamily: 'GoogleSansFlex_700Bold',
   },
 });
 

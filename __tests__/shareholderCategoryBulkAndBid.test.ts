@@ -15,6 +15,7 @@ import {
   isShareholderCategoryAvailable,
   getIpoOfferCategories,
   getCategoryLotLimits,
+  isSmeIpo,
   CATEGORY_OPTIONS,
   IpoCategory,
 } from '../utils/ipoCategoryUtils';
@@ -400,9 +401,28 @@ function testCategoryLotLimits() {
     isSme: true,
   });
   assert(smeLimits.minLots === 1, 'SME Min Lots', 'SME minimum lots is 1');
-  assert(smeLimits.defaultLots === 1, 'SME Default Lots', 'SME default lots is 1');
+  assert(smeLimits.defaultLots === 2, 'SME Default Lots', 'SME default lots is 2');
   assert(smeLimits.maxLots === 2, 'SME Max Lots', 'SME maximum lots is 2 (2 lots = ₹2,00,000)');
   assert(smeLimits.options.length === 2 && smeLimits.options[0] === 1 && smeLimits.options[1] === 2, 'SME Options 1 and 2', 'Options permissible within ₹2L');
+
+  // 2b. Retail SME where 1 lot > ₹1L (2 lots = ₹2.5L should still default to 2 lots and validate)
+  const highSmeLimits = getCategoryLotLimits({
+    category: 'RETAIL',
+    unitPrice: 125,
+    lotSize: 1000,
+    isSme: true,
+  });
+  assert(highSmeLimits.defaultLots === 2, 'High-value SME Default Lots', 'SME default lots is always 2');
+  assert(highSmeLimits.maxLots === 2, 'High-value SME Max Lots', 'SME max lots allows 2-lot default');
+  const highSmeVal = validateCategoryBid({
+    category: 'RETAIL',
+    lots: 2,
+    unitPrice: 125,
+    lotSize: 1000,
+    isSme: true,
+  });
+  assert(highSmeVal.valid === true, 'High-value SME 2-Lot Validation', '2-lot SME retail bid is valid');
+  assert(isSmeIpo({ issue_type: 'SME' }) && isSmeIpo({ marketSegment: 'sme' }) && !isSmeIpo({ issue_type: 'Mainboard' }), 'isSmeIpo Helper', 'Detects SME case-insensitively');
 
   // 3. Shareholder Category Standard (₹2,00,000 standard ceiling)
   const shLimits = getCategoryLotLimits({

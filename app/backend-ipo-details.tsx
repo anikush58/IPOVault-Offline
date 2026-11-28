@@ -26,26 +26,48 @@ export default function BackendIpoDetailsScreen() {
   const params = useLocalSearchParams<{ id?: string; item?: string }>();
   const topPad = Platform.OS === 'web' ? 20 : insets.top;
 
-  const [ipo, setIpo] = useState<BackendIpo | null>(() => {
-    if (params.item) {
+  const getInitialCachedIpo = React.useCallback((id?: string, rawItem?: string): BackendIpo | null => {
+    const cachedFull = backendIpoApiService.getCachedBackendIpoDetail(id);
+    if (cachedFull) return cachedFull;
+
+    if (rawItem) {
       try {
-        const parsed = JSON.parse(params.item);
-        return normalizeBackendIpo(parsed);
+        return normalizeBackendIpo(JSON.parse(rawItem));
       } catch {
-        return null;
+        // Ignore malformed param payload
       }
     }
+
+    if (id) {
+      const fromList = backendIpoApiService
+        .getCachedIpos()
+        ?.find((item) => item.id === id || item.symbol === id);
+      if (fromList) return normalizeBackendIpo(fromList);
+    }
+
     return null;
-  });
-  const [loading, setLoading] = useState(!ipo && !!params.id);
+  }, []);
+
+  const [ipo, setIpo] = useState<BackendIpo | null>(() =>
+    getInitialCachedIpo(params.id, params.item)
+  );
+  const [loading, setLoading] = useState(() => !getInitialCachedIpo(params.id, params.item) && !!params.id);
   const [refreshing, setRefreshing] = useState(false);
   const [isFavorite, setIsFavorite] = useState(false);
+  const ipoRef = React.useRef<BackendIpo | null>(ipo);
+  ipoRef.current = ipo;
 
-  const fetchDetail = React.useCallback(async () => {
+  const fetchDetail = React.useCallback(async (forceRefresh = false) => {
     if (!params.id) return;
     try {
-      const res = await backendIpoApiService.getBackendIpoDetail(params.id);
-      if (res) setIpo(res);
+      const res = await backendIpoApiService.getBackendIpoDetailConditional(params.id, {
+        forceRefresh,
+      });
+      if (!res.notModified && res.hasChanges && res.item) {
+        setIpo(res.item);
+      } else if (!ipoRef.current && res.item) {
+        setIpo(res.item);
+      }
     } catch (e) {
       console.warn('Failed to fetch backend IPO detail', e);
     } finally {
@@ -54,27 +76,31 @@ export default function BackendIpoDetailsScreen() {
     }
   }, [params.id]);
 
+  // Keep synchronous cache hydration if route params change without unmounting
   useEffect(() => {
-    if (params.id) {
+    const cached = getInitialCachedIpo(params.id, params.item);
+    if (cached) {
+      setIpo(cached);
+      setLoading(false);
+    } else if (params.id) {
       setLoading(true);
-      fetchDetail();
     }
-  }, [params.id, fetchDetail]);
+  }, [params.id, params.item, getInitialCachedIpo]);
 
   useFocusEffect(
     React.useCallback(() => {
-      fetchDetail();
+      fetchDetail(false);
     }, [fetchDetail])
   );
 
   useEffect(() => {
     const timer = setInterval(() => {
-      fetchDetail();
+      fetchDetail(false);
     }, 15000);
 
     const unsubscribe = backendSyncEmitter.subscribe((event) => {
       if (event === 'applications') return;
-      fetchDetail();
+      fetchDetail(false);
     });
 
     return () => {
@@ -86,7 +112,7 @@ export default function BackendIpoDetailsScreen() {
   const handleRefresh = React.useCallback(() => {
     try { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); } catch {}
     setRefreshing(true);
-    fetchDetail();
+    fetchDetail(true);
   }, [fetchDetail]);
 
   const handleShare = () => {

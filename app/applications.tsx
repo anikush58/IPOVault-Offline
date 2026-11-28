@@ -60,7 +60,7 @@ function ApplicationsScreenContent() {
   const { resolvedScheme } = useTheme();
   const isDark = resolvedScheme === 'dark';
   const router = useRouter();
-  const { applications, updateBulkApplications, isLoading, refresh, toggleFavorite, updateApplication } = useDB();
+  const { applications, updateBulkApplications, isLoading, refresh, updateApplication } = useDB();
   const insets = useSafeAreaInsets();
   const topPad = Platform.OS === 'web' ? 67 : insets.top;
 
@@ -303,11 +303,10 @@ function ApplicationsScreenContent() {
         isSelectionMode={isSelectionMode}
         isSelected={selectedAppIds.includes(item.id)}
         onSelectToggle={() => toggleSelectApp(item.id)}
-        onToggleFavorite={toggleFavorite}
         onUpdateStatus={updateApplication}
       />
     ),
-    [isSelectionMode, toggleSelectApp, activeTab, selectedAppIds, toggleFavorite, updateApplication]
+    [isSelectionMode, toggleSelectApp, activeTab, selectedAppIds, updateApplication]
   );
 
   const handleSelectAll = () => {
@@ -358,12 +357,6 @@ function ApplicationsScreenContent() {
             variant={showSearch ? 'primary' : 'surface'}
             size="md"
             onPress={toggleSearch}
-          />
-          <IconButton
-            name="star"
-            variant="surface"
-            size="md"
-            onPress={() => router.push('/favorite-applications')}
           />
           <IconButton
             name="sliders"

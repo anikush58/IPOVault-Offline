@@ -20,6 +20,11 @@ import { backendSyncEmitter } from '@/services/ipo/BackendSyncEmitter';
 import { IPODetailsLayout } from '@/components/ipo/IPODetailsLayout';
 import { IPODetailsSkeleton } from '@/components/ipo/IPOSkeleton';
 
+const localIpoDetailCache = new Map<
+  string,
+  { ipo: IPOMasterRecord; officialMatch: IPOMasterRecord | null; signature: string }
+>();
+
 export default function IPODetailsScreen() {
   const colors = useColors();
   const router = useRouter();
@@ -30,23 +35,30 @@ export default function IPODetailsScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const repo = useMemo(() => new IPORepository(db), [db]);
 
-  const [ipo, setIpo] = useState<IPOMasterRecord | null>(null);
-  const [officialMatch, setOfficialMatch] = useState<IPOMasterRecord | null>(null);
-  const [loading, setLoading] = useState(true);
+  const cachedEntry = id ? localIpoDetailCache.get(id) : undefined;
+  const [ipo, setIpo] = useState<IPOMasterRecord | null>(() => cachedEntry?.ipo ?? null);
+  const [officialMatch, setOfficialMatch] = useState<IPOMasterRecord | null>(
+    () => cachedEntry?.officialMatch ?? null
+  );
+  const [loading, setLoading] = useState(() => Boolean(id && !cachedEntry));
   const [refreshing, setRefreshing] = useState(false);
 
-  const loadData = async () => {
+  const loadData = React.useCallback(async () => {
     if (!id) return;
     try {
       const record = await repo.getById(id);
       if (record) {
-        setIpo(record);
+        let official: IPOMasterRecord | null = null;
         if (record.source_type === 'LOCAL') {
           const dups = await repo.findDuplicates(record.company_name || record.ipo_name, record.symbol);
-          const official = dups.find((d) => d.id !== record.id && d.source_type !== 'LOCAL');
-          setOfficialMatch(official || null);
-        } else {
-          setOfficialMatch(null);
+          official = dups.find((d) => d.id !== record.id && d.source_type !== 'LOCAL') || null;
+        }
+        const signature = JSON.stringify({ record, official });
+        const prevEntry = localIpoDetailCache.get(id);
+        if (!prevEntry || prevEntry.signature !== signature) {
+          localIpoDetailCache.set(id, { ipo: record, officialMatch: official, signature });
+          setIpo(record);
+          setOfficialMatch(official);
         }
       }
     } catch (err) {
@@ -55,16 +67,23 @@ export default function IPODetailsScreen() {
       setLoading(false);
       setRefreshing(false);
     }
-  };
+  }, [id, repo]);
 
   useEffect(() => {
-    loadData();
+    const cached = id ? localIpoDetailCache.get(id) : undefined;
+    if (cached) {
+      setIpo(cached.ipo);
+      setOfficialMatch(cached.officialMatch);
+      setLoading(false);
+    } else if (id) {
+      setLoading(true);
+    }
   }, [id]);
 
   useFocusEffect(
     React.useCallback(() => {
       loadData();
-    }, [id])
+    }, [loadData])
   );
 
   useEffect(() => {
@@ -73,7 +92,7 @@ export default function IPODetailsScreen() {
       loadData();
     });
     return unsub;
-  }, [id]);
+  }, [loadData]);
 
   const handleRefresh = () => {
     setRefreshing(true);

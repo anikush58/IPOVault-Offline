@@ -73,7 +73,7 @@ function ApplicationsScreenContent() {
   const { resolvedScheme } = useTheme();
   const isDark = resolvedScheme === 'dark';
   const router = useRouter();
-  const { applications, isLoading, refresh, updateBulkApplications, toggleFavorite, updateApplication } = useDB();
+  const { applications, isLoading, refresh, updateBulkApplications, updateApplication } = useDB();
   const { isPro, usage } = useEntitlements();
   const { isGateVisible, gatedFeature, closeGate, onRewardedSuccess } = useProGate();
   const insets = useSafeAreaInsets();
@@ -337,6 +337,8 @@ function ApplicationsScreenContent() {
     );
   }, []);
 
+  const selectedAppIdSet = useMemo(() => new Set(selectedAppIds), [selectedAppIds]);
+
   const keyExtractor = useCallback((item: ApplicationWithDetails) => item.id.toString(), []);
 
   const renderItem = useCallback(
@@ -353,13 +355,12 @@ function ApplicationsScreenContent() {
         isAppliedTab={activeTab === 'Applied'}
         isAllottedTab={activeTab === 'Allotted'}
         isSelectionMode={isSelectionMode}
-        isSelected={selectedAppIds.includes(item.id)}
+        isSelected={selectedAppIdSet.has(item.id)}
         onSelectToggle={() => toggleSelectApp(item.id)}
-        onToggleFavorite={toggleFavorite}
         onUpdateStatus={updateApplication}
       />
     ),
-    [isSelectionMode, toggleSelectApp, activeTab, selectedAppIds, toggleFavorite, updateApplication]
+    [isSelectionMode, toggleSelectApp, activeTab, selectedAppIdSet, updateApplication]
   );
 
   const handleSelectAll = () => {
@@ -393,17 +394,13 @@ function ApplicationsScreenContent() {
     hasUserSelectedTabRef.current = true;
     if (key === activeTab) return;
     try { Haptics.selectionAsync(); } catch {}
-    if (Platform.OS === 'ios' || Platform.OS === 'android') {
-      LayoutAnimation.configureNext({
-        duration: 220,
-        create: { type: LayoutAnimation.Types.easeInEaseOut, property: LayoutAnimation.Properties.opacity },
-        update: { type: LayoutAnimation.Types.easeInEaseOut },
-        delete: { type: LayoutAnimation.Types.easeInEaseOut, property: LayoutAnimation.Properties.opacity },
-      });
-    }
     setActiveTab(key as TabKey);
-    setIsSelectionMode(false);
-    setSelectedAppIds([]);
+    if (isSelectionMode) {
+      setIsSelectionMode(false);
+    }
+    if (selectedAppIds.length > 0) {
+      setSelectedAppIds([]);
+    }
   };
 
 
@@ -496,6 +493,91 @@ function ApplicationsScreenContent() {
     </View>
   );
 
+  const listHeaderElement = useMemo(
+    () => (
+      <View>
+        {/* Animated search spacer to shift content down seamlessly */}
+        <Animated.View style={{ height: searchSpacerHeight }} />
+
+        <View
+          onLayout={(e) => {
+            const h = Math.round(e.nativeEvent.layout.height);
+            if (h > 0 && Math.abs(h - listHeaderHeight) > 4) {
+              setListHeaderHeight(h);
+            }
+          }}
+        >
+          {/* Active filter chip */}
+          {hasFilter && (
+            <View style={[styles.filterBar, { backgroundColor: colors.primary + '15', borderColor: colors.primary + '30' }]}>
+              <Icon name="filter" size={12} color={colors.primary} />
+              <Text style={[styles.filterBarText, { color: colors.primary }]}>
+                {filterChipLabel}
+              </Text>
+              <TouchableOpacity
+                onPress={clearFilters}
+                hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+                style={styles.filterBarCloseBtn}
+                activeOpacity={0.7}
+              >
+                <Icon name="x" size={14} color={colors.primary} />
+              </TouchableOpacity>
+            </View>
+          )}
+
+          {/* Applications Overview Card */}
+          <ApplicationsOverviewCard applications={searchFiltered} />
+
+          {/* Check Allotment Button */}
+          {FeatureFlags.ENABLE_AUTO_ALLOTMENT && (
+            <TouchableOpacity
+              onPress={() => router.push('/allotment-checker')}
+              style={[styles.checkAllotmentBtn, { borderColor: colors.primary }]}
+            >
+              <LinearGradient
+                colors={[colors.primary, colors.primaryLight]}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 0 }}
+                style={StyleSheet.absoluteFill}
+              />
+              <Text style={[styles.checkAllotmentBtnText, { color: colors.primaryForeground }]}>🔍 Check Allotment</Text>
+            </TouchableOpacity>
+          )}
+        </View>
+      </View>
+    ),
+    [
+      searchSpacerHeight,
+      listHeaderHeight,
+      hasFilter,
+      colors.primary,
+      colors.primaryLight,
+      colors.primaryForeground,
+      filterChipLabel,
+      searchFiltered,
+      router,
+    ]
+  );
+
+  const listEmptyElement = useMemo(
+    () => (
+      <View style={styles.empty}>
+        <View style={[styles.emptyIcon, { backgroundColor: colors.surface }]}>
+          <Icon name="inbox" size={28} color={colors.mutedForeground} />
+        </View>
+        <Text style={[styles.emptyTitle, { color: colors.foreground }]}>
+          No Applications
+        </Text>
+        <Text style={[styles.emptyText, { color: colors.mutedForeground }]}>
+          {activeTab === 'Applied'
+            ? 'Create applications from the Actions tab.'
+            : `No ${activeTab} applications yet.`}
+        </Text>
+      </View>
+    ),
+    [activeTab, colors.foreground, colors.mutedForeground, colors.surface]
+  );
+
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
       {/* Floating Blurred Header Bar */}
@@ -556,12 +638,6 @@ function ApplicationsScreenContent() {
               variant={showSearch ? 'primary' : 'surface'}
               size="md"
               onPress={toggleSearch}
-            />
-            <IconButton
-              name="star"
-              variant="surface"
-              size="md"
-              onPress={() => router.push('/favorite-applications')}
             />
             <IconButton
               name="sliders"
@@ -685,59 +761,7 @@ function ApplicationsScreenContent() {
             progressViewOffset={topPad + (showSearch ? 110 : 56)}
           />
         }
-        ListHeaderComponent={() => (
-          <View>
-            {/* Animated search spacer to shift content down seamlessly */}
-            <Animated.View style={{ height: searchSpacerHeight }} />
-
-            <View
-              onLayout={(e) => {
-                const h = Math.round(e.nativeEvent.layout.height);
-                if (h > 0 && Math.abs(h - listHeaderHeight) > 4) {
-                  setListHeaderHeight(h);
-                }
-              }}
-            >
-
-            {/* Active filter chip */}
-            {hasFilter && (
-              <View style={[styles.filterBar, { backgroundColor: colors.primary + '15', borderColor: colors.primary + '30' }]}>
-                <Icon name="filter" size={12} color={colors.primary} />
-                <Text style={[styles.filterBarText, { color: colors.primary }]}>
-                  {filterChipLabel}
-                </Text>
-                <TouchableOpacity
-                  onPress={clearFilters}
-                  hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
-                  style={styles.filterBarCloseBtn}
-                  activeOpacity={0.7}
-                >
-                  <Icon name="x" size={14} color={colors.primary} />
-                </TouchableOpacity>
-              </View>
-            )}
-
-            {/* Applications Overview Card */}
-            <ApplicationsOverviewCard applications={searchFiltered} />
-
-            {/* Check Allotment Button */}
-            {FeatureFlags.ENABLE_AUTO_ALLOTMENT && (
-              <TouchableOpacity
-                onPress={() => router.push('/allotment-checker')}
-                style={[styles.checkAllotmentBtn, { borderColor: colors.primary }]}
-              >
-                <LinearGradient
-                  colors={[colors.primary, colors.primaryLight]}
-                  start={{ x: 0, y: 0 }}
-                  end={{ x: 1, y: 0 }}
-                  style={StyleSheet.absoluteFill}
-                />
-                <Text style={[styles.checkAllotmentBtnText, { color: colors.primaryForeground }]}>🔍 Check Allotment</Text>
-              </TouchableOpacity>
-            )}
-            </View>
-          </View>
-        )}
+        ListHeaderComponent={listHeaderElement}
         renderSectionHeader={() => (
           <View style={{ backgroundColor: 'transparent' }}>
             <Animated.View style={{ opacity: inListTabsOpacity }}>
@@ -756,25 +780,7 @@ function ApplicationsScreenContent() {
           </View>
         )}
         renderItem={renderItem}
-        ListEmptyComponent={() => (
-          <View style={styles.empty}>
-            <View style={[styles.emptyIcon, { backgroundColor: colors.surface }]}>
-              <Icon
-                name="inbox"
-                size={28}
-                color={colors.mutedForeground}
-              />
-            </View>
-            <Text style={[styles.emptyTitle, { color: colors.foreground }]}>
-              No Applications
-            </Text>
-            <Text style={[styles.emptyText, { color: colors.mutedForeground }]}>
-              {activeTab === 'Applied'
-                ? 'Create applications from the Actions tab.'
-                : `No ${activeTab} applications yet.`}
-            </Text>
-          </View>
-        )}
+        ListEmptyComponent={listEmptyElement}
       />
       )}
 

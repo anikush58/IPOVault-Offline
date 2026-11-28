@@ -34,12 +34,14 @@ import { getCustomAvatarUrl } from '@/utils/avatarUtils';
 import { safeRunAsync } from '@/utils/sqliteDebug';
 import { useProGate } from '@/hooks/useProGate';
 import { ProGateSheet } from '@/components/gates/ProGateSheet';
+import { ApplicationSuccessModal } from '@/components/ApplicationSuccessModal';
 import {
   IpoCategory,
   CATEGORY_OPTIONS,
   validateCategoryBid,
   getIpoOfferCategories,
   resolveIpoLotSize,
+  isSmeIpo,
 } from '@/utils/ipoCategoryUtils';
 
 const AVATAR_PALETTES: [string, string][] = [
@@ -526,17 +528,30 @@ function ApplyIPOScreenContent() {
 
   const isSme = useMemo(() => {
     const bIpo = backendIpoRecord || parsedItem;
-    const it = (
-      selectedIPO?.issue_type ||
-      bIpo?.marketSegment ||
-      (bIpo as any)?.issue_type ||
-      (bIpo as any)?.issueType ||
-      masterRecord?.issue_type ||
-      params.issueType ||
-      ''
-    ).toUpperCase();
-    return it === 'SME';
-  }, [selectedIPO?.issue_type, backendIpoRecord, parsedItem, masterRecord?.issue_type, params.issueType]);
+    return (
+      isSmeIpo(selectedIPO) ||
+      isSmeIpo(bIpo as any) ||
+      isSmeIpo(masterRecord) ||
+      (params.issueType || '').toUpperCase().includes('SME')
+    );
+  }, [selectedIPO, backendIpoRecord, parsedItem, masterRecord, params.issueType]);
+  const defaultLotCount = isSme ? 2 : 1;
+
+  // Ensure any selected applicant defaults to at least 2 lots when an SME IPO is active
+  React.useEffect(() => {
+    if (!isSme || selectedUserIds.size === 0) return;
+    setUserLotQuantities((prev) => {
+      let changed = false;
+      const next = { ...prev };
+      selectedUserIds.forEach((uid) => {
+        if ((next[uid] ?? 1) < 2) {
+          next[uid] = 2;
+          changed = true;
+        }
+      });
+      return changed ? next : prev;
+    });
+  }, [isSme, selectedIpoId, selectedUserIds]);
 
   React.useEffect(() => {
     if (params.ipoId) {
@@ -559,7 +574,6 @@ function ApplyIPOScreenContent() {
     let totalAmount = 0;
     const lotSize = resolveIpoLotSize(selectedIPO) || selectedIPO?.quantity || 1;
     const unitPrice = selectedIPO?.buy_price || 0;
-    const defaultLotCount = 1;
 
     selectedUserIds.forEach((uid) => {
       const lots = userLotQuantities[uid] || defaultLotCount;
@@ -574,7 +588,7 @@ function ApplyIPOScreenContent() {
       totalShares,
       totalAmount,
     };
-  }, [selectedUserIds, userLotQuantities, selectedIPO]);
+  }, [selectedUserIds, userLotQuantities, selectedIPO, defaultLotCount]);
 
   // Precompute set of already applied user ID + category combinations for selected IPO
   const appliedUserCategorySet = useMemo(() => {
@@ -593,7 +607,6 @@ function ApplyIPOScreenContent() {
     const cat = userSelectedCategory[userId] || 'RETAIL';
     if (appliedUserCategorySet.has(`${userId}_${cat}`)) return;
 
-    const defaultLotCount = 1;
     const isSelected = selectedUserIds.has(userId);
 
     if (isSelected) {
@@ -619,7 +632,7 @@ function ApplyIPOScreenContent() {
       });
     }
     Haptics.selectionAsync();
-  }, [appliedUserCategorySet, selectedUserIds, userSelectedCategory]);
+  }, [appliedUserCategorySet, defaultLotCount, selectedUserIds, userSelectedCategory]);
 
   const handleCategorySelect = useCallback((userId: string, category: IpoCategory) => {
     setUserSelectedCategory((prev) => ({ ...prev, [userId]: category }));
@@ -640,7 +653,6 @@ function ApplyIPOScreenContent() {
       return !appliedUserCategorySet.has(`${u.id}_${cat}`);
     });
     const allSelected = eligibleUsers.length > 0 && eligibleUsers.every((u) => selectedUserIds.has(u.id));
-    const defaultLotCount = 1;
 
     if (allSelected) {
       // Deselect all
@@ -660,7 +672,7 @@ function ApplyIPOScreenContent() {
       setUserLotQuantities(nextLots);
     }
     Haptics.selectionAsync();
-  }, [activeUsers, appliedUserCategorySet, selectedUserIds, userLotQuantities, userSelectedCategory]);
+  }, [activeUsers, appliedUserCategorySet, defaultLotCount, selectedUserIds, userLotQuantities, userSelectedCategory]);
 
   const handleBankPress = useCallback((userId: string) => {
     setActiveBankPickerUserId(userId);
@@ -708,7 +720,7 @@ function ApplyIPOScreenContent() {
     // Bid validation before execution against selected category rules
     for (const uid of Array.from(selectedUserIds)) {
       const cat = userSelectedCategory[uid] || 'RETAIL';
-      const lots = userLotQuantities[uid] ?? 1;
+      const lots = userLotQuantities[uid] ?? defaultLotCount;
       const catConfig = offerCats.find(
         (c) => (c.category || '').toUpperCase().trim() === cat
       );
@@ -847,34 +859,6 @@ function ApplyIPOScreenContent() {
         ]}
         showsVerticalScrollIndicator={false}
       >
-        {/* ── Step Progress Indicator ── */}
-        <View style={[styles.stepBar, { backgroundColor: colors.card, borderColor: colors.border }]}>
-          <View style={styles.stepItem}>
-            <View style={[styles.stepNumActive, { backgroundColor: colors.primary }]}>
-              <Text style={styles.stepNumTextActive}>1</Text>
-            </View>
-            <Text style={[styles.stepLabel, { color: colors.foreground }]}>Select IPO</Text>
-          </View>
-
-          <View style={[styles.stepConnector, { backgroundColor: selectedIPO ? colors.primary : colors.border }]} />
-
-          <View style={styles.stepItem}>
-            <View style={[styles.stepNum, { backgroundColor: selectedUserIds.size > 0 ? colors.primary : colors.surface, borderColor: colors.border }]}>
-              <Text style={[styles.stepNumText, { color: selectedUserIds.size > 0 ? '#FFFFFF' : colors.mutedForeground }]}>2</Text>
-            </View>
-            <Text style={[styles.stepLabel, { color: selectedUserIds.size > 0 ? colors.foreground : colors.mutedForeground }]}>Configure Bids</Text>
-          </View>
-
-          <View style={[styles.stepConnector, { backgroundColor: selectedUserIds.size > 0 ? colors.primary : colors.border }]} />
-
-          <View style={styles.stepItem}>
-            <View style={[styles.stepNum, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-              <Text style={[styles.stepNumText, { color: colors.mutedForeground }]}>3</Text>
-            </View>
-            <Text style={[styles.stepLabel, { color: colors.mutedForeground }]}>Mandate</Text>
-          </View>
-        </View>
-
         {/* ── Selected IPO Showcase Card ── */}
         <View style={styles.sectionHeaderRow}>
           <Text style={[styles.sectionTitle, { color: colors.mutedForeground }]}>TARGET IPO</Text>
@@ -1062,7 +1046,7 @@ function ApplyIPOScreenContent() {
             const userCategory = userSelectedCategory[u.id] || 'RETAIL';
             const isApplied = appliedUserCategorySet.has(`${u.id}_${userCategory}`);
             const isSelected = selectedUserIds.has(u.id) && !isApplied;
-            const currentLots = isSelected ? (userLotQuantities[u.id] || 1) : 0;
+            const currentLots = isSelected ? (userLotQuantities[u.id] || defaultLotCount) : 0;
             const selectedBank = userSelectedBank[u.id] || u.bank_name || (bankAccounts[0]?.bank_name ?? 'Default Bank');
             const selectedUPI = userSelectedUPI[u.id] || u.upi_id || u.upi_app || 'HDFC UPI';
 
@@ -1330,92 +1314,14 @@ function ApplyIPOScreenContent() {
       </Modal>
 
       {/* ── Submission Success Modal ── */}
-      <Modal
+      <ApplicationSuccessModal
         visible={showSuccessModal}
-        transparent
-        animationType="fade"
-        onRequestClose={handleSuccessDone}
-      >
-        <View style={styles.modalOverlay}>
-          <View style={[styles.successCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
-            {/* Success Icon Halo */}
-            <View style={[styles.successIconHalo, { backgroundColor: isDark ? 'rgba(16, 185, 129, 0.16)' : '#DCFCE7' }]}>
-              <View style={styles.successIconCircle}>
-                <Feather name="check" size={28} color="#FFFFFF" />
-              </View>
-            </View>
-
-            {/* Title & Subtitle */}
-            <Text style={[styles.successTitle, { color: colors.foreground }]}>
-              Applications Recorded
-            </Text>
-            <Text style={[styles.successSubtitle, { color: colors.mutedForeground }]}>
-              Successfully recorded <Text style={{ color: colors.foreground, fontFamily: 'GoogleSansFlex_700Bold' }}>{submittedCount}</Text> {submittedCount === 1 ? 'application' : 'applications'} locally for
-            </Text>
-            <Text style={[styles.successIpoName, { color: colors.primary }]} numberOfLines={2}>
-              {submittedIpoName}
-            </Text>
-
-            {/* Quick Stat Summary Badge */}
-            <View style={[styles.successStatsBox, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-              <View style={styles.successStatItem}>
-                <Text style={[styles.successStatVal, { color: colors.foreground }]}>{submittedCount}</Text>
-                <Text style={[styles.successStatLabel, { color: colors.mutedForeground }]}>Applicants</Text>
-              </View>
-              <View style={[styles.successStatDivider, { backgroundColor: colors.border }]} />
-              <View style={styles.successStatItem}>
-                <Text style={[styles.successStatVal, { color: colors.foreground }]}>{submittedLots}</Text>
-                <Text style={[styles.successStatLabel, { color: colors.mutedForeground }]}>Total Lots</Text>
-              </View>
-              <View style={[styles.successStatDivider, { backgroundColor: colors.border }]} />
-              <View style={styles.successStatItem}>
-                <Text style={[styles.successStatVal, { color: colors.foreground }]}>{formatCurrency(submittedAmount)}</Text>
-                <Text style={[styles.successStatLabel, { color: colors.mutedForeground }]}>Total Value</Text>
-              </View>
-            </View>
-
-            {/* Prominent Local Application Notice */}
-            <View
-              style={[
-                styles.prominentNoticeBox,
-                {
-                  backgroundColor: isDark ? 'rgba(245, 158, 11, 0.12)' : '#FFFBEB',
-                  borderColor: isDark ? 'rgba(245, 158, 11, 0.32)' : '#FDE68A',
-                },
-              ]}
-            >
-              <View style={styles.prominentNoticeHeader}>
-                <Feather name="alert-circle" size={15} color={isDark ? '#FBBF24' : '#D97706'} />
-                <Text
-                  style={[
-                    styles.prominentNoticeTitle,
-                    { color: isDark ? '#FCD34D' : '#B45309' },
-                  ]}
-                >
-                  Local Application Only
-                </Text>
-              </View>
-              <Text
-                style={[
-                  styles.prominentNoticeBody,
-                  { color: isDark ? '#FDE68A' : '#92400E' },
-                ]}
-              >
-                This application is recorded locally on your device for tracking. It does not place an official bid on the stock exchange. Please apply through your broker or bank ASBA and approve the UPI mandate.
-              </Text>
-            </View>
-
-            {/* Done CTA */}
-            <TouchableOpacity
-              activeOpacity={0.85}
-              onPress={handleSuccessDone}
-              style={[styles.successDoneBtn, { backgroundColor: colors.primary }]}
-            >
-              <Text style={[styles.successDoneBtnText, { color: colors.primaryForeground }]}>Done</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      </Modal>
+        submittedCount={submittedCount}
+        submittedIpoName={submittedIpoName}
+        submittedLots={submittedLots}
+        submittedAmount={submittedAmount}
+        onDone={handleSuccessDone}
+      />
 
       <ProGateSheet
         visible={isGateVisible}
@@ -1463,55 +1369,6 @@ const styles = StyleSheet.create({
   scrollContent: {
     padding: 16,
     gap: 16,
-  },
-
-  // Step bar
-  stepBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    borderRadius: 16,
-    borderWidth: 1,
-  },
-  stepItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  stepNumActive: {
-    width: 20,
-    height: 20,
-    borderRadius: 10,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  stepNumTextActive: {
-    color: '#FFFFFF',
-    fontSize: 11,
-    fontFamily: 'GoogleSansFlex_700Bold',
-  },
-  stepNum: {
-    width: 20,
-    height: 20,
-    borderRadius: 10,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  stepNumText: {
-    fontSize: 11,
-    fontFamily: 'GoogleSansFlex_700Bold',
-  },
-  stepLabel: {
-    fontSize: 12,
-    fontFamily: 'GoogleSansFlex_600SemiBold',
-  },
-  stepConnector: {
-    flex: 1,
-    height: 1.5,
-    marginHorizontal: 8,
   },
 
   sectionHeaderRow: {
@@ -1916,128 +1773,6 @@ const styles = StyleSheet.create({
   lotOptionText: {
     fontSize: 14,
     fontFamily: 'GoogleSansFlex_500Medium',
-  },
-
-  // Success Modal
-  successCard: {
-    width: '100%',
-    maxWidth: 360,
-    borderRadius: 24,
-    borderWidth: 1,
-    padding: 24,
-    alignItems: 'center',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 10 },
-    shadowOpacity: 0.25,
-    shadowRadius: 20,
-    elevation: 10,
-  },
-  successIconHalo: {
-    width: 72,
-    height: 72,
-    borderRadius: 36,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 16,
-  },
-  successIconCircle: {
-    width: 50,
-    height: 50,
-    borderRadius: 25,
-    backgroundColor: '#10B981',
-    alignItems: 'center',
-    justifyContent: 'center',
-    shadowColor: '#10B981',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.35,
-    shadowRadius: 8,
-    elevation: 4,
-  },
-  successTitle: {
-    fontSize: 20,
-    fontFamily: 'GoogleSansFlex_700Bold',
-    textAlign: 'center',
-    marginBottom: 6,
-  },
-  successSubtitle: {
-    fontSize: 13,
-    fontFamily: 'GoogleSansFlex_400Regular',
-    textAlign: 'center',
-    lineHeight: 18,
-  },
-  successIpoName: {
-    fontSize: 15,
-    fontFamily: 'GoogleSansFlex_700Bold',
-    textAlign: 'center',
-    marginTop: 2,
-    marginBottom: 18,
-  },
-  successStatsBox: {
-    width: '100%',
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-around',
-    borderRadius: 14,
-    borderWidth: 1,
-    paddingVertical: 12,
-    paddingHorizontal: 8,
-    marginBottom: 14,
-  },
-  successStatItem: {
-    flex: 1,
-    alignItems: 'center',
-  },
-  successStatVal: {
-    fontSize: 14,
-    fontFamily: 'GoogleSansFlex_700Bold',
-  },
-  successStatLabel: {
-    fontSize: 10,
-    fontFamily: 'GoogleSansFlex_500Medium',
-    marginTop: 2,
-  },
-  successStatDivider: {
-    width: 1,
-    height: 24,
-  },
-  prominentNoticeBox: {
-    width: '100%',
-    borderRadius: 14,
-    borderWidth: 1,
-    paddingVertical: 12,
-    paddingHorizontal: 14,
-    marginBottom: 20,
-  },
-  prominentNoticeHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    marginBottom: 5,
-  },
-  prominentNoticeTitle: {
-    fontSize: 12,
-    fontFamily: 'GoogleSansFlex_700Bold',
-    letterSpacing: 0.3,
-    textTransform: 'uppercase',
-  },
-  prominentNoticeBody: {
-    fontSize: 12,
-    fontFamily: 'GoogleSansFlex_500Medium',
-    lineHeight: 17,
-  },
-  successDoneBtn: {
-    width: '100%',
-    height: 48,
-    borderRadius: 9999,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-  },
-  successDoneBtnText: {
-    color: '#FFFFFF',
-    fontSize: 15,
-    fontFamily: 'GoogleSansFlex_700Bold',
   },
 });
 

@@ -4,6 +4,7 @@ import {
   AppState,
   FlatList,
   Image,
+  InteractionManager,
   Keyboard,
   Modal,
   NativeScrollEvent,
@@ -941,7 +942,7 @@ export default function NewIposScreen() {
     try { Haptics.selectionAsync(); } catch {}
     const index = TABS.indexOf(tab);
     if (index !== -1) {
-      horizontalScrollViewRef.current?.scrollTo({ x: index * screenWidth, animated: true });
+      horizontalScrollViewRef.current?.scrollTo({ x: index * screenWidth, animated: false });
     }
   }, [screenWidth]);
 
@@ -1066,7 +1067,7 @@ export default function NewIposScreen() {
     const fetchStart = Date.now();
 
     try {
-      setError(null);
+      setError((prev) => (prev !== null ? null : prev));
       if (db) {
         const syncResult = await syncIpoHubCatalog({
           db,
@@ -1177,12 +1178,31 @@ export default function NewIposScreen() {
     };
   }, [hydrateFromCache, fetchBackendIpos]);
 
-  // Screen focus conditional refresh (automatically throttled by smart TTL)
+  // Screen focus conditional refresh (deferred until navigation transition settles)
   useFocusEffect(
     useCallback(() => {
       if (!hasInitialMountRunRef.current) return;
-      fetchBackendIpos(false);
+      let cancelled = false;
+      let interactionTask: { cancel: () => void } | null = null;
+      const settleTimer = setTimeout(() => {
+        if (cancelled) return;
+        interactionTask = InteractionManager.runAfterInteractions(() => {
+          if (!cancelled) {
+            fetchBackendIpos(false);
+          }
+        });
+      }, 180);
+      return () => {
+        cancelled = true;
+        clearTimeout(settleTimer);
+        interactionTask?.cancel?.();
+      };
     }, [fetchBackendIpos]),
+  );
+
+  const ipoHubAdHeader = useMemo(
+    () => <AdBannerSlot placement="ipo_hub" style={{ marginHorizontal: 16, marginBottom: 8 }} />,
+    []
   );
 
   // Foreground resume conditional refresh (automatically throttled by smart TTL)
@@ -1641,9 +1661,7 @@ export default function NewIposScreen() {
                     data={listData}
                     keyExtractor={keyExtractor}
                     renderItem={renderItem}
-                    ListHeaderComponent={
-                      <AdBannerSlot placement="ipo_hub" style={{ marginHorizontal: 16, marginBottom: 8 }} />
-                    }
+                    ListHeaderComponent={ipoHubAdHeader}
                     contentContainerStyle={{
                       paddingTop: listTopPad,
                       paddingBottom: Math.max(insets.bottom + 85, 100),

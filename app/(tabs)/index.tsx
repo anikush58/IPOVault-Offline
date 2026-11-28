@@ -2,6 +2,7 @@ import React, { useMemo, useRef, useState, useCallback, useEffect } from 'react'
 import {
   Animated,
   Image,
+  InteractionManager,
   Platform,
   RefreshControl,
   ScrollView,
@@ -154,6 +155,7 @@ function DashboardScreenContent() {
   }, [ipos, ipoHubItems]);
 
   const inFlightIpoHubRef = useRef<Promise<void> | null>(null);
+  const lastFocusSyncAtRef = useRef<number>(0);
 
 
   const loadIpoHubData = useCallback(async () => {
@@ -219,7 +221,8 @@ function DashboardScreenContent() {
       }
 
       const allItems = Array.from(map.values());
-      setIpoHubItems(allItems);
+      lastFocusSyncAtRef.current = Date.now();
+      setIpoHubItems((prev) => (prev.length === 0 && allItems.length === 0 ? prev : allItems));
     } catch (err) {
       if (__DEV__) console.warn('[DashboardScreen] Failed to load IPO Hub data', err);
     } finally {
@@ -231,11 +234,25 @@ function DashboardScreenContent() {
   return promise;
   }, [db]);
 
-  // Screen Focus Auto-Refresh: Instantly update IPO Hub catalog when focused and throttle background polling to 30s while focused
+  // Screen Focus Auto-Refresh: Defer until transition settles + apply 15s cooldown so rapid tab switches never lag
   // (Broker holding LTP and Auto-sale are strictly manual triggers via Pull-to-Refresh or Refresh Quotes button)
   useFocusEffect(
     useCallback(() => {
-      loadIpoHubData().catch(() => {});
+      let cancelled = false;
+      let interactionTask: { cancel: () => void } | null = null;
+      const elapsed = Date.now() - lastFocusSyncAtRef.current;
+
+      const settleTimer =
+        elapsed < 15000
+          ? null
+          : setTimeout(() => {
+              if (cancelled) return;
+              interactionTask = InteractionManager.runAfterInteractions(() => {
+                if (!cancelled) {
+                  loadIpoHubData().catch(() => {});
+                }
+              });
+            }, 180);
 
       const timer = setInterval(() => {
         const probe = concurrencyTelemetry.startExecuting('BACKGROUND_POLL', 'Dashboard.poll');
@@ -247,6 +264,9 @@ function DashboardScreenContent() {
       }, 30000);
 
       return () => {
+        cancelled = true;
+        if (settleTimer) clearTimeout(settleTimer);
+        interactionTask?.cancel?.();
         clearInterval(timer);
       };
     }, [loadIpoHubData])
@@ -1382,7 +1402,7 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
   },
   quickActionLabel: {
-    fontSize: 11,
+    fontSize: 12,
     fontFamily: 'GoogleSansFlex_600SemiBold',
   },
 
