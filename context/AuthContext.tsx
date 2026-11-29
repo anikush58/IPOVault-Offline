@@ -199,19 +199,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         res.user.email || null,
         res.user.displayName
       );
-      try {
-        const synced = await syncProfileFromCloud(res.user.uid);
-        if (synced) {
-          if (synced.displayName) {
-            res.user.displayName = synced.displayName;
-          }
-          if (synced.avatarUri) {
-            res.user.photoURL = synced.avatarUri;
-          }
-        }
-      } catch (syncErr) {
-        console.warn('[AuthContext] Error during sign-in profile sync:', syncErr);
-      }
+      // Hydrate cloud profile in the background so Firestore reconnects never stall login navigation
+      syncProfileFromCloud(res.user.uid).catch((syncErr) => {
+        if (__DEV__) console.warn('[AuthContext] Background sign-in profile sync error:', syncErr);
+      });
     }
     return { user: res.user, error: res.error };
   };
@@ -243,19 +234,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         res.user.email || null,
         res.user.displayName
       );
-      try {
-        const synced = await syncProfileFromCloud(res.user.uid);
-        if (synced) {
-          if (synced.displayName) {
-            res.user.displayName = synced.displayName;
-          }
-          if (synced.avatarUri) {
-            res.user.photoURL = synced.avatarUri;
-          }
-        }
-      } catch (syncErr) {
-        console.warn('[AuthContext] Error during Google sign-in profile sync:', syncErr);
-      }
+      // Hydrate cloud profile in the background so Firestore reconnects never stall Google sign-in navigation
+      syncProfileFromCloud(res.user.uid).catch((syncErr) => {
+        if (__DEV__) console.warn('[AuthContext] Background Google profile sync error:', syncErr);
+      });
     }
     return { user: res.user, error: res.error };
   };

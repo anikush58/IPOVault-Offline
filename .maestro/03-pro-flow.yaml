@@ -1,0 +1,77 @@
+appId: com.ipovault.app
+name: Pro User Flow (0px Ad Collapse, Restore Purchases & Export)
+env:
+  EMAIL: ${MAESTRO_PRO_EMAIL}
+  PASSWORD: ${MAESTRO_PRO_PASS}
+---
+- launchApp
+- openLink: "exp+ipovault://expo-development-client/?url=http%3A%2F%2Flocalhost%3A8081"
+- extendedWaitUntil:
+    visible: ".*developer menu.*|Connected to:|Skip|Welcome to IPOVault|IPO Hub|DEVELOPMENT SERVERS"
+    timeout: 30000
+- runFlow:
+    when:
+      visible: "DEVELOPMENT SERVERS"
+    commands:
+      - tapOn:
+          text: "http://10.0.2.2:8081"
+          optional: true
+      - extendedWaitUntil:
+          visible: ".*developer menu.*|Connected to:|Skip|Welcome to IPOVault|IPO Hub"
+          timeout: 30000
+- runFlow:
+    when:
+      visible: ".*developer menu.*"
+    commands:
+      - tapOn: "Continue"
+- runFlow:
+    when:
+      visible: "Connected to:"
+    commands:
+      - tapOn:
+          point: "90%,10%"
+- extendedWaitUntil:
+    visible: "Skip|Welcome to IPOVault|IPO Hub"
+    timeout: 20000
+- runFlow:
+    when:
+      visible: "Skip"
+    commands:
+      - tapOn: "Skip"
+- runFlow:
+    when:
+      visible: "Welcome to IPOVault"
+    commands:
+      - tapOn: "name@example.com"
+      - inputText: ${EMAIL}
+      - hideKeyboard
+      - tapOn: "Enter your password"
+      - inputText: ${PASSWORD}
+      - hideKeyboard
+      - tapOn: "Sign In"
+- extendedWaitUntil:
+    visible: "Home"
+    timeout: 20000
+- assertNotVisible: "Go Ad-Free"
+- tapOn: "IPO Hub"
+- extendedWaitUntil:
+    visible: "Live"
+    timeout: 10000
+- assertNotVisible: "Go Ad-Free"
+- tapOn: "Settings"
+- extendedWaitUntil:
+    visible: "IPOVault Pro"
+    timeout: 10000
+- tapOn: "IPOVault Pro"
+- extendedWaitUntil:
+    visible: "IPOVault Pro Active"
+    timeout: 10000
+- scrollUntilVisible:
+    element: ".*does not place bids.*"
+    direction: DOWN
+- assertVisible: "Restore Purchases"
+- tapOn: "Restore Purchases"
+- extendedWaitUntil:
+    visible: "Purchases Restored|OK"
+    timeout: 15000
+- takeScreenshot: "maestro-03-pro-verified"

@@ -395,6 +395,70 @@ async function runAuthStartupAndPostLoginUXTestSuite() {
     );
   }
 
+  // --- TEST 11: Home/Dashboard Landing & Non-Blocking Login Profile Sync ---
+  console.log('\n--- TEST 11: Home/Dashboard Landing & Fast Login ---');
+  {
+    const fsModule = await import('fs');
+    const pathModule = await import('path');
+    const authSource = fsModule.readFileSync(
+      pathModule.resolve(__dirname, '../app/auth.tsx'),
+      'utf8'
+    );
+    const rootIndexSource = fsModule.readFileSync(
+      pathModule.resolve(__dirname, '../app/index.tsx'),
+      'utf8'
+    );
+    const authContextSource = fsModule.readFileSync(
+      pathModule.resolve(__dirname, '../context/AuthContext.tsx'),
+      'utf8'
+    );
+
+    assert(
+      !authSource.includes("router.replace('/(tabs)/ipos'") &&
+        !rootIndexSource.includes("'/(tabs)/ipos'"),
+      'TEST 11.1',
+      'Both app/auth.tsx and app/index.tsx land users on Home/Dashboard (/(tabs)) rather than IPO Hub'
+    );
+    assert(
+      !authContextSource.includes('await syncProfileFromCloud('),
+      'TEST 11.2',
+      'AuthContext runs syncProfileFromCloud in background without blocking login navigation'
+    );
+
+    const dbContextSource = fsModule.readFileSync(
+      pathModule.resolve(__dirname, '../context/DBContext.tsx'),
+      'utf8'
+    );
+    const dashboardSource = fsModule.readFileSync(
+      pathModule.resolve(__dirname, '../app/(tabs)/index.tsx'),
+      'utf8'
+    );
+    const firestoreSyncSource = fsModule.readFileSync(
+      pathModule.resolve(__dirname, '../services/cloud/firestoreSyncService.ts'),
+      'utf8'
+    );
+
+    assert(
+      authSource.includes('awaitCriticalCloudRestore(') &&
+        dbContextSource.includes('awaitCriticalCloudRestore') &&
+        firestoreSyncSource.includes('onStage1Complete'),
+      'TEST 11.3',
+      'Auth awaits bounded Stage-1 critical cloud restore before landing on Home'
+    );
+    assert(
+      dashboardSource.includes('isRestoring') &&
+        dashboardSource.includes('<DashboardSkeleton />') &&
+        dashboardSource.includes('syncIpoHubCatalog'),
+      'TEST 11.4',
+      'Dashboard guards empty ₹0 flash during restore and uses ETag/TTL syncIpoHubCatalog'
+    );
+    assert(
+      dashboardSource.includes('requestNotificationPermission(false, authUser.uid)'),
+      'TEST 11.5',
+      'First authenticated Dashboard landing prompts notification access once via requestNotificationPermission(false, uid)'
+    );
+  }
+
   console.log('\n===============================================================');
   console.log(`ALL AUTH STARTUP & POST-LOGIN UX TESTS PASSED (${passCount}/${passCount})`);
   console.log('===============================================================');

@@ -17,13 +17,13 @@ import Svg, { Path, Defs, LinearGradient as SvgLinearGradient, Stop } from 'reac
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import defaultColors from '@/constants/colors';
 import { useAuth } from '@/context/AuthContext';
+import { useDB } from '@/context/DBContext';
 import { useDialog } from '@/context/DialogContext';
 import { IconButton } from '@/components/ui/IconButton';
 import { Feather } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
 import * as SplashScreen from 'expo-splash-screen';
-import { useAppExperience } from '@/context/AppExperienceContext';
 import {
   userEntitlementService,
   UserEntitlementState,
@@ -110,6 +110,7 @@ export default function AuthScreen() {
   const router = useRouter();
   const params = useLocalSearchParams<{ returnTo?: string }>();
   const { user, signInWithEmail, signUpWithEmail, signInWithGoogle, resetPassword } = useAuth();
+  const { awaitCriticalCloudRestore } = useDB();
   const insets = useSafeAreaInsets();
   const { showError, showSuccess } = useDialog();
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
@@ -135,7 +136,6 @@ export default function AuthScreen() {
 
   const topPad = Platform.OS === 'web' ? 24 : insets.top;
   const hasNavigatedRef = React.useRef(false);
-  const { isNonPro } = useAppExperience();
 
   const handleNavigateReturn = React.useCallback(
     async (overrideEnt?: UserEntitlementState) => {
@@ -145,31 +145,22 @@ export default function AuthScreen() {
         router.replace(params.returnTo as any);
         return;
       }
-      try {
-        let ent = overrideEnt;
-        if (!ent) {
-          ent = await userEntitlementService.resolveEntitlementForLogin({
-            uid: user?.uid,
-            email: user?.email || email.trim() || null,
-            username: user?.displayName || null,
-          });
-        }
-        if (ent.isPro) {
-          await appExperienceService.setExperienceMode('pro').catch(() => {});
-          router.replace('/(tabs)' as any);
-        } else {
-          await appExperienceService.setExperienceMode('non_pro').catch(() => {});
-          router.replace('/(tabs)/ipos' as any);
-        }
-      } catch {
-        if (isNonPro) {
-          router.replace('/(tabs)/ipos' as any);
-        } else {
-          router.replace('/(tabs)' as any);
-        }
+      // Navigate immediately to Home/Dashboard; entitlement & experience mode sync in parallel
+      router.replace('/(tabs)' as any);
+      if (overrideEnt) {
+        appExperienceService.setExperienceMode(overrideEnt.isPro ? 'pro' : 'non_pro').catch(() => {});
+        return;
       }
+      userEntitlementService
+        .resolveEntitlementForLogin({
+          uid: user?.uid,
+          email: user?.email || email.trim() || null,
+          username: user?.displayName || null,
+        })
+        .then((ent) => appExperienceService.setExperienceMode(ent.isPro ? 'pro' : 'non_pro'))
+        .catch(() => {});
     },
-    [params.returnTo, router, isNonPro, user, email]
+    [params.returnTo, router, user, email]
   );
 
   useEffect(() => {
@@ -203,11 +194,14 @@ export default function AuthScreen() {
         setErrorMessage(res.error);
         showError('Sign In Failed', res.error);
       } else {
-        const resolvedEnt = await userEntitlementService.resolveEntitlementForLogin({
-          uid: res.user?.uid,
-          email: email.trim(),
-          username: res.user?.displayName,
-        });
+        const [resolvedEnt] = await Promise.all([
+          userEntitlementService.resolveEntitlementForLogin({
+            uid: res.user?.uid,
+            email: email.trim(),
+            username: res.user?.displayName,
+          }),
+          awaitCriticalCloudRestore(res.user?.uid, 3500).catch(() => false),
+        ]);
         await handleNavigateReturn(resolvedEnt);
       }
     } catch (err: any) {
@@ -245,11 +239,14 @@ export default function AuthScreen() {
         setErrorMessage(res.error);
         showError('Registration Failed', res.error);
       } else {
-        const resolvedEnt = await userEntitlementService.resolveEntitlementForLogin({
-          uid: res.user?.uid,
-          email: email.trim(),
-          username: res.user?.displayName,
-        });
+        const [resolvedEnt] = await Promise.all([
+          userEntitlementService.resolveEntitlementForLogin({
+            uid: res.user?.uid,
+            email: email.trim(),
+            username: res.user?.displayName,
+          }),
+          awaitCriticalCloudRestore(res.user?.uid, 3500).catch(() => false),
+        ]);
         await handleNavigateReturn(resolvedEnt);
       }
     } catch (err: any) {
@@ -276,11 +273,14 @@ export default function AuthScreen() {
           showError('Google Sign-In Failed', res.error);
         }
       } else {
-        const resolvedEnt = await userEntitlementService.resolveEntitlementForLogin({
-          uid: res.user?.uid,
-          email: res.user?.email,
-          username: res.user?.displayName,
-        });
+        const [resolvedEnt] = await Promise.all([
+          userEntitlementService.resolveEntitlementForLogin({
+            uid: res.user?.uid,
+            email: res.user?.email,
+            username: res.user?.displayName,
+          }),
+          awaitCriticalCloudRestore(res.user?.uid, 3500).catch(() => false),
+        ]);
         await handleNavigateReturn(resolvedEnt);
       }
     } catch (err: any) {

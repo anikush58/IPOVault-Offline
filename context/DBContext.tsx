@@ -189,12 +189,13 @@ export type DBContextType = {
   cloudSyncError: string | null;
   retryCloudSync: () => Promise<boolean>;
   restoreCloudData: (targetUid?: string) => Promise<boolean>;
+  awaitCriticalCloudRestore: (targetUid?: string, maxWaitMs?: number) => Promise<boolean>;
   refresh: () => Promise<void>;
   refreshCritical: () => Promise<void>;
   refreshSecondary: () => Promise<void>;
   importCriticalData: (
     data: CriticalUserData,
-    options?: { suppressLegacySync?: boolean; skipRefresh?: boolean }
+    options?: { suppressLegacySync?: boolean; skipRefresh?: boolean; ownerUid?: string }
   ) => Promise<ImportResult>;
   importSecondaryData: (
     data: SecondaryUserData,
@@ -335,10 +336,20 @@ function DBProviderInner({ children }: { children: React.ReactNode }) {
   const syncedUidRef = React.useRef<string | null>(null);
   const activeSyncUidRef = React.useRef<string | null>(null);
   const isSyncInProgressRef = React.useRef<boolean>(false);
+  const expectedUidRef = React.useRef<string | null>(null);
+  const stage1SyncPromiseRef = React.useRef<{
+    uid: string;
+    promise: Promise<boolean>;
+    resolve: (ok: boolean) => void;
+    settled: boolean;
+  } | null>(null);
   const deletingBankIdsRef = React.useRef<Set<string>>(new Set());
 
   const authUserRef = React.useRef(authUser);
   authUserRef.current = authUser;
+  if (authUser?.uid) {
+    expectedUidRef.current = authUser.uid;
+  }
   const refreshCriticalRef = React.useRef<() => Promise<void>>(() => Promise.resolve());
   const refreshSecondaryRef = React.useRef<() => Promise<void>>(() => Promise.resolve());
   const refreshRef = React.useRef<() => Promise<void>>(() => Promise.resolve());
@@ -347,7 +358,7 @@ function DBProviderInner({ children }: { children: React.ReactNode }) {
 
   const refreshCritical = useCallback(async () => {
     const t0 = Date.now();
-    const currentUid = authUser?.uid || authUser?.id || null;
+    const currentUid = authUserRef.current?.uid || authUserRef.current?.id || expectedUidRef.current || null;
 
     const userRowsPromise = (currentUid
       ? safeGetAllAsync<User>(
@@ -676,7 +687,7 @@ function DBProviderInner({ children }: { children: React.ReactNode }) {
 
   const refreshSecondary = useCallback(async () => {
     const t0 = Date.now();
-    const currentUid = authUser?.uid || authUser?.id || null;
+    const currentUid = authUserRef.current?.uid || authUserRef.current?.id || expectedUidRef.current || null;
 
     const bankPromise = currentUid
       ? safeGetAllAsync<BankAccount>(
@@ -2560,7 +2571,7 @@ function DBProviderInner({ children }: { children: React.ReactNode }) {
   const importCriticalData = useCallback(
     async (
       data: CriticalUserData,
-      options?: { suppressLegacySync?: boolean; skipRefresh?: boolean }
+      options?: { suppressLegacySync?: boolean; skipRefresh?: boolean; ownerUid?: string }
     ): Promise<ImportResult> => {
       let userCount = 0;
       let ipoCount = 0;
@@ -2576,9 +2587,9 @@ function DBProviderInner({ children }: { children: React.ReactNode }) {
         markDatabaseOpen(db);
       }
 
-      // Prefetch existing users, ipos, apps for O(1) lookup
-      const currentUid = authUser?.uid || null;
-      const [existingUsersList, existingIposList, existingListingsList, existingAppsList] = await Promise.all([
+      // Prefetch existing users, ipos, apps, and master metadata for O(1) lookup
+      const currentUid = options?.ownerUid || authUserRef.current?.uid || expectedUidRef.current || null;
+      const [existingUsersList, existingIposList, existingListingsList, existingAppsList, existingMasterList] = await Promise.all([
         safeGetAllAsync<{ id: string; pan_number: string; name: string }>(
           db,
           'SELECT id, pan_number, name FROM users_table',
@@ -2607,7 +2618,28 @@ function DBProviderInner({ children }: { children: React.ReactNode }) {
           currentUid ? [currentUid] : [],
           'importCriticalData.prefetchApps'
         ),
+        (data.applications && data.applications.length > 0)
+          ? safeGetAllAsync<{
+              id: string;
+              ipo_name: string;
+              company_name: string;
+              price_band_max?: number;
+              price_band_min?: number;
+              lot_size?: number;
+              symbol?: string;
+            }>(
+              db,
+              'SELECT id, ipo_name, company_name, price_band_max, price_band_min, lot_size, symbol FROM ipo_master',
+              [],
+              'importCriticalData.prefetchMasterLookup'
+            )
+          : Promise.resolve([]),
       ]);
+
+      const masterLookupById = new Map<string, any>();
+      for (const m of existingMasterList || []) {
+        if (m?.id) masterLookupById.set(m.id, m);
+      }
 
       const existingUsersById = new Map<string, { id: string; pan_number: string; name: string }>();
       const existingUsersByPan = new Map<string, { id: string; pan_number: string; name: string }>();
@@ -2965,27 +2997,14 @@ function DBProviderInner({ children }: { children: React.ReactNode }) {
 
             let ipoExists = existingListingsById.has(targetIpoId);
             if (!ipoExists) {
-              const mRow = await safeGetFirstAsync<{
-                id: string;
-                ipo_name: string;
-                company_name: string;
-                price_band_max?: number;
-                price_band_min?: number;
-                lot_size?: number;
-                symbol?: string;
-              }>(
-                db,
-                'SELECT id, ipo_name, company_name, price_band_max, price_band_min, lot_size, symbol FROM ipo_master WHERE id = ?',
-                [targetIpoId],
-                'importCriticalData.checkMaster'
-              );
+              const mRow = masterLookupById.get(targetIpoId) || null;
               const resolvedName = mRow?.ipo_name || mRow?.company_name || (app as any).ipo_name || 'IPO';
               const resolvedPrice = mRow?.price_band_max || mRow?.price_band_min || 0;
               const resolvedLot = mRow?.lot_size || 1;
               await safeRunAsync(
                 db,
                 `INSERT OR IGNORE INTO ipo_listings (id, ipo_name, company_name, symbol, buy_price, quantity, owner_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-                [targetIpoId, resolvedName, resolvedName, mRow?.symbol || '', resolvedPrice, resolvedLot, authUser?.uid || null, now, now],
+                [targetIpoId, resolvedName, resolvedName, mRow?.symbol || '', resolvedPrice, resolvedLot, currentUid, now, now],
                 'importCriticalData.autoCreateShadowListing'
               );
               existingListingsById.add(targetIpoId);
@@ -3999,6 +4018,9 @@ function DBProviderInner({ children }: { children: React.ReactNode }) {
     async (targetUid: string, isManualRetry = false): Promise<boolean> => {
       if (!targetUid || !db) return false;
 
+      const isTargetSessionActive = () =>
+        authUserRef.current?.uid === targetUid || expectedUidRef.current === targetUid;
+
       // Prevent concurrent duplicate sync executions for the same user
       if (isSyncInProgressRef.current) {
         if (activeSyncUidRef.current === targetUid) {
@@ -4009,7 +4031,7 @@ function DBProviderInner({ children }: { children: React.ReactNode }) {
         while (isSyncInProgressRef.current) {
           await new Promise((r) => setTimeout(r, 20));
         }
-        if (authUserRef.current?.uid !== targetUid) return false;
+        if (!isTargetSessionActive()) return false;
       }
 
       isSyncInProgressRef.current = true;
@@ -4017,6 +4039,23 @@ function DBProviderInner({ children }: { children: React.ReactNode }) {
       setIsRestoring(true);
       setCloudSyncStatus(isManualRetry ? 'restoring' : 'syncing');
       setCloudSyncError(null);
+
+      let resolveStage1!: (ok: boolean) => void;
+      const stage1Promise = new Promise<boolean>((resolve) => {
+        resolveStage1 = resolve;
+      });
+      const stage1Tracker = {
+        uid: targetUid,
+        promise: stage1Promise,
+        resolve: (ok: boolean) => {
+          if (!stage1Tracker.settled) {
+            stage1Tracker.settled = true;
+            resolveStage1(ok);
+          }
+        },
+        settled: false,
+      };
+      stage1SyncPromiseRef.current = stage1Tracker;
 
       try {
         if (db) {
@@ -4050,28 +4089,37 @@ function DBProviderInner({ children }: { children: React.ReactNode }) {
         const deltaRes = await syncDeltaFromFirestore(targetUid, db, {
           onCriticalDataReady: async (criticalData) => {
             // Guard: user session must still match targetUid
-            if (authUserRef.current?.uid !== targetUid) return;
+            if (!isTargetSessionActive()) return;
             if (db) {
               markDatabaseOpen(db);
             }
-            await importCriticalData(criticalData, { suppressLegacySync: true, skipRefresh: true });
+            await importCriticalData(criticalData, {
+              suppressLegacySync: true,
+              skipRefresh: true,
+              ownerUid: targetUid,
+            });
             await refreshCriticalRef.current();
           },
+          onStage1Complete: () => {
+            stage1Tracker.resolve(true);
+          },
           onSecondaryDataReady: async (secondaryData) => {
-            if (authUserRef.current?.uid !== targetUid) return;
+            if (!isTargetSessionActive()) return;
             await importSecondaryData(secondaryData, { suppressLegacySync: true, skipRefresh: true });
             await refreshSecondaryRef.current();
           },
           importJSONFallback: async (data) => {
-            if (authUserRef.current?.uid !== targetUid) return;
+            if (!isTargetSessionActive()) return;
             await importJSON(data, { suppressLegacySync: true, skipRefresh: true });
             await refreshRef.current();
+            stage1Tracker.resolve(true);
           },
         });
 
         // Guard: check again after network/database operations complete
-        if (authUserRef.current?.uid !== targetUid) {
+        if (!isTargetSessionActive()) {
           if (isDev) console.log('[DBContext] Active user switched during cloud sync, aborting commit.');
+          stage1Tracker.resolve(false);
           return false;
         }
 
@@ -4079,26 +4127,58 @@ function DBProviderInner({ children }: { children: React.ReactNode }) {
           syncedUidRef.current = targetUid;
           setCloudSyncStatus('success');
           setCloudSyncError(null);
-          await refreshRef.current();
+          stage1Tracker.resolve(true);
           if (isDev) console.log(`[DBContext] Automatic cloud sync completed successfully for ${targetUid}`);
           return true;
         } else {
           throw new Error(deltaRes.error || 'Cloud synchronization failed');
         }
       } catch (err: any) {
-        if (authUserRef.current?.uid !== targetUid) return false;
+        stage1Tracker.resolve(false);
+        if (!isTargetSessionActive()) return false;
         if (isDev) console.warn('[DBContext] Post-login cloud sync error:', err);
         const errMsg = err?.message || 'Cloud sync failed. Tap to retry.';
         setCloudSyncStatus('error');
         setCloudSyncError(errMsg);
         return false;
       } finally {
+        stage1Tracker.resolve(false);
         isSyncInProgressRef.current = false;
         activeSyncUidRef.current = null;
         setIsRestoring(false);
       }
     },
     [db, importCriticalData, importSecondaryData, importJSON, isDev]
+  );
+
+  const awaitCriticalCloudRestore = useCallback(
+    async (targetUid?: string, maxWaitMs: number = 3500): Promise<boolean> => {
+      const uid = targetUid || authUserRef.current?.uid || expectedUidRef.current;
+      if (!uid) return false;
+      expectedUidRef.current = uid;
+
+      if (syncedUidRef.current === uid) {
+        return true;
+      }
+
+      if (stage1SyncPromiseRef.current?.uid !== uid && !isSyncInProgressRef.current) {
+        performAutomaticCloudSync(uid).catch(() => {});
+      }
+
+      const activeTracker = stage1SyncPromiseRef.current;
+      if (!activeTracker || activeTracker.uid !== uid) {
+        return false;
+      }
+      if (activeTracker.settled) {
+        return true;
+      }
+
+      return Promise.race([
+        activeTracker.promise,
+        new Promise<boolean>((resolve) => setTimeout(() => resolve(false), maxWaitMs)),
+      ]);
+    },
+    [performAutomaticCloudSync]
   );
 
   const retryCloudSync = useCallback(async (): Promise<boolean> => {
@@ -4124,6 +4204,8 @@ function DBProviderInner({ children }: { children: React.ReactNode }) {
 
     if (!currentUid) {
       syncedUidRef.current = null;
+      expectedUidRef.current = null;
+      stage1SyncPromiseRef.current = null;
       setCloudSyncStatus('idle');
       setCloudSyncError(null);
       return;
@@ -4155,6 +4237,7 @@ function DBProviderInner({ children }: { children: React.ReactNode }) {
       cloudSyncError,
       retryCloudSync,
       restoreCloudData,
+      awaitCriticalCloudRestore,
       refresh,
       refreshCritical,
       refreshSecondary,
@@ -4205,6 +4288,7 @@ function DBProviderInner({ children }: { children: React.ReactNode }) {
       cloudSyncError,
       retryCloudSync,
       restoreCloudData,
+      awaitCriticalCloudRestore,
       refresh,
       refreshCritical,
       refreshSecondary,

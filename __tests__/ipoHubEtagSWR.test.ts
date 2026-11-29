@@ -563,6 +563,77 @@ export async function runIpoHubEtagSWRTests() {
       'Test 7.5',
       'Updated backend detail reports hasChanges=true and refreshes in-memory cache',
     );
+
+    // -----------------------------------------------------------------------
+    // 8. Fast Page-1 manual refresh when full historical catalog (>100 rows) is cached
+    // -----------------------------------------------------------------------
+    const historicalIpos: BackendIpo[] = Array.from({ length: 105 }, (_, idx) =>
+      makeBackendIpo({
+        id: `ipo-hist-${idx + 1}`,
+        symbol: `HIST${idx + 1}`,
+        companyName: `Historical Company ${idx + 1}`,
+        status: idx < 5 ? 'OPEN' : 'LISTED',
+      }),
+    );
+    await saveBackendIposToCache(db, historicalIpos);
+
+    const fastRefreshRequests: string[] = [];
+    global.fetch = (async (url: string) => {
+      const sUrl = String(url);
+      fastRefreshRequests.push(sUrl);
+      if (sUrl.includes('page=2')) {
+        throw new Error('Should not synchronously fetch page=2 during fast Page-1 refresh');
+      }
+      return {
+        status: 200,
+        ok: true,
+        headers: {
+          get: (name: string) => (name.toLowerCase() === 'etag' ? '"etag-fast-page1"' : null),
+        },
+        json: async () => ({
+          success: true,
+          data: historicalIpos.slice(0, 10).map((item, idx) =>
+            idx === 0
+              ? {
+                  ...item,
+                  currentGmp: {
+                    gmpAmount: 99,
+                    gmpPercentage: 82.5,
+                    estProfitPerLot: 9900,
+                    observedAt: '2026-11-29T06:00:00.000Z',
+                  },
+                }
+              : item,
+          ),
+          meta: { page: 1, limit: 100, total: 105, totalPages: 2 },
+        }),
+      } as any;
+    }) as any;
+
+    const fastRes = await syncIpoHubCatalog({
+      db,
+      apiService: apiSvc,
+      force: true,
+      nowMs: forcedNowMs + 2000,
+    });
+
+    const histRow105: any = await db.getFirstAsync(
+      'SELECT id FROM ipo_master WHERE id = ? AND deleted_at IS NULL',
+      ['ipo-hist-105'],
+    );
+    const histRow1: any = await db.getFirstAsync(
+      'SELECT gmp_amount FROM ipo_master WHERE id = ?',
+      ['ipo-hist-1'],
+    );
+    assert(
+      fastRefreshRequests.length === 1 &&
+        fastRes.status === 'updated' &&
+        fastRes.didWrite === true &&
+        Number(histRow1?.gmp_amount) === 99 &&
+        histRow105?.id === 'ipo-hist-105',
+      'Test 8',
+      'Manual refresh fetches Page 1 only when >100 server IPOs are cached and preserves historical Listed rows',
+    );
   } finally {
     global.fetch = originalFetch;
     rawDb.close();

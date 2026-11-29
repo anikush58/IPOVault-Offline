@@ -533,42 +533,42 @@ export default function SettingsScreen() {
               </TouchableOpacity>
 
               <View style={styles.heroProfileInfo}>
-                <View style={styles.heroNameRow}>
-                  <Text style={[styles.heroName, { color: colors.foreground }]} numberOfLines={1}>
-                    {usernameStr}
-                  </Text>
-                  <View
-                    style={[
-                      styles.statusBadge,
-                      {
-                        backgroundColor: isUserPro
-                          ? '#10B981'
-                          : (isDark ? '#475569' : '#64748B'),
-                      },
-                    ]}
-                  >
-                    {isUserPro ? (
-                      <Icon name="diamond" size={9} color="#FFFFFF" strokeWidth={2} fill="#FFFFFF" />
-                    ) : (
-                      <View style={[styles.statusDotGreen, { backgroundColor: '#FFFFFF' }]} />
-                    )}
-                    <Text
-                      style={[
-                        styles.statusBadgeText,
-                        {
-                          color: '#FFFFFF',
-                        },
-                      ]}
-                    >
-                      {isUserPro ? 'PRO TIER' : 'NON-PRO'}
-                    </Text>
-                  </View>
-                </View>
+                <Text style={[styles.heroName, { color: colors.foreground }]} numberOfLines={1} ellipsizeMode="tail">
+                  {usernameStr}
+                </Text>
                 {!!emailStr && (
-                  <Text style={[styles.heroEmail, { color: colors.mutedForeground }]} numberOfLines={1}>
+                  <Text style={[styles.heroEmail, { color: colors.mutedForeground }]} numberOfLines={1} ellipsizeMode="tail">
                     {emailStr}
                   </Text>
                 )}
+                <View
+                  style={[
+                    styles.statusBadge,
+                    {
+                      alignSelf: 'flex-start',
+                      marginTop: 2,
+                      backgroundColor: isUserPro
+                        ? '#10B981'
+                        : (isDark ? '#475569' : '#64748B'),
+                    },
+                  ]}
+                >
+                  {isUserPro ? (
+                    <Icon name="diamond" size={9} color="#FFFFFF" strokeWidth={2} fill="#FFFFFF" />
+                  ) : (
+                    <View style={[styles.statusDotGreen, { backgroundColor: '#FFFFFF' }]} />
+                  )}
+                  <Text
+                    style={[
+                      styles.statusBadgeText,
+                      {
+                        color: '#FFFFFF',
+                      },
+                    ]}
+                  >
+                    {isUserPro ? 'PRO TIER' : 'NON-PRO'}
+                  </Text>
+                </View>
               </View>
 
               {/* Right Side Action: Edit Profile */}
@@ -1523,6 +1523,7 @@ const styles = StyleSheet.create({
   },
   heroProfileInfo: {
     flex: 1,
+    minWidth: 0,
     gap: 3,
   },
   heroNameRow: {

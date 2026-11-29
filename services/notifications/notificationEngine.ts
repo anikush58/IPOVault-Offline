@@ -149,7 +149,10 @@ export async function getNotificationPermissionStatus(): Promise<{
   return { granted: false, canAskAgain: true, status: 'undetermined' };
 }
 
-export async function requestNotificationPermission(userInitiated = false): Promise<boolean> {
+export async function requestNotificationPermission(
+  userInitiated = false,
+  userId?: string
+): Promise<boolean> {
   try {
     const Notifications = getNotificationsModule();
     if (!Notifications || typeof Notifications.requestPermissionsAsync !== 'function') {
@@ -160,6 +163,9 @@ export async function requestNotificationPermission(userInitiated = false): Prom
     const current = await getNotificationPermissionStatus();
     if (current.granted) {
       await setupNotificationChannels();
+      if (userId) {
+        registerDevicePushTokenAsync(userId).catch(() => {});
+      }
       return true;
     }
 
@@ -177,7 +183,7 @@ export async function requestNotificationPermission(userInitiated = false): Prom
     const isGranted = !!(requested.granted || requested.status === 'granted');
     if (isGranted) {
       await setupNotificationChannels();
-      registerDevicePushTokenAsync().catch(() => {});
+      registerDevicePushTokenAsync(userId).catch(() => {});
     }
     return isGranted;
   } catch (err) {

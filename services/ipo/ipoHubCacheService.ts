@@ -736,6 +736,8 @@ export interface IpoHubSyncResult {
   items: BackendIpo[];
 }
 
+let isBackfillingFullCatalog = false;
+
 /**
  * Executes a local-first stale-while-revalidate conditional ETag refresh for IPO Hub:
  * - Skips network fetch when within market-hours (3m) or off-hours (15m) TTL unless `force: true`.
@@ -770,9 +772,37 @@ export async function syncIpoHubCatalog(
     };
   }
 
+  const isUnfilteredCatalog =
+    !filter ||
+    (!filter.q &&
+      !filter.status &&
+      !filter.marketSegment &&
+      !filter.exchange &&
+      !filter.page);
+
+  let cachedServerCount = 0;
+  if (isUnfilteredCatalog && db && isDatabaseOpen(db)) {
+    try {
+      const countRow = await safeGetFirstAsync<{ cnt: number }>(
+        db,
+        `SELECT COUNT(*) AS cnt FROM ipo_master WHERE deleted_at IS NULL AND (source_type = 'SERVER' OR source_type IS NULL OR source_type = '')`,
+        [],
+        'ipoHubCacheService.syncIpoHubCatalog.countCached',
+      );
+      cachedServerCount = Number(countRow?.cnt || 0);
+    } catch {
+      cachedServerCount = 0;
+    }
+  }
+
+  // When historical pages (> 100 server rows) are already cached locally, refresh Page 1 only
+  // (active + latest listed IPOs) so manual/SWR refresh completes in ~1s instead of re-fetching 10+ historical pages.
+  const usePage1FastRefresh = isUnfilteredCatalog && cachedServerCount > 100;
+
   const conditional = await api.listBackendIposConditional(filter, {
     etag: meta?.etag ?? null,
     onFirstPageReady,
+    ...(usePage1FastRefresh ? { maxPages: 1 } : {}),
   });
 
   if (conditional.notModified) {
@@ -796,18 +826,10 @@ export async function syncIpoHubCatalog(
     };
   }
 
-  const isUnfilteredCatalog =
-    !filter ||
-    (!filter.q &&
-      !filter.status &&
-      !filter.marketSegment &&
-      !filter.exchange &&
-      !filter.page);
-
   const reconcileResult = await reconcileBackendIposWithCache(
     db,
     conditional.items,
-    { pruneStaleServerRows: isUnfilteredCatalog },
+    { pruneStaleServerRows: isUnfilteredCatalog && !conditional.isPartialCatalog },
   );
 
   await saveHttpCacheMetadata(db, {
@@ -821,6 +843,30 @@ export async function syncIpoHubCatalog(
     safeAsyncStorage
       .setItem('ipo_last_synced_at', new Date(nowMs).toISOString())
       .catch(() => {});
+
+    // If local historical catalog is still incomplete compared to server total, backfill remaining pages quietly in background.
+    if (
+      conditional.isPartialCatalog &&
+      typeof conditional.totalCount === 'number' &&
+      cachedServerCount + reconcileResult.insertedCount + 5 < conditional.totalCount &&
+      !isBackfillingFullCatalog
+    ) {
+      isBackfillingFullCatalog = true;
+      api
+        .listBackendIposConditional(filter)
+        .then((fullRes) => {
+          if (!fullRes.notModified && fullRes.items.length > 0 && isDatabaseOpen(db)) {
+            return reconcileBackendIposWithCache(db, fullRes.items, {
+              pruneStaleServerRows: true,
+            });
+          }
+          return null;
+        })
+        .catch(() => {})
+        .finally(() => {
+          isBackfillingFullCatalog = false;
+        });
+    }
   }
 
   return {

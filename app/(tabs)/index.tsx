@@ -34,13 +34,14 @@ import { FilterSheet } from '@/components/FilterSheet';
 import { formatCurrency, formatDayMonth, getResolvedLogoUrl } from '@/utils/formatters';
 import { calculateNormalizedIPOStatus } from '@/services/ipo/statusNormalizer';
 import { IPORepository } from '@/services/ipo/ipoRepository';
-import { triggerCentralizedIPOSync } from '@/services/ipo/centralizedSync';
+import { getCachedBackendIpos, syncIpoHubCatalog } from '@/services/ipo/ipoHubCacheService';
 import { backendIpoApiService } from '@/services/ipo/BackendIpoApiService';
 import { backendSyncEmitter } from '@/services/ipo/BackendSyncEmitter';
 import { useAuth } from '@/context/AuthContext';
 import { AllotmentSuccessModal } from '@/components/allotment/AllotmentSuccessModal';
 import { useAllotmentResultModal } from '@/hooks/useAllotmentResultModal';
 import { useNotifications } from '@/context/NotificationContext';
+import { requestNotificationPermission } from '@/services/notifications/notificationEngine';
 import { useDialog } from '@/context/DialogContext';
 import { useAppExperience } from '@/context/AppExperienceContext';
 import { concurrencyTelemetry } from '@/utils/concurrencyTelemetry';
@@ -112,7 +113,7 @@ function DashboardScreenContent() {
   const colorScheme = useColorScheme();
   const isDark = colorScheme === 'dark';
 
-  const { applications, ipos, users, isLoading, refresh } = useDB();
+  const { applications, ipos, users, isLoading, isRestoring, refresh } = useDB();
   const { user: authUser } = useAuth();
   const { width: windowWidth } = useWindowDimensions();
   const isNarrow = windowWidth < 360;
@@ -127,6 +128,31 @@ function DashboardScreenContent() {
   useEffect(() => {
     SplashScreen.hideAsync().catch(() => {});
   }, []);
+
+  // Prompt notification permission once on first authenticated landing on Home
+  const hasCheckedNotifPromptRef = useRef(false);
+  useEffect(() => {
+    if (!authUser?.uid || isLoading || isRestoring || hasCheckedNotifPromptRef.current) {
+      return;
+    }
+    hasCheckedNotifPromptRef.current = true;
+    let cancelled = false;
+    let interactionTask: { cancel: () => void } | null = null;
+    const promptTimer = setTimeout(() => {
+      if (cancelled) return;
+      interactionTask = InteractionManager.runAfterInteractions(() => {
+        if (!cancelled) {
+          requestNotificationPermission(false, authUser.uid).catch(() => {});
+        }
+      });
+    }, 400);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(promptTimer);
+      interactionTask?.cancel?.();
+    };
+  }, [authUser?.uid, isLoading, isRestoring]);
 
   const {
     visible: showAllotmentModal,
@@ -158,25 +184,29 @@ function DashboardScreenContent() {
   const lastFocusSyncAtRef = useRef<number>(0);
 
 
-  const loadIpoHubData = useCallback(async () => {
-    if (inFlightIpoHubRef.current) {
+  const loadIpoHubData = useCallback(async (forceRefresh = false) => {
+    if (inFlightIpoHubRef.current && !forceRefresh) {
       return inFlightIpoHubRef.current;
     }
 
     const promise = (async () => {
       try {
-        // Trigger background sync with live API (debounced inside triggerCentralizedIPOSync)
+        let backendItems: any[] = [];
         if (db) {
-          triggerCentralizedIPOSync(db, { source: 'Dashboard' }).catch(() => {});
+          backendItems = await getCachedBackendIpos(db).catch(() => []);
+          const syncRes = await syncIpoHubCatalog({ db, force: forceRefresh }).catch(() => null);
+          if (syncRes?.didWrite) {
+            backendItems = await getCachedBackendIpos(db).catch(() => backendItems);
+          } else if (backendItems.length === 0 && syncRes?.items?.length) {
+            backendItems = syncRes.items;
+          }
         }
-
-      // Fetch live backend IPO list (only backend-published IPOs)
-      let backendItems: any[] = [];
-      try {
-        backendItems = await backendIpoApiService.listBackendIpos();
-      } catch (err) {
-        if (__DEV__) console.warn('[Dashboard] Failed to fetch backend IPO list', err);
-      }
+        if (backendItems.length === 0) {
+          backendItems = backendIpoApiService.getCachedIpos() || [];
+          if (backendItems.length === 0) {
+            backendItems = await backendIpoApiService.listBackendIpos(undefined, { forceRefresh }).catch(() => []);
+          }
+        }
 
       const map = new Map<string, any>();
 
@@ -289,15 +319,14 @@ function DashboardScreenContent() {
       setRefreshingIpoHub(true);
       await Promise.all([
         refresh(),
-        loadIpoHubData(),
-        db ? triggerCentralizedIPOSync(db, { force: true, source: 'Dashboard Pull-to-Refresh' }) : Promise.resolve(),
+        loadIpoHubData(true),
       ]);
     } catch (err) {
       if (__DEV__) console.warn('[Dashboard] Refresh error', err);
     } finally {
       setRefreshingIpoHub(false);
     }
-  }, [refresh, loadIpoHubData, db]);
+  }, [refresh, loadIpoHubData]);
 
   const openIpoList = useMemo(() => {
     // Merge ipoHubItems (live API) + ipos (local DB, enriched from ipo_master) into one source.
@@ -694,7 +723,7 @@ function DashboardScreenContent() {
         scrollEventThrottle={16}
         refreshControl={
           <RefreshControl
-            refreshing={isLoading || refreshingIpoHub}
+            refreshing={isLoading || isRestoring || refreshingIpoHub}
             onRefresh={handleDashboardRefresh}
             tintColor={colors.primary}
             progressViewOffset={topPad + 60}
@@ -705,7 +734,7 @@ function DashboardScreenContent() {
           paddingBottom: insets.bottom + 90,
         }}
       >
-        {isLoading ? (
+        {(isLoading || (isRestoring && users.length === 0 && applications.length === 0)) ? (
           <DashboardSkeleton />
         ) : (
           <>

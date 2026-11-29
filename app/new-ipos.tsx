@@ -45,7 +45,6 @@ import { useAppExperience } from '@/context/AppExperienceContext';
 import { useDB } from '@/context/DBContext';
 import { formatCurrency, formatIssueSize, getResolvedLogoUrl } from '@/utils/formatters';
 import { backendSyncEmitter } from '@/services/ipo/BackendSyncEmitter';
-import { triggerCentralizedIPOSync } from '@/services/ipo/centralizedSync';
 import { getISTDateTime } from '@/services/ipo/statusNormalizer';
 import {
   buildIpoHubCacheKey,
@@ -1243,11 +1242,12 @@ export default function NewIposScreen() {
   const onRefresh = useCallback(async () => {
     try { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); } catch {}
     setRefreshing(true);
-    const result = await fetchBackendIpos(true);
-    if (db && result?.status === 'updated' && result.didWrite) {
-      triggerCentralizedIPOSync(db, { force: true, source: 'IPO Hub Manual Refresh' }).catch(() => {});
+    try {
+      await fetchBackendIpos(true);
+    } finally {
+      setRefreshing(false);
     }
-  }, [fetchBackendIpos, db]);
+  }, [fetchBackendIpos]);
 
   const filteredRawIpos = useMemo(() => {
     let list = rawIpos;
