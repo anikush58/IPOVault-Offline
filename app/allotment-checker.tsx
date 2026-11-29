@@ -5425,19 +5425,29 @@ export default function AllotmentCheckerScreen({ isTabScreen }: { isTabScreen?: 
                   }}
                   activeOpacity={0.7}
                 >
-                  <View style={{ flex: 1, gap: 3 }}>
-                    <Text style={[styles.historyRowName, { color: colors.foreground }]} numberOfLines={1}>
+                  <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
+                    <Text
+                      style={[styles.historyRowName, { color: colors.foreground }]}
+                      numberOfLines={1}
+                      ellipsizeMode="tail"
+                    >
                       {item.ipoName}
                     </Text>
-                    <Text style={[styles.historyRowSub, { color: colors.mutedForeground }]}>
+                    <Text
+                      style={[styles.historyRowSub, { color: colors.mutedForeground }]}
+                      numberOfLines={1}
+                      ellipsizeMode="tail"
+                    >
                       {isMaskNames ? maskApplicantName(item.userName) : item.userName}{item.category ? ` [${formatCategoryDisplayName(item.category)}]` : ''}{item.checkedAtFormatted ? ` • ${item.checkedAtFormatted}` : ''}
                     </Text>
                   </View>
-                  <AllotmentStatusBadge
-                    status={item.status as any}
-                    sharesAllotted={item.sharesAllotted}
-                    size="sm"
-                  />
+                  <View style={{ flexShrink: 0 }}>
+                    <AllotmentStatusBadge
+                      status={item.status as any}
+                      sharesAllotted={item.sharesAllotted}
+                      size="sm"
+                    />
+                  </View>
                 </TouchableOpacity>
               )}
             />
@@ -6503,6 +6513,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: 12,
     paddingVertical: 12,
     paddingHorizontal: 16,
     borderBottomWidth: 1,

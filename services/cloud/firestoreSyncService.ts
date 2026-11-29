@@ -138,6 +138,7 @@ export interface DeltaSyncResult {
 
 export interface StagedSyncCallbacks {
   onCriticalDataReady?: (data: CriticalUserData) => Promise<void>;
+  onStage1Complete?: () => void | Promise<void>;
   onSecondaryDataReady?: (data: SecondaryUserData) => Promise<void>;
   onImageCachingComplete?: (savedCount: number) => void;
   importJSONFallback?: (data: string | IPOVaultExportData) => Promise<any>;
@@ -332,8 +333,9 @@ export async function fetchCriticalUserDataFromFirestore(uid: string): Promise<C
 
   const startTime = Date.now();
   try {
-    const [profilesSnap, iposSnap, appsSnap, metaSnap] = await Promise.all([
+    const [profilesSnap, legacyProfilesSnap, iposSnap, appsSnap, metaSnap] = await Promise.all([
       safeGetDocs(collection(firestore, `users/${uid}/profiles`)),
+      safeGetDocs(collection(firestore, `users/${uid}/user_profiles`)),
       safeGetDocs(collection(firestore, `users/${uid}/ipos`)),
       safeGetDocs(collection(firestore, `users/${uid}/applications`)),
       safeGetDoc(doc(firestore, `users/${uid}/metadata/sync_state`)),
@@ -344,11 +346,8 @@ export async function fetchCriticalUserDataFromFirestore(uid: string): Promise<C
     const restoredApps = appsSnap ? appsSnap.docs.map((d: any) => d.data()).filter((a: any) => !a.deleted_at) : [];
 
     // Fallback to legacy user_profiles if primary profiles collection is empty
-    if (restoredUsers.length === 0) {
-      const legacyProfilesSnap = await safeGetDocs(collection(firestore, `users/${uid}/user_profiles`));
-      if (legacyProfilesSnap && !legacyProfilesSnap.empty) {
-        restoredUsers = legacyProfilesSnap.docs.map((d: any) => d.data()).filter((u: any) => !u.deleted_at);
-      }
+    if (restoredUsers.length === 0 && legacyProfilesSnap && !legacyProfilesSnap.empty) {
+      restoredUsers = legacyProfilesSnap.docs.map((d: any) => d.data()).filter((u: any) => !u.deleted_at);
     }
 
     const metadata = metaSnap && metaSnap.exists() ? (metaSnap.data() as CloudSyncMetadata) : null;
@@ -390,8 +389,9 @@ export async function fetchSecondaryUserDataFromFirestore(uid: string): Promise<
 
   const startTime = Date.now();
   try {
-    const [bankAccountsSnap, allotmentsSnap] = await Promise.all([
+    const [bankAccountsSnap, legacyBanksSnap, allotmentsSnap] = await Promise.all([
       safeGetDocs(collection(firestore, `users/${uid}/bankAccounts`)),
+      safeGetDocs(collection(firestore, `users/${uid}/banks`)),
       safeGetDocs(collection(firestore, `users/${uid}/allotments`)),
     ]);
 
@@ -399,11 +399,8 @@ export async function fetchSecondaryUserDataFromFirestore(uid: string): Promise<
     const restoredAllotments = allotmentsSnap ? allotmentsSnap.docs.map((d: any) => d.data()).filter((alt: any) => !alt.deleted_at) : [];
 
     // Fallback to legacy banks collection if primary is empty
-    if (restoredBanks.length === 0) {
-      const legacyBanksSnap = await safeGetDocs(collection(firestore, `users/${uid}/banks`));
-      if (legacyBanksSnap && !legacyBanksSnap.empty) {
-        restoredBanks = legacyBanksSnap.docs.map((d: any) => d.data()).filter((b: any) => !b.deleted_at);
-      }
+    if (restoredBanks.length === 0 && legacyBanksSnap && !legacyBanksSnap.empty) {
+      restoredBanks = legacyBanksSnap.docs.map((d: any) => d.data()).filter((b: any) => !b.deleted_at);
     }
 
     const fetchDuration = Date.now() - startTime;
@@ -1497,7 +1494,8 @@ export async function syncDeltaFromFirestore(
     let hasLocalData = false;
     try {
       const localCheck = await db.getFirstAsync<{ count: number }>(
-        'SELECT (SELECT COUNT(*) FROM users_table WHERE deleted_at IS NULL) + (SELECT COUNT(*) FROM ipo_applications WHERE deleted_at IS NULL) as count'
+        'SELECT (SELECT COUNT(*) FROM users_table WHERE owner_id = ? AND deleted_at IS NULL) + (SELECT COUNT(*) FROM ipo_applications WHERE owner_id = ? AND deleted_at IS NULL) as count',
+        [uid, uid]
       );
       hasLocalData = (localCheck?.count || 0) > 0;
     } catch {
@@ -1546,6 +1544,9 @@ export async function syncDeltaFromFirestore(
       }
 
       // STAGE 1 COMPLETE: Dashboard is now populated with critical cloud data!
+      if (stagedCallbacks.onStage1Complete) {
+        await stagedCallbacks.onStage1Complete();
+      }
 
       // Continue Stage 2 (Secondary Data) in the background
       const stage2Res = await stage2FetchPromise;
@@ -1625,6 +1626,9 @@ export async function syncDeltaFromFirestore(
 
     // If local cursor is current with cloud cursor: ZERO document reads!
     if (localCursor >= cloudMeta.last_synced_at) {
+      if (stagedCallbacks.onStage1Complete) {
+        await stagedCallbacks.onStage1Complete();
+      }
       return { success: true, upToDate: true, changesApplied: 0, syncedAt: localCursor };
     }
 
@@ -1665,6 +1669,9 @@ export async function syncDeltaFromFirestore(
     }
 
     const stage1DurationMs = Date.now() - totalStartTime;
+    if (stagedCallbacks.onStage1Complete) {
+      await stagedCallbacks.onStage1Complete();
+    }
 
     // Process Stage 2 Secondary Delta in background
     const stage2DeltaRes = await stage2DeltaPromise;

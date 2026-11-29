@@ -68,14 +68,14 @@ function BackgroundLayers({
     return { opacity };
   });
 
-  const bgShiftY = isSmallScreen ? -24 : -48;
+  const bgShiftY = isSmallScreen ? -16 : -28;
 
   return (
     <View
       style={[
         StyleSheet.absoluteFillObject,
         {
-          transform: [{ translateY: bgShiftY }],
+          transform: [{ translateY: bgShiftY }, { scale: 0.78 }],
         },
       ]}
       pointerEvents="none"
@@ -131,8 +131,8 @@ const FloatingStationaryLogo = React.memo(function FloatingStationaryLogo({
   }));
 
   const logoSource = require('@/assets/images/onboarding-brand-logo.png');
-  const logoSize = isSmallScreen ? 96 : 120;
-  const logoRadius = isSmallScreen ? 22 : 28;
+  const logoSize = isSmallScreen ? 72 : 84;
+  const logoRadius = isSmallScreen ? 18 : 22;
 
   return (
     <Animated.View
@@ -229,7 +229,7 @@ export function OnboardingScreenView() {
 
   const colors = defaultColors.light;
   const isDark = false;
-  const bgColor = '#F9FBFE';
+  const bgColor = '#FFFFFF';
   const textColor = colors.foreground;
   const subtitleColor = colors.mutedForeground;
 

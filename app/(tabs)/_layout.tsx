@@ -127,11 +127,23 @@ const CustomFloatingTabBar = React.memo(function CustomFloatingTabBar({ state, d
   }
 
   const bottomPad = Platform.OS === 'web' ? 16 : Math.max(insets.bottom, 12);
-  const blurMaskHeight = bottomPad + 110;
+  const blurMaskHeight = bottomPad + 128;
 
-  const gradientColors: [string, string, string, string] = isDark
-    ? ['rgba(9,10,15,0)', 'rgba(9,10,15,0.5)', 'rgba(9,10,15,0.88)', colors.background]
-    : ['rgba(248,249,250,0)', 'rgba(248,249,250,0.45)', 'rgba(248,249,250,0.88)', colors.background];
+  const gradientColors: [string, string, string, string, string] = isDark
+    ? [
+        'rgba(9,10,15,0)',
+        'rgba(9,10,15,0.12)',
+        'rgba(9,10,15,0.48)',
+        'rgba(9,10,15,0.88)',
+        colors.background,
+      ]
+    : [
+        'rgba(248,249,250,0)',
+        'rgba(248,249,250,0.12)',
+        'rgba(248,249,250,0.48)',
+        'rgba(248,249,250,0.88)',
+        colors.background,
+      ];
 
   const handlePlusPress = () => {
     try { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium); } catch {}
@@ -176,28 +188,21 @@ const CustomFloatingTabBar = React.memo(function CustomFloatingTabBar({ state, d
 
   return (
     <>
-      {/* ── Background Blur & Mask Layer ── */}
+      {/* ── Background Blur & Smooth Top-Fade Mask Layer ── */}
       <View
         style={[styles.blurMask, { height: isAppSelectionActive ? bottomPad + 60 : blurMaskHeight, opacity: isAppSelectionActive ? 0 : 1 }]}
         pointerEvents="none"
       >
-        {Platform.OS === 'ios' ? (
+        {Platform.OS === 'ios' && (
           <BlurView
-            intensity={45}
+            intensity={32}
             tint={isDark ? 'dark' : 'light'}
-            style={StyleSheet.absoluteFill}
-          />
-        ) : (
-          <View
-            style={[
-              StyleSheet.absoluteFill,
-              { backgroundColor: isDark ? 'rgba(9,10,15,0.65)' : 'rgba(248,249,250,0.65)' },
-            ]}
+            style={{ position: 'absolute', left: 0, right: 0, bottom: 0, top: '40%' }}
           />
         )}
         <LinearGradient
           colors={gradientColors}
-          locations={[0, 0.35, 0.72, 1]}
+          locations={[0, 0.22, 0.48, 0.74, 1]}
           style={StyleSheet.absoluteFill}
         />
       </View>

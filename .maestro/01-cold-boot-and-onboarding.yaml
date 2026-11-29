@@ -1,0 +1,77 @@
+appId: com.ipovault.app
+name: Cold Boot, Onboarding & Persistence
+---
+- launchApp:
+    clearState: true
+- openLink: "exp+ipovault://expo-development-client/?url=http%3A%2F%2Flocalhost%3A8081"
+- extendedWaitUntil:
+    visible: ".*developer menu.*|.*Runtime version.*|Skip|Welcome to IPOVault|IPO Hub|DEVELOPMENT SERVERS|Connected to:"
+    timeout: 30000
+- runFlow:
+    when:
+      visible: "DEVELOPMENT SERVERS"
+    commands:
+      - tapOn:
+          text: "http://10.0.2.2:8081"
+          optional: true
+      - extendedWaitUntil:
+          visible: ".*developer menu.*|.*Runtime version.*|Skip|Welcome to IPOVault|IPO Hub|Connected to:"
+          timeout: 30000
+- runFlow:
+    when:
+      visible: ".*developer menu.*"
+    commands:
+      - tapOn: "Continue"
+- runFlow:
+    when:
+      visible: "Connected to:"
+    commands:
+      - tapOn:
+          point: "90%,10%"
+- extendedWaitUntil:
+    visible: "Skip|Welcome to IPOVault|IPO Hub"
+    timeout: 20000
+- runFlow:
+    when:
+      visible: "Skip"
+    commands:
+      - tapOn: "Skip"
+- extendedWaitUntil:
+    visible: "Welcome to IPOVault"
+    timeout: 15000
+- assertVisible: "Sign In"
+- assertVisible: "Create Account"
+- takeScreenshot: "maestro-01-auth-screen"
+- stopApp
+- launchApp:
+    clearState: false
+- openLink: "exp+ipovault://expo-development-client/?url=http%3A%2F%2Flocalhost%3A8081"
+- extendedWaitUntil:
+    visible: ".*developer menu.*|Connected to:|Welcome to IPOVault|IPO Hub|DEVELOPMENT SERVERS"
+    timeout: 25000
+- runFlow:
+    when:
+      visible: "DEVELOPMENT SERVERS"
+    commands:
+      - tapOn:
+          text: "http://10.0.2.2:8081"
+          optional: true
+      - extendedWaitUntil:
+          visible: ".*developer menu.*|Connected to:|Welcome to IPOVault|IPO Hub"
+          timeout: 25000
+- runFlow:
+    when:
+      visible: ".*developer menu.*"
+    commands:
+      - tapOn: "Continue"
+- runFlow:
+    when:
+      visible: "Connected to:"
+    commands:
+      - tapOn:
+          point: "90%,10%"
+- extendedWaitUntil:
+    visible: "Welcome to IPOVault"
+    timeout: 15000
+- assertNotVisible: "Discover Every IPO"
+- takeScreenshot: "maestro-01-relaunch-persisted"

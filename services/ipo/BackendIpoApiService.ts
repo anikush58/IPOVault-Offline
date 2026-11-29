@@ -29,6 +29,9 @@ export interface ConditionalIpoListResult {
   notModified: boolean;
   etag: string | null;
   items: BackendIpo[];
+  totalCount?: number;
+  totalPages?: number;
+  isPartialCatalog?: boolean;
 }
 
 export interface ConditionalIpoDetailResult {
@@ -199,6 +202,7 @@ export class BackendIpoApiService {
     options?: {
       etag?: string | null;
       onFirstPageReady?: (firstPageItems: BackendIpo[]) => void;
+      maxPages?: number;
     },
   ): Promise<ConditionalIpoListResult> {
     const isUnfiltered = !filter || Object.keys(filter).length === 0;
@@ -254,33 +258,47 @@ export class BackendIpoApiService {
       }
     }
 
-    if (
-      !filter?.page &&
-      res.meta &&
-      typeof (res.meta as any).totalPages === 'number' &&
-      (res.meta as any).totalPages > 1
-    ) {
-      const totalPages = (res.meta as any).totalPages;
-      const pagePromises = [];
-      for (let p = 2; p <= totalPages; p++) {
-        pagePromises.push(
-          this.apiClient.get<BackendIpo[] | { items: BackendIpo[] }>(
-            ENDPOINTS.IPOS,
-            { ...queryParams, page: p },
-          ),
-        );
-      }
-      const pagedResults = await Promise.all(pagePromises);
-      for (const pageRes of pagedResults) {
-        if (pageRes.data && Array.isArray(pageRes.data)) {
-          items.push(...pageRes.data);
-        } else if (
-          pageRes.data &&
-          typeof pageRes.data === 'object' &&
-          'items' in pageRes.data &&
-          Array.isArray((pageRes.data as any).items)
-        ) {
-          items.push(...(pageRes.data as any).items);
+    const totalCount =
+      res.meta && typeof (res.meta as any).total === 'number'
+        ? (res.meta as any).total
+        : undefined;
+    const totalPages =
+      res.meta && typeof (res.meta as any).totalPages === 'number'
+        ? (res.meta as any).totalPages
+        : undefined;
+    const targetLastPage =
+      totalPages && options?.maxPages
+        ? Math.min(totalPages, Math.max(1, options.maxPages))
+        : totalPages;
+    const isPartialCatalog = Boolean(
+      totalPages && targetLastPage && targetLastPage < totalPages,
+    );
+
+    if (!filter?.page && targetLastPage && targetLastPage > 1) {
+      const BATCH_SIZE = 4;
+      for (let start = 2; start <= targetLastPage; start += BATCH_SIZE) {
+        const end = Math.min(targetLastPage, start + BATCH_SIZE - 1);
+        const batchPromises = [];
+        for (let p = start; p <= end; p++) {
+          batchPromises.push(
+            this.apiClient.get<BackendIpo[] | { items: BackendIpo[] }>(
+              ENDPOINTS.IPOS,
+              { ...queryParams, page: p },
+            ),
+          );
+        }
+        const pagedResults = await Promise.all(batchPromises);
+        for (const pageRes of pagedResults) {
+          if (pageRes.data && Array.isArray(pageRes.data)) {
+            items.push(...pageRes.data);
+          } else if (
+            pageRes.data &&
+            typeof pageRes.data === 'object' &&
+            'items' in pageRes.data &&
+            Array.isArray((pageRes.data as any).items)
+          ) {
+            items.push(...(pageRes.data as any).items);
+          }
         }
       }
     }
@@ -299,16 +317,32 @@ export class BackendIpoApiService {
 
     const normalized = deduplicated.map(normalizeBackendIpo);
     if (isUnfiltered && normalized.length > 0) {
-      this.inMemoryListCache = {
-        data: normalized,
-        timestamp: Date.now(),
-      };
+      if (!isPartialCatalog || !this.inMemoryListCache?.data?.length) {
+        this.inMemoryListCache = {
+          data: normalized,
+          timestamp: Date.now(),
+        };
+      } else {
+        // Merge updated Page 1 records into existing warm full-catalog cache without shrinking it
+        const updatedById = new Map(normalized.map((it) => [it.id || it.symbol, it]));
+        const merged = [
+          ...normalized,
+          ...this.inMemoryListCache.data.filter((it) => !updatedById.has(it.id || it.symbol)),
+        ];
+        this.inMemoryListCache = {
+          data: merged,
+          timestamp: Date.now(),
+        };
+      }
     }
 
     return {
       notModified: false,
       etag: page1.etag,
       items: normalized,
+      totalCount,
+      totalPages,
+      isPartialCatalog,
     };
   }
 

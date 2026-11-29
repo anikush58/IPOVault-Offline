@@ -474,9 +474,12 @@ export async function fetchUserProfileCloud(
     const metaProfileDocRef = doc(firestore, `users/${uid}/metadata/account_profile`);
     const userDocRef = doc(firestore, 'users', uid);
 
-    const [metaSnap, userSnap] = await Promise.all([
-      getDoc(metaProfileDocRef).catch(() => null),
-      getDoc(userDocRef).catch(() => null),
+    const [metaSnap, userSnap] = await Promise.race([
+      Promise.all([
+        getDoc(metaProfileDocRef).catch(() => null),
+        getDoc(userDocRef).catch(() => null),
+      ]),
+      new Promise<[null, null]>((resolve) => setTimeout(() => resolve([null, null]), 4000)),
     ]);
 
     const metaData = metaSnap && metaSnap.exists() ? metaSnap.data() : {};

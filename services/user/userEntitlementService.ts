@@ -686,11 +686,11 @@ class UserEntitlementService {
       } catch {}
     }
 
-    // 3. Fast bounded network & Firestore check (up to 2000ms while loading indicator displays)
+    // 3. Fast bounded network & Firestore check (up to 800ms before navigating; continues updating in background)
     try {
       const netPromise = this.refreshEntitlement(false);
       const fsPromise = targetUid ? this.checkFirestoreEntitlement(targetUid) : Promise.resolve(null);
-      const timeoutPromise = new Promise<null>((resolve) => setTimeout(() => resolve(null), 2000));
+      const timeoutPromise = new Promise<null>((resolve) => setTimeout(() => resolve(null), 800));
 
       const raced = await Promise.race([
         Promise.all([netPromise, fsPromise]),

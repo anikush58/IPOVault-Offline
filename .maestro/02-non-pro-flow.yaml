@@ -1,0 +1,144 @@
+appId: com.ipovault.app
+name: Non-Pro User Flow (Caps, Gates, Ads & Apply)
+env:
+  EMAIL: ${MAESTRO_FREE_EMAIL}
+  PASSWORD: ${MAESTRO_FREE_PASS}
+  AUTH_BUTTON: ${MAESTRO_AUTH_BUTTON}
+---
+- launchApp
+- openLink: "exp+ipovault://expo-development-client/?url=http%3A%2F%2Flocalhost%3A8081"
+- extendedWaitUntil:
+    visible: ".*developer menu.*|Connected to:|Skip|Welcome to IPOVault|IPO Hub|Home|DEVELOPMENT SERVERS"
+    timeout: 30000
+- runFlow:
+    when:
+      visible: "DEVELOPMENT SERVERS"
+    commands:
+      - tapOn:
+          text: "http://10.0.2.2:8081"
+          optional: true
+      - extendedWaitUntil:
+          visible: ".*developer menu.*|Connected to:|Skip|Welcome to IPOVault|IPO Hub|Home"
+          timeout: 30000
+- runFlow:
+    when:
+      visible: ".*developer menu.*"
+    commands:
+      - tapOn: "Continue"
+- runFlow:
+    when:
+      visible: "Connected to:"
+    commands:
+      - tapOn:
+          point: "90%,10%"
+- runFlow:
+    when:
+      visible: "Skip"
+    commands:
+      - tapOn: "Skip"
+- runFlow:
+    when:
+      visible: "Welcome to IPOVault"
+    commands:
+      - tapOn: "name@example.com"
+      - inputText: ${EMAIL}
+      - hideKeyboard
+      - tapOn: "Enter your password"
+      - inputText: ${PASSWORD}
+      - hideKeyboard
+      - tapOn: ${AUTH_BUTTON}
+- extendedWaitUntil:
+    visible: "IPO Hub|Dashboard|Home"
+    timeout: 30000
+- tapOn: "IPO Hub"
+- extendedWaitUntil:
+    visible: "Live"
+    timeout: 15000
+- assertVisible: "Upcoming"
+- assertVisible: "Go Ad-Free"
+- takeScreenshot: "maestro-02-ipo-hub-loaded"
+- tapOn: "Home"
+- extendedWaitUntil:
+    visible: "Manage Users"
+    timeout: 15000
+- assertVisible: "Performance"
+- assertVisible: "Leaderboard"
+- takeScreenshot: "maestro-02-home"
+- tapOn: "Manage Users"
+- extendedWaitUntil:
+    visible: "Users"
+    timeout: 10000
+- runFlow:
+    when:
+      visible: "Add First User"
+    commands:
+      - tapOn: "Add First User"
+      - extendedWaitUntil:
+          visible: "Add New User"
+          timeout: 10000
+      - tapOn: "e.g. Rahul Sharma"
+      - inputText: "QA Investor One"
+      - hideKeyboard
+      - tapOn: "ABCDE1234F"
+      - inputText: "ABCDE1234F"
+      - hideKeyboard
+      - tapOn: "Create User Profile"
+      - extendedWaitUntil:
+          visible: "1 / 2"
+          timeout: 10000
+- runFlow:
+    when:
+      visible: "1 / 2"
+    commands:
+      - tapOn:
+          point: "91%,6%"
+      - extendedWaitUntil:
+          visible: "Add New User"
+          timeout: 10000
+      - tapOn: "e.g. Rahul Sharma"
+      - inputText: "QA Investor Two"
+      - hideKeyboard
+      - tapOn: "ABCDE1234F"
+      - inputText: "BCDEF2345G"
+      - hideKeyboard
+      - tapOn: "Create User Profile"
+      - extendedWaitUntil:
+          visible: "2 / 2"
+          timeout: 10000
+- runFlow:
+    when:
+      visible: "2 / 2"
+    commands:
+      - tapOn:
+          point: "91%,6%"
+      - extendedWaitUntil:
+          visible: "Track Unlimited Family PANs"
+          timeout: 10000
+      - assertVisible: "Upgrade to Pro"
+      - takeScreenshot: "maestro-02-pro-gate-users"
+      - tapOn: "Not now"
+- back
+- extendedWaitUntil:
+    visible: "Settings"
+    timeout: 10000
+- tapOn: "Settings"
+- extendedWaitUntil:
+    visible: "IPOVault Pro"
+    timeout: 10000
+- tapOn: "IPOVault Pro"
+- extendedWaitUntil:
+    visible: "Built for multi-PAN IPO portfolios."
+    timeout: 10000
+- scrollUntilVisible:
+    element: ".*does not place bids.*"
+    direction: DOWN
+- assertVisible: "Restore Purchases"
+- tapOn: "Restore Purchases"
+- extendedWaitUntil:
+    visible: "No Active Subscription|Purchases Restored"
+    timeout: 15000
+- takeScreenshot: "maestro-02-restore-alert"
+- tapOn:
+    text: "OK|Ok|Dismiss|Close"
+    optional: true
+- takeScreenshot: "maestro-02-nonpro-verified"

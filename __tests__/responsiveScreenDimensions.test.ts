@@ -63,7 +63,7 @@ function runTests() {
     'screens/Onboarding detects narrow horizontal screens (< 360px)'
   );
   assert(
-    onboardingSource.includes('isSmallScreen ? 96 : 120'),
+    onboardingSource.includes('isSmallScreen ? 72 : 84'),
     'Test 1.5',
     'FloatingStationaryLogo scales logo responsively for small viewports'
   );
