@@ -283,7 +283,7 @@ export type DBContextType = {
   deleteBankAccount: (id: string) => Promise<void>;
   // Data management
   loadSampleData: () => Promise<void>;
-  clearAllData: (targetUid?: string, options?: { skipCloudFlush?: boolean }) => Promise<void>;
+  clearAllData: (targetUid?: string, options?: { skipCloudFlush?: boolean; skipRefresh?: boolean }) => Promise<void>;
   exportCSV: () => Promise<Record<string, string>>;
   importCSV: (csv: string) => Promise<ImportResult>;
   exportJSON: () => Promise<string>;
@@ -2270,7 +2270,10 @@ function DBProviderInner({ children }: { children: React.ReactNode }) {
 
   // ── Data management ────────────────────────────────────────────────────────
 
-  const clearAllData = async (targetUid?: string, options?: { skipCloudFlush?: boolean }) => {
+  const clearAllData = async (
+    targetUid?: string,
+    options?: { skipCloudFlush?: boolean; skipRefresh?: boolean }
+  ) => {
     syncedUidRef.current = null;
     const currentUid = targetUid || authUser?.uid || authUser?.id || null;
     if (currentUid && !options?.skipCloudFlush && (applications.length > 0 || users.length > 0)) {
@@ -2304,27 +2307,40 @@ function DBProviderInner({ children }: { children: React.ReactNode }) {
         };
         await Promise.race([
           syncUserDataToFirestore(currentUid, lightweightFlush),
-          new Promise<void>((resolve) => setTimeout(resolve, 1500)),
+          new Promise<void>((resolve) => setTimeout(resolve, 450)),
         ]);
       } catch (flushErr) {
         if (isDev) console.warn('[DBContext.clearAllData] Cloud flush before clear warning:', flushErr);
       }
     }
-    if (currentUid) {
-      await clearLocalSyncCursor(currentUid);
-      await db.runAsync('DELETE FROM ipo_allotments WHERE application_id IN (SELECT id FROM ipo_applications WHERE owner_id = ?)', [currentUid]);
-      await db.runAsync('DELETE FROM ipo_applications WHERE owner_id = ?', [currentUid]);
-      await db.runAsync('DELETE FROM ipo_listings WHERE owner_id = ?', [currentUid]);
-      await db.runAsync('DELETE FROM users_table WHERE owner_id = ?', [currentUid]);
-      await db.runAsync('DELETE FROM bank_accounts WHERE owner_id = ?', [currentUid]);
+    await Promise.all([
+      currentUid ? clearLocalSyncCursor(currentUid) : Promise.resolve(),
+      db.withTransactionAsync(async () => {
+        if (currentUid) {
+          await db.runAsync('DELETE FROM ipo_allotments WHERE application_id IN (SELECT id FROM ipo_applications WHERE owner_id = ?)', [currentUid]);
+          await db.runAsync('DELETE FROM ipo_applications WHERE owner_id = ?', [currentUid]);
+          await db.runAsync('DELETE FROM ipo_listings WHERE owner_id = ?', [currentUid]);
+          await db.runAsync('DELETE FROM users_table WHERE owner_id = ?', [currentUid]);
+          await db.runAsync('DELETE FROM bank_accounts WHERE owner_id = ?', [currentUid]);
+        } else {
+          await db.runAsync('DELETE FROM ipo_allotments WHERE application_id IN (SELECT id FROM ipo_applications WHERE (owner_id IS NULL OR owner_id = ""))');
+          await db.runAsync('DELETE FROM ipo_applications WHERE (owner_id IS NULL OR owner_id = "")');
+          await db.runAsync('DELETE FROM ipo_listings WHERE (owner_id IS NULL OR owner_id = "")');
+          await db.runAsync('DELETE FROM users_table WHERE (owner_id IS NULL OR owner_id = "")');
+          await db.runAsync('DELETE FROM bank_accounts WHERE (owner_id IS NULL OR owner_id = "")');
+        }
+      }),
+    ]);
+    if (options?.skipRefresh) {
+      setUsers([]);
+      setIPOs([]);
+      setApplications([]);
+      setBankAccounts([]);
+      setAllotments([]);
+      setIsRestoring(false);
     } else {
-      await db.runAsync('DELETE FROM ipo_allotments WHERE application_id IN (SELECT id FROM ipo_applications WHERE (owner_id IS NULL OR owner_id = ""))');
-      await db.runAsync('DELETE FROM ipo_applications WHERE (owner_id IS NULL OR owner_id = "")');
-      await db.runAsync('DELETE FROM ipo_listings WHERE (owner_id IS NULL OR owner_id = "")');
-      await db.runAsync('DELETE FROM users_table WHERE (owner_id IS NULL OR owner_id = "")');
-      await db.runAsync('DELETE FROM bank_accounts WHERE (owner_id IS NULL OR owner_id = "")');
+      await refresh();
     }
-    await refresh();
   };
 
   const loadSampleData = async () => {

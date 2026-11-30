@@ -86,8 +86,8 @@ export default function NotificationCenterScreen() {
           },
         ]}
       >
-        <View style={[styles.permissionBannerIconWrap, { backgroundColor: isDark ? 'rgba(59, 130, 246, 0.2)' : '#DBEAFE' }]}>
-          <Icon name="bell-off" size={16} color="#3B82F6" />
+        <View style={[styles.permissionBannerIconWrap, { backgroundColor: '#3B82F6' }]}>
+          <Icon name="bell-off" size={16} color="#FFFFFF" />
         </View>
         <View style={styles.permissionBannerTextWrap}>
           <Text style={[styles.permissionBannerTitle, { color: colors.foreground }]}>
@@ -130,62 +130,62 @@ export default function NotificationCenterScreen() {
       case 'NEW_IPO':
         return {
           name: 'zap',
-          color: isDark ? '#60A5FA' : '#2563EB',
-          bg: isDark ? 'rgba(37, 99, 235, 0.16)' : '#EFF6FF',
+          color: '#FFFFFF',
+          bg: '#2563EB',
         };
       case 'IPO_OPEN':
         return {
           name: 'play-circle',
-          color: isDark ? '#4ADE80' : '#16A34A',
-          bg: isDark ? 'rgba(22, 163, 74, 0.16)' : '#DCFCE7',
+          color: '#FFFFFF',
+          bg: '#16A34A',
         };
       case 'IPO_CLOSING_SOON':
         return {
           name: 'clock',
-          color: isDark ? '#FB923C' : '#EA580C',
-          bg: isDark ? 'rgba(234, 88, 12, 0.16)' : '#FFEDD5',
+          color: '#FFFFFF',
+          bg: '#EA580C',
         };
       case 'IPO_CLOSING_TODAY':
         return {
           name: 'alert-circle',
-          color: isDark ? '#F87171' : '#DC2626',
-          bg: isDark ? 'rgba(220, 38, 38, 0.16)' : '#FEE2E2',
+          color: '#FFFFFF',
+          bg: '#DC2626',
         };
       case 'ALLOTTED':
         return {
           name: 'award',
-          color: isDark ? '#4ADE80' : '#16A34A',
-          bg: isDark ? 'rgba(22, 163, 74, 0.16)' : '#DCFCE7',
+          color: '#FFFFFF',
+          bg: '#16A34A',
         };
       case 'PARTIALLY_ALLOTTED':
         return {
           name: 'pie-chart',
-          color: isDark ? '#34D399' : '#059669',
-          bg: isDark ? 'rgba(5, 150, 105, 0.16)' : '#D1FAE5',
+          color: '#FFFFFF',
+          bg: '#059669',
         };
       case 'NOT_ALLOTTED':
         return {
           name: 'x-circle',
-          color: isDark ? '#9CA3AF' : '#6B7280',
-          bg: isDark ? 'rgba(107, 114, 128, 0.16)' : '#F3F4F6',
+          color: '#FFFFFF',
+          bg: '#64748B',
         };
       case 'GMP_CHANGE':
         return {
           name: 'trending-up',
-          color: isDark ? '#A78BFA' : '#7C3AED',
-          bg: isDark ? 'rgba(124, 58, 237, 0.16)' : '#F3E8FF',
+          color: '#FFFFFF',
+          bg: '#7C3AED',
         };
       case 'RADAR_UPGRADE':
         return {
           name: 'shield',
-          color: isDark ? '#60A5FA' : '#2563EB',
-          bg: isDark ? 'rgba(37, 99, 235, 0.16)' : '#EFF6FF',
+          color: '#FFFFFF',
+          bg: '#2563EB',
         };
       default:
         return {
           name: 'bell',
-          color: isDark ? '#93C5FD' : '#2563EB',
-          bg: isDark ? 'rgba(37, 99, 235, 0.16)' : '#EFF6FF',
+          color: '#FFFFFF',
+          bg: '#2563EB',
         };
     }
   };

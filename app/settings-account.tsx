@@ -235,10 +235,9 @@ export default function SettingsAccountScreen() {
       onConfirm: async () => {
         setBusy(true);
         try {
-          await clearAllData();
+          await clearAllData(undefined, { skipRefresh: true });
           await signOut();
           Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-          showSuccess('Signed Out', 'You have been signed out successfully.');
           router.replace('/auth');
         } catch (e: any) {
           showError('Sign Out Error', e?.message || 'Failed to sign out. Please try again.');

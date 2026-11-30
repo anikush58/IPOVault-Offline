@@ -1,5 +1,6 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import {
+  ActivityIndicator,
   Animated,
   Image,
   InteractionManager,
@@ -393,7 +394,7 @@ export default function SettingsScreen() {
       onConfirm: async () => {
         setBusy(true);
         try {
-          await clearAllData();
+          await clearAllData(undefined, { skipRefresh: true });
           await signOut();
           router.replace('/auth');
         } catch (e: any) {
@@ -546,7 +547,7 @@ export default function SettingsScreen() {
                     styles.statusBadge,
                     {
                       alignSelf: 'flex-start',
-                      marginTop: 2,
+                      marginTop: 3.5,
                       backgroundColor: isUserPro
                         ? '#10B981'
                         : (isDark ? '#475569' : '#64748B'),
@@ -682,95 +683,13 @@ export default function SettingsScreen() {
           </AnimatedEntrance>
         )}
 
-        {/* ── PREFERENCES & APPEARANCE ── */}
+        {/* ── PREFERENCES ── */}
         <AnimatedEntrance delay={110} distance={12}>
           <View style={styles.sectionWrap}>
             <View style={styles.sectionHeaderRow}>
-              <Text style={[styles.sectionHeading, { color: colors.mutedForeground }]}>PREFERENCES & APPEARANCE</Text>
+              <Text style={[styles.sectionHeading, { color: colors.mutedForeground }]}>PREFERENCES</Text>
             </View>
             <View style={[styles.cardGroup, { backgroundColor: colors.card, borderColor: colors.border }]}>
-              {/* Appearance Mode Switcher */}
-              <View style={[styles.appearanceContainer, { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border }]}>
-                <View style={styles.appearanceHeaderRow}>
-                  <View style={[styles.navItemIconWrap, { backgroundColor: settingIconBg }]}>
-                    <Feather
-                      name={resolvedScheme === 'dark' ? 'moon' : 'sun'}
-                      size={17}
-                      color={settingIconColor}
-                    />
-                  </View>
-                  <View style={styles.navItemTextWrap}>
-                    <Text style={[styles.navItemTitle, { color: colors.foreground }]}>Appearance</Text>
-                    <Text style={[styles.navItemSubtitle, { color: colors.mutedForeground }]}>
-                      {preference === 'system'
-                        ? `System Default (${resolvedScheme === 'dark' ? 'Dark' : 'Light'})`
-                        : preference === 'dark'
-                        ? 'Obsidian Dark'
-                        : 'Pure Light'}
-                    </Text>
-                  </View>
-                </View>
-
-                {/* Segmented Control matching reference screenshots */}
-                <View style={[styles.segmentedControl, { backgroundColor: isDark ? '#0C0E14' : '#F1F3F5', borderColor: colors.border }]}>
-                  {(
-                    [
-                      { key: 'light', label: 'Light', icon: 'sun' },
-                      { key: 'dark', label: 'Dark', icon: 'moon' },
-                      { key: 'system', label: 'System', icon: 'smartphone' },
-                    ] as const
-                  ).map((opt) => {
-                    const isSelected = preference === opt.key;
-                    return (
-                      <TouchableOpacity
-                        key={opt.key}
-                        activeOpacity={0.8}
-                        onPress={() => {
-                          if (preference !== opt.key) {
-                            try {
-                              Haptics.selectionAsync();
-                            } catch {}
-                            setPreference(opt.key);
-                          }
-                        }}
-                        style={[
-                          styles.segmentButton,
-                          isSelected && [
-                            styles.segmentButtonActive,
-                            {
-                              backgroundColor: colors.pillActiveBg,
-                              shadowColor: '#000',
-                              shadowOffset: { width: 0, height: 2 },
-                              shadowOpacity: isDark ? 0.35 : 0.08,
-                              shadowRadius: 4,
-                              elevation: 2,
-                            },
-                          ],
-                        ]}
-                      >
-                        <Feather
-                          name={opt.icon as any}
-                          size={14}
-                          color={isSelected ? colors.pillActiveText : colors.mutedForeground}
-                          style={{ marginRight: 6 }}
-                        />
-                        <Text
-                          style={[
-                            styles.segmentButtonText,
-                            {
-                              color: isSelected ? colors.pillActiveText : colors.mutedForeground,
-                              fontFamily: isSelected ? 'GoogleSansFlex_600SemiBold' : 'GoogleSansFlex_500Medium',
-                            },
-                          ]}
-                        >
-                          {opt.label}
-                        </Text>
-                      </TouchableOpacity>
-                    );
-                  })}
-                </View>
-              </View>
-
               {/* Notifications & Alerts */}
               <SettingRow
                 icon="bell"
@@ -883,12 +802,30 @@ export default function SettingsScreen() {
                 iconColor={settingIconColor}
                 iconBg={settingIconBg}
                 title="Ad Privacy & Consent"
-                subtitle="Review personalized ad settings"
+                subtitle={
+                  isUserPro
+                    ? isLaunchPromo
+                      ? 'Ad-free in Early Access • Zero ad tracking'
+                      : 'Ad-free on Pro • Zero ad tracking'
+                    : 'Manage ad consent & privacy choices'
+                }
                 isLast
                 onPress={async () => {
+                  if (isUserPro) {
+                    showSuccess(
+                      'Ad Privacy & Consent',
+                      isLaunchPromo
+                        ? 'Ads are completely turned off during Early Access. No personalized ad tracking is active.'
+                        : 'Ads are disabled on your Pro plan. No personalized ad tracking is active.'
+                    );
+                    return;
+                  }
                   const opened = await showPrivacyOptions();
                   if (!opened) {
-                    showSuccess('Ad Privacy', 'Consent management is active and non-personalized in this mode.');
+                    showSuccess(
+                      'Ad Privacy & Consent',
+                      'Consent is managed under Google AdMob privacy standards and no regional consent update is required for your location. Your PANs, bank details, and IPO records are never shared with ad networks.'
+                    );
                   }
                 }}
               />
@@ -903,10 +840,19 @@ export default function SettingsScreen() {
               activeOpacity={0.85}
               onPress={handleLogout}
               disabled={busy}
-              style={styles.bottomLogoutBtn}
+              style={[styles.bottomLogoutBtn, busy && { opacity: 0.75 }]}
             >
-              <Icon name="log-out" size={16} color="#FFFFFF" strokeWidth={2} />
-              <Text style={styles.bottomLogoutText}>Log Out</Text>
+              {busy ? (
+                <>
+                  <ActivityIndicator size="small" color="#FFFFFF" />
+                  <Text style={styles.bottomLogoutText}>Logging Out…</Text>
+                </>
+              ) : (
+                <>
+                  <Icon name="log-out" size={16} color="#FFFFFF" strokeWidth={2} />
+                  <Text style={styles.bottomLogoutText}>Log Out</Text>
+                </>
+              )}
             </TouchableOpacity>
           </View>
         </AnimatedEntrance>
@@ -1306,34 +1252,64 @@ export default function SettingsScreen() {
             <View style={{ flex: 1 }}>
               <Text style={[styles.sheetTitle, { color: colors.foreground }]}>Privacy Policy</Text>
               <Text style={[styles.sheetSubtitle, { color: colors.mutedForeground }]}>
-                Your data stays private and safe
+                Effective November 2026 • How IPOVault protects your data
               </Text>
             </View>
           </View>
         </View>
 
         <ScrollView style={styles.sheetScroll} showsVerticalScrollIndicator={false}>
-          <View style={{ gap: 14 }}>
+          <View style={{ gap: 12, paddingBottom: 8 }}>
             <View style={[styles.legalCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-              <Text style={[styles.legalCardTitle, { color: colors.foreground }]}>1. Local-First Architecture</Text>
+              <Text style={[styles.legalCardTitle, { color: colors.foreground }]}>1. Local Storage & Automatic Cloud Sync</Text>
               <Text style={[styles.legalCardText, { color: colors.mutedForeground }]}>
-                All your IPO applications, PAN numbers, user profiles, and portfolio details are stored locally in SQLite on your device. We do not sell or monetize personal data.
+                Your profiles, Demat details, bank balances, and IPO applications are stored locally on your device in SQLite for fast offline access. When you sign in with Email or Google, your portfolio automatically backs up over encrypted TLS to Firebase Cloud Firestore under your user ID so you can restore seamlessly across devices.
               </Text>
             </View>
 
             <View style={[styles.legalCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-              <Text style={[styles.legalCardTitle, { color: colors.foreground }]}>2. Optional Encrypted Cloud Sync</Text>
+              <Text style={[styles.legalCardTitle, { color: colors.foreground }]}>2. Allotment Checks & Registrars</Text>
               <Text style={[styles.legalCardText, { color: colors.mutedForeground }]}>
-                Cloud synchronization to Google Cloud Firestore is strictly opt-in and bound to your authenticated user account.
+                When checking IPO allotment, your selected PAN or application number is transmitted over HTTPS directly to fetch official status from SEBI-registered registrars (such as MUFG Intime, KFintech, Bigshare, Skyline, or Purva). IPOVault does not sell, rent, or monetize your personal or financial data.
               </Text>
             </View>
 
             <View style={[styles.legalCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-              <Text style={[styles.legalCardTitle, { color: colors.foreground }]}>3. Official Broker OAuth Protocols</Text>
+              <Text style={[styles.legalCardTitle, { color: colors.foreground }]}>3. Advertising & Notifications</Text>
               <Text style={[styles.legalCardText, { color: colors.mutedForeground }]}>
-                IPOVault connects via official broker APIs. We never request, store, or log your broker passwords or trading PINs.
+                If free-tier ads are active via Google AdMob, consent is handled under Google UMP standards — and PANs, bank details, Demat IDs, or bid amounts are never shared with ad networks. Push notification tokens (when enabled) are used solely for IPO & allotment alerts.
               </Text>
             </View>
+
+            <View style={[styles.legalCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+              <Text style={[styles.legalCardTitle, { color: colors.foreground }]}>4. Export & Permanent Deletion</Text>
+              <Text style={[styles.legalCardText, { color: colors.mutedForeground }]}>
+                You can export your portfolio anytime from Data & Backup, or permanently delete your account and all cloud & local records from Account Settings. Contact privacy@ipovault.app for privacy questions.
+              </Text>
+            </View>
+
+            <TouchableOpacity
+              style={[
+                styles.legalCard,
+                {
+                  backgroundColor: colors.surface,
+                  borderColor: colors.border,
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                },
+              ]}
+              activeOpacity={0.75}
+              onPress={() => {
+                setShowPrivacySheet(false);
+                navigateTo('/privacy-policy');
+              }}
+            >
+              <Text style={[styles.legalCardTitle, { color: colors.primary, marginBottom: 0 }]}>
+                Read Full Privacy Policy
+              </Text>
+              <Icon name="chevron-right" size={16} color={colors.primary} />
+            </TouchableOpacity>
           </View>
         </ScrollView>
 
@@ -1359,32 +1335,39 @@ export default function SettingsScreen() {
             <View style={{ flex: 1 }}>
               <Text style={[styles.sheetTitle, { color: colors.foreground }]}>Terms of Service</Text>
               <Text style={[styles.sheetSubtitle, { color: colors.mutedForeground }]}>
-                Usage guidelines & terms
+                Effective November 2026 • Usage guidelines & disclaimer
               </Text>
             </View>
           </View>
         </View>
 
         <ScrollView style={styles.sheetScroll} showsVerticalScrollIndicator={false}>
-          <View style={{ gap: 14 }}>
+          <View style={{ gap: 12, paddingBottom: 8 }}>
             <View style={[styles.legalCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-              <Text style={[styles.legalCardTitle, { color: colors.foreground }]}>1. Personal Portfolio Tracker</Text>
+              <Text style={[styles.legalCardTitle, { color: colors.foreground }]}>1. Personal IPO Tracking Utility</Text>
               <Text style={[styles.legalCardText, { color: colors.mutedForeground }]}>
-                IPOVault is designed as a personal utility for tracking multi-account IPO applications, mandates, and allotments.
+                IPOVault is a personal portfolio & application tracking utility. IPOVault is not a SEBI-registered investment advisor, broker, or registrar, and is not affiliated with SEBI, BSE, NSE, NPCI, or any IPO registrar.
               </Text>
             </View>
 
             <View style={[styles.legalCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-              <Text style={[styles.legalCardTitle, { color: colors.foreground }]}>2. Financial Disclaimer</Text>
+              <Text style={[styles.legalCardTitle, { color: colors.foreground }]}>2. Market Data & Financial Disclaimer</Text>
               <Text style={[styles.legalCardText, { color: colors.mutedForeground }]}>
-                Information provided within the app does not constitute financial or investment advice. Always evaluate IPO prospectuses independently.
+                IPO schedules, GMP estimates, subscription metrics, and listing prices are aggregated for informational tracking only and may experience delays or inaccuracies. Nothing in the app constitutes financial advice. Always verify prospectus details, ASBA/UPI mandates, and official allotment statuses directly with your bank, broker, or registrar.
               </Text>
             </View>
 
             <View style={[styles.legalCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-              <Text style={[styles.legalCardTitle, { color: colors.foreground }]}>3. Data Responsibility</Text>
+              <Text style={[styles.legalCardTitle, { color: colors.foreground }]}>3. Early Access, Plans & Acceptable Use</Text>
               <Text style={[styles.legalCardText, { color: colors.mutedForeground }]}>
-                You are responsible for regularly exporting backups and safeguarding your device credentials.
+                Early Access benefits and feature limits may evolve as paid or ad-supported plans roll out in future releases; your saved portfolio records remain yours without lock-in. Automated scraping, abuse of registrar endpoints, or unauthorized reverse engineering is prohibited.
+              </Text>
+            </View>
+
+            <View style={[styles.legalCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+              <Text style={[styles.legalCardTitle, { color: colors.foreground }]}>4. Account Responsibility & Deletion</Text>
+              <Text style={[styles.legalCardText, { color: colors.mutedForeground }]}>
+                You are responsible for keeping your account credentials secure and verifying critical records. You may delete your account anytime in Account Settings or request support at support@ipovault.app.
               </Text>
             </View>
           </View>
@@ -1412,19 +1395,42 @@ export default function SettingsScreen() {
             <View style={{ flex: 1 }}>
               <Text style={[styles.sheetTitle, { color: colors.foreground }]}>Open Source Software</Text>
               <Text style={[styles.sheetSubtitle, { color: colors.mutedForeground }]}>
-                Third-party packages & licenses
+                Third-party packages & license attributions
               </Text>
             </View>
           </View>
         </View>
 
         <ScrollView style={styles.sheetScroll} showsVerticalScrollIndicator={false}>
-          <View style={[styles.legalCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-            <Text style={[styles.legalCardTitle, { color: colors.foreground }]}>Open Source Credits</Text>
-            <Text style={[styles.legalCardText, { color: colors.mutedForeground, lineHeight: 20 }]}>
-              IPOVault is powered by React Native, Expo, SQLite, Firebase, Reanimated, and open-source contributions from the global developer community.{'\n\n'}
-              All dependent packages are used in compliance with their respective MIT and Apache 2.0 licenses.
-            </Text>
+          <View style={{ gap: 12, paddingBottom: 8 }}>
+            <View style={[styles.legalCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+              <Text style={[styles.legalCardTitle, { color: colors.foreground }]}>Core Runtime & Navigation (MIT)</Text>
+              <Text style={[styles.legalCardText, { color: colors.mutedForeground, lineHeight: 20 }]}>
+                React (19.1), React Native (0.81), Expo SDK (~54.0), Expo Router, React Navigation, and React Native Screens.
+              </Text>
+            </View>
+
+            <View style={[styles.legalCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+              <Text style={[styles.legalCardTitle, { color: colors.foreground }]}>UI, Typography & Animation (MIT / OFL)</Text>
+              <Text style={[styles.legalCardText, { color: colors.mutedForeground, lineHeight: 20 }]}>
+                React Native Reanimated, React Native Gesture Handler, React Native SVG, Expo Blur, Expo Linear Gradient, Feather / Expo Vector Icons, and Google Sans Flex / Space Grotesk fonts.
+              </Text>
+            </View>
+
+            <View style={[styles.legalCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+              <Text style={[styles.legalCardTitle, { color: colors.foreground }]}>Storage, Auth & Cloud (MIT / Apache 2.0)</Text>
+              <Text style={[styles.legalCardText, { color: colors.mutedForeground, lineHeight: 20 }]}>
+                Expo SQLite, AsyncStorage, TanStack React Query, NetInfo, Firebase JS SDK (Apache 2.0), and React Native Google Sign-In.
+              </Text>
+            </View>
+
+            <View style={[styles.legalCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+              <Text style={[styles.legalCardTitle, { color: colors.foreground }]}>Notifications & Ad Compliance (MIT / Apache 2.0)</Text>
+              <Text style={[styles.legalCardText, { color: colors.mutedForeground, lineHeight: 20 }]}>
+                Expo Notifications, Expo File System, Expo Sharing, Expo Document Picker, and React Native Google Mobile Ads (Apache 2.0).{'\n\n'}
+                All open-source software is used in full compliance with its respective MIT, OFL-1.1, and Apache 2.0 license terms.
+              </Text>
+            </View>
           </View>
         </ScrollView>
 
@@ -1532,7 +1538,7 @@ const styles = StyleSheet.create({
   heroProfileInfo: {
     flex: 1,
     minWidth: 0,
-    gap: 3,
+    gap: 1.5,
   },
   heroNameRow: {
     flexDirection: 'row',

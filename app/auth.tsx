@@ -188,12 +188,14 @@ export default function AuthScreen() {
     } catch {}
 
     setLoadingAction('Signing in…');
+    let didNavigate = false;
     try {
       const res = await signInWithEmail(email.trim(), password);
       if (res.error) {
         setErrorMessage(res.error);
         showError('Sign In Failed', res.error);
       } else {
+        setLoadingAction('Loading your portfolio…');
         const [resolvedEnt] = await Promise.all([
           userEntitlementService.resolveEntitlementForLogin({
             uid: res.user?.uid,
@@ -202,6 +204,7 @@ export default function AuthScreen() {
           }),
           awaitCriticalCloudRestore(res.user?.uid, 3500).catch(() => false),
         ]);
+        didNavigate = true;
         await handleNavigateReturn(resolvedEnt);
       }
     } catch (err: any) {
@@ -209,7 +212,9 @@ export default function AuthScreen() {
       setErrorMessage(msg);
       showError('Authentication Error', msg);
     } finally {
-      setLoadingAction(null);
+      if (!didNavigate) {
+        setLoadingAction(null);
+      }
     }
   };
 
@@ -233,12 +238,14 @@ export default function AuthScreen() {
     } catch {}
 
     setLoadingAction('Creating account…');
+    let didNavigate = false;
     try {
       const res = await signUpWithEmail(email.trim(), password);
       if (res.error) {
         setErrorMessage(res.error);
         showError('Registration Failed', res.error);
       } else {
+        setLoadingAction('Setting up your workspace…');
         const [resolvedEnt] = await Promise.all([
           userEntitlementService.resolveEntitlementForLogin({
             uid: res.user?.uid,
@@ -247,6 +254,7 @@ export default function AuthScreen() {
           }),
           awaitCriticalCloudRestore(res.user?.uid, 3500).catch(() => false),
         ]);
+        didNavigate = true;
         await handleNavigateReturn(resolvedEnt);
       }
     } catch (err: any) {
@@ -254,7 +262,9 @@ export default function AuthScreen() {
       setErrorMessage(msg);
       showError('Authentication Error', msg);
     } finally {
-      setLoadingAction(null);
+      if (!didNavigate) {
+        setLoadingAction(null);
+      }
     }
   };
 
@@ -265,6 +275,7 @@ export default function AuthScreen() {
     } catch {}
 
     setLoadingAction('Connecting with Google…');
+    let didNavigate = false;
     try {
       const res = await signInWithGoogle();
       if (res.error) {
@@ -273,6 +284,7 @@ export default function AuthScreen() {
           showError('Google Sign-In Failed', res.error);
         }
       } else {
+        setLoadingAction('Signing you in…');
         const [resolvedEnt] = await Promise.all([
           userEntitlementService.resolveEntitlementForLogin({
             uid: res.user?.uid,
@@ -281,6 +293,7 @@ export default function AuthScreen() {
           }),
           awaitCriticalCloudRestore(res.user?.uid, 3500).catch(() => false),
         ]);
+        didNavigate = true;
         await handleNavigateReturn(resolvedEnt);
       }
     } catch (err: any) {
@@ -288,7 +301,9 @@ export default function AuthScreen() {
       setErrorMessage(msg);
       showError('Google Sign-In Error', msg);
     } finally {
-      setLoadingAction(null);
+      if (!didNavigate) {
+        setLoadingAction(null);
+      }
     }
   };
 
@@ -600,6 +615,29 @@ export default function AuthScreen() {
         </View>
       </ScrollView>
 
+      {/* Full-Screen Sign-In Transition Loader */}
+      {(loadingAction !== null || (user !== null && !params.returnTo)) && (
+        <View style={styles.authLoadingOverlay} pointerEvents="auto">
+          <View
+            style={[
+              styles.authLoadingCard,
+              {
+                backgroundColor: isDark ? '#141821' : '#FFFFFF',
+                borderColor: isDark ? 'rgba(255,255,255,0.08)' : '#E2E8F0',
+              },
+            ]}
+          >
+            <ActivityIndicator size="large" color={colors.primary} />
+            <Text style={[styles.authLoadingTitle, { color: colors.foreground }]}>
+              {loadingAction || 'Signing you in…'}
+            </Text>
+            <Text style={[styles.authLoadingSub, { color: colors.mutedForeground }]}>
+              Preparing your dashboard and cloud backup
+            </Text>
+          </View>
+        </View>
+      )}
+
       {/* Forgot Password Modal */}
       <Modal
         visible={showForgotModal}
@@ -910,5 +948,40 @@ const styles = StyleSheet.create({
   resetSubmitButtonText: {
     fontFamily: 'GoogleSansFlex_700Bold',
     fontSize: 15,
+  },
+  authLoadingOverlay: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: 'rgba(15, 23, 42, 0.42)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 24,
+    zIndex: 50,
+  },
+  authLoadingCard: {
+    width: '100%',
+    maxWidth: 300,
+    borderRadius: 24,
+    borderWidth: 1,
+    paddingVertical: 28,
+    paddingHorizontal: 24,
+    alignItems: 'center',
+    gap: 10,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 10 },
+    shadowOpacity: 0.18,
+    shadowRadius: 24,
+    elevation: 12,
+  },
+  authLoadingTitle: {
+    fontFamily: 'GoogleSansFlex_700Bold',
+    fontSize: 16,
+    marginTop: 6,
+    textAlign: 'center',
+  },
+  authLoadingSub: {
+    fontFamily: 'GoogleSansFlex_400Regular',
+    fontSize: 12.5,
+    lineHeight: 17,
+    textAlign: 'center',
   },
 });

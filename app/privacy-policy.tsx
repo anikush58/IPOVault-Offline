@@ -37,15 +37,15 @@ export default function PrivacyPolicyScreen() {
     },
     {
       id: 3,
-      title: '3. Optional Cloud Backup',
+      title: '3. Automatic Encrypted Cloud Backup',
       content:
-        'If you choose to sign in and use Cloud Backup, an encrypted snapshot of your local database is securely transmitted to your personal cloud backup storage in Firebase Firestore. Access to this backup is protected by security rules tied exclusively to your authenticated user ID.',
+        'When you sign in with Email or Google, your profiles, IPO listings, applications, bank balances, and allotment records automatically synchronize over encrypted HTTPS/TLS to your personal backup in Firebase Cloud Firestore. Access is restricted by security rules tied exclusively to your authenticated user ID, and device push tokens (when enabled) are stored only to deliver IPO & allotment alerts.',
     },
     {
       id: 4,
       title: '4. Advertising & Data Protection',
       content:
-        'We do not sell, rent, or disclose your personal or financial data to data brokers, lenders, or third parties under any circumstances. Non-Pro tiers of the application may display non-personalized, privacy-compliant advertisements served via Google AdMob. Under strict architectural guards, NO PAN numbers, bank details, portfolio values, Demat client IDs, or personal identity records are ever shared with or transmitted to Google AdMob or any advertising networks.',
+        'We do not sell, rent, or disclose your personal or financial data to data brokers, lenders, or third parties under any circumstances. While Early Access or Pro is active, ads are disabled. When Free-tier advertisements are shown via Google AdMob, consent is handled under Google UMP standards and NO PAN numbers, bank details, portfolio values, Demat client IDs, or personal identity records are ever shared with advertising networks.',
     },
     {
       id: 5,
@@ -92,7 +92,7 @@ export default function PrivacyPolicyScreen() {
         {/* Effective Date & Overview Card */}
         <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border, padding: 18, marginBottom: 14 }]}>
           <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
-            <Text style={[styles.effectiveDate, { color: colors.mutedForeground }]}>Effective: September 2026</Text>
+            <Text style={[styles.effectiveDate, { color: colors.mutedForeground }]}>Effective: November 2026</Text>
             <View style={[styles.versionBadge, { backgroundColor: isDark ? '#374151' : '#F3F4F6' }]}>
               <Text style={[styles.versionText, { color: colors.foreground }]}>v1.0.0</Text>
             </View>

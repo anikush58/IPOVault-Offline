@@ -37,27 +37,14 @@ import { useProGate } from '@/hooks/useProGate';
 import { ProGateSheet } from '@/components/gates/ProGateSheet';
 import { useAppExperience } from '@/context/AppExperienceContext';
 import { FeatureFlags } from '@/constants/FeatureFlags';
-type TabKey = 'Applied' | 'Allotted' | 'Holding' | 'Sold' | 'Not Allotted';
-
-const TABS: { key: TabKey; label: string; flex: number }[] = [
-  { key: 'Applied',      label: 'Applied',      flex: 1.0 },
-  { key: 'Allotted',     label: 'Allotted',     flex: 1.1 },
-  { key: 'Holding',      label: 'Holding',      flex: 1.0 },
-  { key: 'Sold',         label: 'Sold',         flex: 0.75 },
-  { key: 'Not Allotted', label: 'Not Allotted', flex: 1.45 },
-];
-
-function isAppliedStatus(st: string) {
-  return st === 'Applied' || st === 'Mandate Approved';
-}
-
-function isAllottedStatus(st: string) {
-  return st === 'Allotted' || st === 'Partially Allotted';
-}
-
-function isNotAllottedStatus(st: string) {
-  return st === 'Not Allotted' || st === 'Cancelled';
-}
+import {
+  APPLICATION_TABS as TABS,
+  getDefaultApplicationsTab,
+  isAllottedStatus,
+  isAppliedStatus,
+  isNotAllottedStatus,
+  type TabKey,
+} from '@/utils/applicationTabUtils';
 
 type AppSection = { title: string; data: ApplicationWithDetails[] };
 const AnimatedSectionList = Animated.createAnimatedComponent(
@@ -79,17 +66,15 @@ function ApplicationsScreenContent() {
   const insets = useSafeAreaInsets();
   const topPad = Platform.OS === 'web' ? 67 : insets.top;
 
-  const [activeTab, setActiveTab] = useState<TabKey>(() => {
-    const hasApplied = applications.some((a) => isAppliedStatus(a.status));
-    return hasApplied ? 'Applied' : 'Allotted';
-  });
+  const [activeTab, setActiveTab] = useState<TabKey>(() =>
+    getDefaultApplicationsTab(applications)
+  );
   const hasUserSelectedTabRef = useRef(false);
 
-  // Automatically select Applied if any applications exist in Applied, otherwise Allotted
+  // Automatically select default tab cascade: Applied -> Allotted -> Holding -> Sold
   useEffect(() => {
     if (!isLoading && !hasUserSelectedTabRef.current) {
-      const hasApplied = applications.some((a) => isAppliedStatus(a.status));
-      const targetDefault: TabKey = hasApplied ? 'Applied' : 'Allotted';
+      const targetDefault = getDefaultApplicationsTab(applications);
       setActiveTab((prev) => (hasUserSelectedTabRef.current ? prev : targetDefault));
     }
   }, [isLoading, applications]);
