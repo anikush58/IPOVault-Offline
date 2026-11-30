@@ -20,7 +20,7 @@ import {
 } from '../../config/entitlements';
 
 export const REMOTE_ENTITLEMENTS_STORAGE_KEY = '@ipovault_remote_entitlements_cache_v1';
-export const REMOTE_CONFIG_TTL_MS = 6 * 60 * 60 * 1000; // 6 hours
+export const REMOTE_CONFIG_TTL_MS = 60 * 60 * 1000; // 1 hour
 
 interface CachedEntitlementsPayload {
   limits: EntitlementLimits;
@@ -74,6 +74,26 @@ function validateAndSanitizeLimits(raw: any): EntitlementLimits {
       typeof raw.maxInterstitialsPerDay === 'number' && raw.maxInterstitialsPerDay >= 0
         ? Math.floor(raw.maxInterstitialsPerDay)
         : DEFAULT_ENTITLEMENT_LIMITS.maxInterstitialsPerDay,
+
+    launchProEnabled:
+      typeof raw.launchProEnabled === 'boolean'
+        ? raw.launchProEnabled
+        : DEFAULT_ENTITLEMENT_LIMITS.launchProEnabled,
+
+    launchProLabel:
+      typeof raw.launchProLabel === 'string' && raw.launchProLabel.trim().length > 0
+        ? raw.launchProLabel.trim()
+        : DEFAULT_ENTITLEMENT_LIMITS.launchProLabel,
+
+    billingEnabledInLatestRelease:
+      typeof raw.billingEnabledInLatestRelease === 'boolean'
+        ? raw.billingEnabledInLatestRelease
+        : DEFAULT_ENTITLEMENT_LIMITS.billingEnabledInLatestRelease,
+
+    playStoreUrl:
+      typeof raw.playStoreUrl === 'string' && raw.playStoreUrl.trim().startsWith('http')
+        ? raw.playStoreUrl.trim()
+        : DEFAULT_ENTITLEMENT_LIMITS.playStoreUrl,
   };
 
   return sanitized;
@@ -87,7 +107,9 @@ class RemoteConfigService {
   private devOverrideLimits: Partial<EntitlementLimits> | null = null;
 
   constructor() {
-    this.initFromCache().catch(() => {});
+    if (typeof process === 'undefined' || process.env?.NODE_ENV !== 'test') {
+      this.initFromCache().catch(() => {});
+    }
   }
 
   /**

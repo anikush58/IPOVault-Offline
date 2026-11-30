@@ -35,6 +35,10 @@ const EXPECTED_ENTITLEMENTS = {
   interstitialCooldownMs: 720000,
   maxInterstitialsPerDay: 2,
   bonusApplicationSlotExpiryHours: 24,
+  launchProEnabled: false,
+  launchProLabel: 'Early Access • Pro Unlocked',
+  billingEnabledInLatestRelease: false,
+  playStoreUrl: 'https://play.google.com/store/apps/details?id=com.ipovault.app',
   version: '1.0.0',
 };
 

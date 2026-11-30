@@ -108,11 +108,11 @@ class AdManager {
    * Evaluates whether an interstitial ad is eligible to be shown right now.
    */
   public canShowInterstitial(): { eligible: boolean; reason?: string } {
-    if (userEntitlementService.isPro) {
+    const limits = remoteConfigService.getLimits();
+    if (userEntitlementService.isPro || limits.launchProEnabled) {
       return { eligible: false, reason: 'user_is_pro' };
     }
 
-    const limits = remoteConfigService.getLimits();
     if (!limits.adsEnabled) {
       return { eligible: false, reason: 'ads_disabled' };
     }

@@ -21,6 +21,7 @@
 
 import { safeAsyncStorage } from '../../utils/safeAsyncStorage';
 import { userEntitlementService } from '../user/userEntitlementService';
+import { remoteConfigService } from '../remoteConfig/remoteConfigService';
 
 const ENTITLEMENT_STORAGE_KEY = '@ipovault_ad_entitlement_v1';
 
@@ -85,9 +86,14 @@ class AdEntitlementService {
   private mockPremiumEnabled = false;
 
   constructor() {
-    // Reactively sync with user Pro entitlement
+    // Reactively sync with user Pro entitlement and remote Launch Pro toggle
     userEntitlementService.subscribe((userState) => {
-      this.syncWithUserEntitlement(userState.isPro);
+      this.syncWithUserEntitlement(
+        userState.isPro || remoteConfigService.getLimits().launchProEnabled
+      );
+    });
+    remoteConfigService.subscribe((limits) => {
+      this.syncWithUserEntitlement(userEntitlementService.isPro || limits.launchProEnabled);
     });
   }
 
@@ -126,9 +132,9 @@ class AdEntitlementService {
       return this.currentState;
     }
 
-    // Check user Pro entitlement first
+    // Check user Pro entitlement or active remote Launch Pro first
     await userEntitlementService.getEntitlementState();
-    if (userEntitlementService.isPro) {
+    if (userEntitlementService.isPro || remoteConfigService.getLimits().launchProEnabled) {
       this.currentState = {
         isPremium: true,
         isDevMock: false,

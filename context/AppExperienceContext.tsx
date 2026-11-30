@@ -17,12 +17,21 @@ import {
   UserEntitlementTier,
   EntitlementLifecycleStatus,
 } from '@/services/user/userEntitlementService';
+import {
+  DEFAULT_ENTITLEMENT_LIMITS,
+  EntitlementLimits,
+  isLaunchPromoGrantedBy,
+} from '@/config/entitlements';
+import { remoteConfigService } from '@/services/remoteConfig/remoteConfigService';
 
 export interface AppExperienceContextValue {
   mode: AppExperienceMode;
   tier: UserEntitlementTier;
   isPro: boolean;
   isNonPro: boolean;
+  isLaunchPromo: boolean;
+  launchPromoLabel: string;
+  remoteLimits: EntitlementLimits;
   status: EntitlementLifecycleStatus;
   isLoading: boolean;
   isReady: boolean;
@@ -38,6 +47,9 @@ const AppExperienceContext = createContext<AppExperienceContextValue>({
   tier: 'NON_PRO',
   isPro: false,
   isNonPro: true,
+  isLaunchPromo: false,
+  launchPromoLabel: DEFAULT_ENTITLEMENT_LIMITS.launchProLabel,
+  remoteLimits: DEFAULT_ENTITLEMENT_LIMITS,
   status: 'ready',
   isLoading: true,
   isReady: false,
@@ -52,8 +64,11 @@ export const AppExperienceProvider: React.FC<{ children: React.ReactNode }> = ({
   const [entitlementState, setEntitlementState] = useState<UserEntitlementState>(() =>
     userEntitlementService.getCurrentState()
   );
+  const [remoteLimits, setRemoteLimits] = useState<EntitlementLimits>(() =>
+    remoteConfigService.getLimits()
+  );
   const [experienceState, setExperienceState] = useState<AppExperienceState>(() => ({
-    mode: userEntitlementService.isPro ? 'pro' : 'non_pro',
+    mode: userEntitlementService.isPro || remoteConfigService.getLimits().launchProEnabled ? 'pro' : 'non_pro',
     updatedAt: Date.now(),
   }));
   const [isInitializing, setIsInitializing] = useState(true);
@@ -68,16 +83,18 @@ export const AppExperienceProvider: React.FC<{ children: React.ReactNode }> = ({
       }
     }, 2000);
 
-    // Load initial experience state synced with verified backend entitlement
+    // Load initial experience state synced with verified backend entitlement & remote config
     Promise.all([
       appExperienceService.getExperienceState().catch(() => null),
       userEntitlementService.getEntitlementState().catch(() => null),
+      remoteConfigService.initFromCache().catch(() => null),
     ])
-      .then(([exp, ent]) => {
+      .then(([exp, ent, limits]) => {
         if (isMounted) {
           clearTimeout(fallbackTimer);
           if (exp) setExperienceState(exp);
           if (ent) setEntitlementState(ent);
+          if (limits) setRemoteLimits(limits);
           setIsInitializing(false);
         }
       })
@@ -89,6 +106,9 @@ export const AppExperienceProvider: React.FC<{ children: React.ReactNode }> = ({
         }
       });
 
+    // Always refresh remote limits non-blockingly so promo toggle changes apply promptly
+    remoteConfigService.fetchRemoteLimits().catch(() => {});
+
     const unsubExp = appExperienceService.subscribe((newExp) => {
       if (isMounted) {
         setExperienceState(newExp);
@@ -98,29 +118,44 @@ export const AppExperienceProvider: React.FC<{ children: React.ReactNode }> = ({
     const unsubEntitlement = userEntitlementService.subscribe((newEnt) => {
       if (isMounted) {
         setEntitlementState(newEnt);
-        const effectiveMode = newEnt.isPro ? 'pro' : 'non_pro';
+        const effectiveMode = newEnt.isPro || remoteConfigService.getLimits().launchProEnabled ? 'pro' : 'non_pro';
         setExperienceState((prev) =>
           prev.mode !== effectiveMode ? { mode: effectiveMode, updatedAt: Date.now() } : prev
         );
       }
     });
 
+    const unsubRemoteLimits = remoteConfigService.subscribe((limits) => {
+      if (isMounted) {
+        setRemoteLimits(limits);
+      }
+    });
+
     const appStateSubscription = userEntitlementService.attachAppStateListener(AppState);
+    const remoteAppStateSub = AppState.addEventListener?.('change', (nextState: string) => {
+      if (nextState === 'active') {
+        remoteConfigService.fetchRemoteLimits().catch(() => {});
+      }
+    });
 
     return () => {
       isMounted = false;
       clearTimeout(fallbackTimer);
       unsubExp();
       unsubEntitlement();
+      unsubRemoteLimits();
       if (appStateSubscription && typeof appStateSubscription.remove === 'function') {
         appStateSubscription.remove();
+      }
+      if (remoteAppStateSub && typeof remoteAppStateSub.remove === 'function') {
+        remoteAppStateSub.remove();
       }
     };
   }, []);
 
   const setMode = useCallback(async (newMode: AppExperienceMode) => {
-    // Client controls cannot grant Pro without verified server entitlement
-    if (newMode === 'pro' && !userEntitlementService.isPro) {
+    // Client controls cannot grant Pro without verified server or remote promo entitlement
+    if (newMode === 'pro' && !userEntitlementService.isPro && !remoteConfigService.getLimits().launchProEnabled) {
       console.warn('[AppExperienceContext] Pro mode rejected: backend entitlement required');
       return;
     }
@@ -129,7 +164,7 @@ export const AppExperienceProvider: React.FC<{ children: React.ReactNode }> = ({
   }, []);
 
   const toggleMode = useCallback(async () => {
-    if (!userEntitlementService.isPro) {
+    if (!userEntitlementService.isPro && !remoteConfigService.getLimits().launchProEnabled) {
       console.warn('[AppExperienceContext] Pro mode toggle rejected: backend entitlement required');
       return;
     }
@@ -138,11 +173,20 @@ export const AppExperienceProvider: React.FC<{ children: React.ReactNode }> = ({
   }, []);
 
   const refreshEntitlement = useCallback(async () => {
-    return userEntitlementService.refreshEntitlement();
+    const [ent] = await Promise.all([
+      userEntitlementService.refreshEntitlement(),
+      remoteConfigService.fetchRemoteLimits(true).catch(() => null),
+    ]);
+    return ent;
   }, []);
 
-  const isPro = entitlementState.tier === 'PRO' && userEntitlementService.isPro;
+  const isBackendPro = entitlementState.tier === 'PRO' && userEntitlementService.isPro;
+  const isRemoteLaunchPro = Boolean(remoteLimits.launchProEnabled);
+  const isPro = isBackendPro || isRemoteLaunchPro;
   const isNonPro = !isPro;
+  const isLaunchPromo =
+    isRemoteLaunchPro || (isBackendPro && isLaunchPromoGrantedBy(entitlementState.grantedBy));
+  const launchPromoLabel = remoteLimits.launchProLabel || DEFAULT_ENTITLEMENT_LIMITS.launchProLabel;
   const status = entitlementState.status;
   const isLoading = isInitializing || status === 'loading';
   const isReady = !isLoading;
@@ -152,9 +196,12 @@ export const AppExperienceProvider: React.FC<{ children: React.ReactNode }> = ({
   const value = useMemo<AppExperienceContextValue>(
     () => ({
       mode: isPro ? 'pro' : 'non_pro',
-      tier: entitlementState.tier,
+      tier: isPro ? 'PRO' : entitlementState.tier,
       isPro,
       isNonPro,
+      isLaunchPromo,
+      launchPromoLabel,
+      remoteLimits,
       status,
       isLoading,
       isReady,
@@ -164,7 +211,22 @@ export const AppExperienceProvider: React.FC<{ children: React.ReactNode }> = ({
       toggleMode,
       refreshEntitlement,
     }),
-    [isPro, isNonPro, entitlementState.tier, status, isLoading, isReady, isRefreshing, isPolling, setMode, toggleMode, refreshEntitlement]
+    [
+      isPro,
+      isNonPro,
+      isLaunchPromo,
+      launchPromoLabel,
+      remoteLimits,
+      entitlementState.tier,
+      status,
+      isLoading,
+      isReady,
+      isRefreshing,
+      isPolling,
+      setMode,
+      toggleMode,
+      refreshEntitlement,
+    ]
   );
 
   return (

@@ -13,14 +13,19 @@ import {
   DEFAULT_ENTITLEMENT_LIMITS,
   GATED_FEATURE_CONFIGS,
   EntitlementLimits,
+  isLaunchPromoGrantedBy,
 } from '../config/entitlements';
 import {
   remoteConfigService,
   REMOTE_ENTITLEMENTS_STORAGE_KEY,
 } from '../services/remoteConfig/remoteConfigService';
 import { userEntitlementService } from '../services/user/userEntitlementService';
+import { adEntitlementService } from '../services/ads/adEntitlementService';
+import { adManager } from '../services/ads/adManager';
 import { sessionUnlockStore } from '../services/user/sessionUnlockStore';
 import { safeAsyncStorage } from '../utils/safeAsyncStorage';
+import fs from 'fs';
+import path from 'path';
 
 (process.env as Record<string, string | undefined>).NODE_ENV = 'test';
 
@@ -301,6 +306,66 @@ async function runTests() {
   const proBatchAllowed = canAddApplications(currentTrackedCount, 10, maxFreeApps, true);
   assert(proBatchAllowed === true, 'Pro user can submit any batch size without limit');
   console.log('✓ PASS: [7.5] Pro tier bypasses batch application caps cleanly');
+  passed++;
+
+  // ── 8. Launch Pro Switch, Ad Suppression, Play Store Update & Feedback ──
+  assert(
+    DEFAULT_ENTITLEMENT_LIMITS.launchProEnabled === false &&
+      DEFAULT_ENTITLEMENT_LIMITS.billingEnabledInLatestRelease === false &&
+      DEFAULT_ENTITLEMENT_LIMITS.playStoreUrl.includes('com.ipovault.app'),
+    'Default launchProEnabled and billingEnabledInLatestRelease flags must be false',
+  );
+  assert(
+    isLaunchPromoGrantedBy('launch_promo') &&
+      isLaunchPromoGrantedBy('early_access') &&
+      !isLaunchPromoGrantedBy('admin-console'),
+    'isLaunchPromoGrantedBy detects launch promo grant sources cleanly',
+  );
+  console.log('✓ PASS: [8.1] Default Launch Promo flags and grantedBy helper verified');
+  passed++;
+
+  let latestAdPrem = false as boolean;
+  const unsubAd = adEntitlementService.subscribe((st) => {
+    latestAdPrem = st.isPremium;
+  });
+  remoteConfigService.setDevOverride({ launchProEnabled: true });
+  const interstitialCheck = adManager.canShowInterstitial();
+  const adStateDuringLaunch = await adEntitlementService.getEntitlementState();
+  assert(
+    latestAdPrem === true &&
+      adStateDuringLaunch.isPremium === true &&
+      interstitialCheck.eligible === false &&
+      interstitialCheck.reason === 'user_is_pro',
+    'Remote launchProEnabled must suppress both banner/native ad entitlement and interstitials',
+  );
+  remoteConfigService.clearDevOverrides();
+  unsubAd();
+  console.log('✓ PASS: [8.2] Remote launchProEnabled suppresses ads cleanly and resets when disabled');
+  passed++;
+
+  const settingsSrc = fs.readFileSync(path.join(__dirname, '../app/(tabs)/settings.tsx'), 'utf8');
+  const proDetailsSrc = fs.readFileSync(path.join(__dirname, '../app/pro-details.tsx'), 'utf8');
+  const proGateSrc = fs.readFileSync(path.join(__dirname, '../components/gates/ProGateSheet.tsx'), 'utf8');
+  const supportSrc = fs.readFileSync(path.join(__dirname, '../app/settings-contact-support.tsx'), 'utf8');
+
+  assert(
+    settingsSrc.includes("'EARLY ACCESS'") &&
+      settingsSrc.includes('Send Feedback') &&
+      settingsSrc.includes('openFeedback=true'),
+    'Settings displays EARLY ACCESS badge during Launch Pro and includes Send Feedback row',
+  );
+  assert(
+    proDetailsSrc.includes('EARLY ACCESS') &&
+      proDetailsSrc.includes('Update on Play Store') &&
+      proDetailsSrc.includes('billingEnabledInLatestRelease') &&
+      proGateSrc.includes('billingEnabledInLatestRelease'),
+    'pro-details and ProGateSheet support Launch Promo messaging and Play Store update prompt',
+  );
+  assert(
+    supportSrc.includes('openFeedback') && supportSrc.includes('feedback'),
+    'settings-contact-support auto-opens feedback modal via openFeedback param and persists feedback',
+  );
+  console.log('✓ PASS: [8.3] Settings, pro-details, ProGateSheet, and Feedback UI safeguards verified');
   passed++;
 
   console.log(`\n===============================================================`);

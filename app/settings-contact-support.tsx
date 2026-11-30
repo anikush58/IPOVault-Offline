@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Linking,
   Modal,
@@ -11,12 +11,17 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import { useLocalSearchParams } from 'expo-router';
+import { doc, setDoc } from 'firebase/firestore';
 import { Icon } from '@/components/ui/Icon';
 import * as Haptics from 'expo-haptics';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useColors } from '@/hooks/useColors';
 import { useTheme } from '@/context/ThemeContext';
 import { useDialog } from '@/context/DialogContext';
+import { useAuth } from '@/context/AuthContext';
+import { useAppExperience } from '@/context/AppExperienceContext';
+import { firestore } from '@/services/auth/firebaseConfig';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
 
 export default function SettingsContactSupportScreen() {
@@ -25,12 +30,21 @@ export default function SettingsContactSupportScreen() {
   const { resolvedScheme } = useTheme();
   const isDark = resolvedScheme === 'dark';
   const { showSuccess } = useDialog();
+  const { user: authUser } = useAuth();
+  const { isLaunchPromo } = useAppExperience();
+  const { openFeedback } = useLocalSearchParams<{ openFeedback?: string }>();
 
   const settingIconColor = isDark ? '#FFFFFF' : '#111827';
   const settingIconBg = isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(17, 24, 39, 0.06)';
 
-  const [showInAppFeedbackModal, setShowInAppFeedbackModal] = useState(false);
+  const [showInAppFeedbackModal, setShowInAppFeedbackModal] = useState(openFeedback === 'true');
   const [feedbackText, setFeedbackText] = useState('');
+
+  useEffect(() => {
+    if (openFeedback === 'true') {
+      setShowInAppFeedbackModal(true);
+    }
+  }, [openFeedback]);
 
   const topPad = Platform.OS === 'web' ? 20 : insets.top;
 
@@ -43,7 +57,22 @@ export default function SettingsContactSupportScreen() {
   };
 
   const handleSubmitInAppFeedback = () => {
-    if (!feedbackText.trim()) return;
+    const trimmed = feedbackText.trim();
+    if (!trimmed) return;
+    if (authUser?.uid) {
+      const feedbackId = `fb_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+      const feedbackRef = doc(firestore, `users/${authUser.uid}/feedback/${feedbackId}`);
+      setDoc(feedbackRef, {
+        id: feedbackId,
+        uid: authUser.uid,
+        email: authUser.email || null,
+        message: trimmed,
+        isLaunchPromo,
+        appVersion: '1.0.0',
+        platform: Platform.OS,
+        createdAt: new Date().toISOString(),
+      }).catch(() => {});
+    }
     setShowInAppFeedbackModal(false);
     setFeedbackText('');
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
