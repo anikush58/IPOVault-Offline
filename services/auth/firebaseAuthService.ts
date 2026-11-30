@@ -294,12 +294,11 @@ export async function sendPasswordReset(
 export async function signOutFirebaseUser(): Promise<void> {
   try {
     const nativeMod = getNativeGoogleSignin();
+    const tasks: Promise<any>[] = [signOut(firebaseAuth)];
     if (nativeMod) {
-      try {
-        await nativeMod.GoogleSignin.signOut();
-      } catch {}
+      tasks.push(nativeMod.GoogleSignin.signOut().catch(() => {}));
     }
-    await signOut(firebaseAuth);
+    await Promise.all(tasks);
   } catch (err) {
     console.warn('[firebaseAuthService] Sign out error:', err);
   }

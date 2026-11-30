@@ -38,17 +38,17 @@ export default function PrivacySecurityScreen() {
       icon: 'shield',
       iconBg: settingIconBg,
       iconColor: settingIconColor,
-      title: 'Zero Third-Party Trackers',
+      title: 'Zero Financial Data Tracking',
       description:
-        'IPOVault contains no advertising SDKs, behavioral analytics, or third-party data brokers. Your financial tracking activity is 100% private.',
+        'IPOVault never shares PAN numbers, Demat IDs, bank balances, or IPO bid histories with ad networks or data brokers. Early Access and Pro modes run completely ad-free.',
     },
     {
       icon: 'lock',
       iconBg: settingIconBg,
       iconColor: settingIconColor,
-      title: 'Encrypted Cloud Transport',
+      title: 'Automatic Encrypted Cloud Sync',
       description:
-        'When optional Cloud Backup is used, data is transmitted exclusively over TLS 1.3 encryption and stored in Firebase Firestore with user-scoped security rules.',
+        'When signed in, your portfolio backs up over TLS encryption to Firebase Cloud Firestore under user-scoped security rules for seamless cross-device restore.',
     },
     {
       icon: 'key',

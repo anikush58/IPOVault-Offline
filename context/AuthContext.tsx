@@ -253,7 +253,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (uid) {
       await Promise.race([
         unregisterDevicePushTokenAsync(uid).catch(() => {}),
-        new Promise<void>((resolve) => setTimeout(resolve, 600)),
+        new Promise<void>((resolve) => setTimeout(resolve, 300)),
       ]);
     }
     await Promise.all([
@@ -262,7 +262,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       userEntitlementService.handleSignOut(),
       Promise.race([
         signOutFirebaseUser().catch(() => {}),
-        new Promise<void>((resolve) => setTimeout(resolve, 1500)),
+        new Promise<void>((resolve) => setTimeout(resolve, 550)),
       ]),
     ]).catch(() => {});
     setUser(null);
