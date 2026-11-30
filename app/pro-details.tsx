@@ -3,6 +3,7 @@ import {
   ActivityIndicator,
   Animated,
   Image,
+  Linking,
   Platform,
   RefreshControl,
   StyleSheet,
@@ -30,6 +31,7 @@ import {
   proPlanService,
   ProPlanState,
 } from '@/services/pro/proPlanService';
+import { remoteConfigService } from '@/services/remoteConfig/remoteConfigService';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import { DesignSystem } from '@/constants/DesignSystem';
 
@@ -54,9 +56,14 @@ export default function ProDetailsScreen() {
   const isDark = resolvedScheme === 'dark';
 
   const { user: authUser } = useAuth();
-  const { isPro: isExpPro } = useAppExperience();
+  const {
+    isPro: isExpPro,
+    isLaunchPromo,
+    launchPromoLabel,
+    remoteLimits,
+  } = useAppExperience();
   const { users } = useDB();
-  const { showSuccess, showError } = useDialog();
+  const { showSuccess, showError, showConfirm } = useDialog();
 
   const [avatarUri, setAvatarUri] = useState<string | null>(authUser?.photoURL || null);
   const [avatarError, setAvatarError] = useState(false);
@@ -131,7 +138,11 @@ export default function ProDetailsScreen() {
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
     try {
-      await proPlanService.fetchPublishedPlans();
+      await Promise.all([
+        proPlanService.fetchPublishedPlans(),
+        remoteConfigService.fetchRemoteLimits(true).catch(() => null),
+        userEntitlementService.refreshEntitlement().catch(() => null),
+      ]);
     } finally {
       setRefreshing(false);
     }
@@ -182,7 +193,26 @@ export default function ProDetailsScreen() {
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     } catch {}
     if (isUserPro) {
-      showSuccess('IPOVault Pro Active', 'Your account already has full Pro access enabled.');
+      if (isLaunchPromo) {
+        showSuccess(
+          'Early Access Active',
+          'All IPOVault Pro features are unlocked free for a limited time during launch. Share your feedback anytime in Settings!'
+        );
+      } else {
+        showSuccess('IPOVault Pro Active', 'Your account already has full Pro access enabled.');
+      }
+      return;
+    }
+    if (remoteLimits.billingEnabledInLatestRelease) {
+      showConfirm({
+        title: 'Update IPOVault',
+        message: 'A newer version on Google Play is required to subscribe to IPOVault Pro plans.',
+        confirmText: 'Open Play Store',
+        cancelText: 'Later',
+        onConfirm: () => {
+          Linking.openURL(remoteLimits.playStoreUrl).catch(() => {});
+        },
+      });
       return;
     }
     showSuccess(
@@ -197,13 +227,19 @@ export default function ProDetailsScreen() {
     } catch {}
     setRestoringPurchases(true);
     try {
-      const [latestState] = await Promise.all([
+      const [latestState, latestLimits] = await Promise.all([
         userEntitlementService.refreshEntitlement(true),
+        remoteConfigService.fetchRemoteLimits(true).catch(() => remoteLimits),
         proPlanService.fetchPublishedPlans().catch(() => {}),
       ]);
       setEntitlement(latestState);
-      if (latestState.isPro) {
-        showSuccess('Purchases Restored', 'Your IPOVault Pro entitlement is active on this device.');
+      if (latestState.isPro || latestLimits?.launchProEnabled) {
+        showSuccess(
+          latestLimits?.launchProEnabled ? 'Early Access Active' : 'Purchases Restored',
+          latestLimits?.launchProEnabled
+            ? 'Launch Early Access Pro is currently active for all users.'
+            : 'Your IPOVault Pro entitlement is active on this device.'
+        );
       } else {
         showError('No Active Subscription', 'No existing Pro entitlement was found for this account.');
       }
@@ -313,7 +349,7 @@ export default function ProDetailsScreen() {
                   { color: isUserPro ? '#FFFFFF' : colors.mutedForeground },
                 ]}
               >
-                {isUserPro ? 'PRO ACTIVE' : 'FREE'}
+                {isUserPro ? (isLaunchPromo ? 'EARLY ACCESS' : 'PRO ACTIVE') : 'FREE'}
               </Text>
             </View>
           </View>
@@ -500,7 +536,11 @@ export default function ProDetailsScreen() {
         {/* ── CONCISE DISCLAIMER ── */}
         <View style={[styles.disclaimerBox, { borderTopColor: colors.border }]}>
           <Text style={[styles.disclaimerNotice, { color: colors.mutedForeground }]}>
-            In-app plan purchases are currently not active. Pro features can be previewed within the application.
+            {isUserPro && isLaunchPromo
+              ? 'Early Access Preview: All Pro features are temporarily unlocked free for launch users while we gather feedback.'
+              : remoteLimits.billingEnabledInLatestRelease
+              ? 'Update to the latest version on Google Play to subscribe to IPOVault Pro plans.'
+              : 'In-app plan purchases are currently not active. Pro features can be previewed within the application.'}
           </Text>
           <Text style={[styles.disclaimerText, { color: colors.mutedForeground }]}>
             IPOVault is an application tracking and portfolio utility. IPOVault does not place bids on any stock exchange or guarantee IPO share allotment.
@@ -526,7 +566,9 @@ export default function ProDetailsScreen() {
         >
           <Text style={[styles.primaryCtaText, { color: colors.primaryForeground }]}>
             {isUserPro
-              ? 'IPOVault Pro Active'
+              ? (isLaunchPromo ? launchPromoLabel : 'IPOVault Pro Active')
+              : remoteLimits.billingEnabledInLatestRelease
+              ? 'Update on Play Store'
               : `Upgrade to Pro • ₹${activePlan.priceInr.toLocaleString('en-IN')}`}
           </Text>
         </TouchableOpacity>

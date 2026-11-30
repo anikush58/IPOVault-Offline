@@ -25,6 +25,8 @@ import {
   GatedFeatureMeta,
 } from '@/config/entitlements';
 import { adManager } from '@/services/ads/adManager';
+import { useAppExperience } from '@/context/AppExperienceContext';
+import { Linking } from 'react-native';
 
 interface ProGateSheetProps {
   visible: boolean;
@@ -46,6 +48,7 @@ export const ProGateSheet: React.FC<ProGateSheetProps> = ({
   const isDark = resolvedScheme === 'dark';
   const router = useRouter();
 
+  const { remoteLimits } = useAppExperience();
   const [isLoadingAd, setIsLoadingAd] = useState(false);
   const [adFeedback, setAdFeedback] = useState<string | null>(null);
 
@@ -71,6 +74,12 @@ export const ProGateSheet: React.FC<ProGateSheetProps> = ({
   const handleUpgradePress = () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     onClose();
+    if (remoteLimits.billingEnabledInLatestRelease && remoteLimits.playStoreUrl) {
+      Linking.openURL(remoteLimits.playStoreUrl).catch(() => {
+        router.push('/pro-details');
+      });
+      return;
+    }
     router.push('/pro-details');
   };
 

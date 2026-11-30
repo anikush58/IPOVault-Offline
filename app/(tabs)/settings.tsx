@@ -160,7 +160,7 @@ export default function SettingsScreen() {
   const [showLicensesSheet, setShowLicensesSheet] = useState(false);
 
   // App Experience & Entitlement
-  const { isPro, isNonPro, isLoading: isExperienceLoading } = useAppExperience();
+  const { isPro, isNonPro, isLaunchPromo, isLoading: isExperienceLoading } = useAppExperience();
   const { showPrivacyOptions } = useAdContext();
   const [userEntitlement, setUserEntitlement] = useState<UserEntitlementState>(
     userEntitlementService.getCurrentState()
@@ -170,7 +170,7 @@ export default function SettingsScreen() {
   const isEntitlementLoading = Boolean(isExperienceLoading || userEntitlement.status === 'loading');
   const showProCard = Boolean(authUser);
   const proCardSubtitle = isUserPro
-    ? 'Your account has full access'
+    ? (isLaunchPromo ? 'Limited-time launch access • Full Pro unlocked' : 'Your account has full access')
     : isEntitlementLoading
       ? 'Checking access...'
       : 'Unlock the full IPOVault experience';
@@ -566,7 +566,7 @@ export default function SettingsScreen() {
                       },
                     ]}
                   >
-                    {isUserPro ? 'PRO TIER' : 'NON-PRO'}
+                    {isUserPro ? (isLaunchPromo ? 'EARLY ACCESS' : 'PRO TIER') : 'NON-PRO'}
                   </Text>
                 </View>
               </View>
@@ -825,6 +825,14 @@ export default function SettingsScreen() {
                 title="Help Center"
                 subtitle="Frequently asked questions & guides"
                 onPress={() => navigateTo('/help-center')}
+              />
+              <SettingRow
+                icon="message-square"
+                iconColor={settingIconColor}
+                iconBg={settingIconBg}
+                title="Send Feedback"
+                subtitle="Share ideas, bugs, or feature requests"
+                onPress={() => navigateTo('/settings-contact-support?openFeedback=true')}
               />
               <SettingRow
                 icon="message-circle"

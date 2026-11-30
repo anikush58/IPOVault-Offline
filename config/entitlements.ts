@@ -22,6 +22,14 @@ export interface EntitlementLimits {
   interstitialCooldownMs: number;
   /** Maximum number of interstitial ad impressions allowed per calendar day */
   maxInterstitialsPerDay: number;
+  /** Server-controlled Launch Promo switch: unlocks full Pro features for all users while true */
+  launchProEnabled: boolean;
+  /** User-facing badge/label displayed during Launch Promo */
+  launchProLabel: string;
+  /** Set true once Play Billing update is live so un-updated builds prompt a Play Store update */
+  billingEnabledInLatestRelease: boolean;
+  /** Google Play Store listing URL for update prompts */
+  playStoreUrl: string;
 }
 
 export const DEFAULT_ENTITLEMENT_LIMITS: EntitlementLimits = {
@@ -33,7 +41,17 @@ export const DEFAULT_ENTITLEMENT_LIMITS: EntitlementLimits = {
   interstitialMinSessions: 2,
   interstitialCooldownMs: 12 * 60 * 1000, // 720,000 ms (12 minutes)
   maxInterstitialsPerDay: 2,
+  launchProEnabled: false,
+  launchProLabel: 'Early Access • Pro Unlocked',
+  billingEnabledInLatestRelease: false,
+  playStoreUrl: 'https://play.google.com/store/apps/details?id=com.ipovault.app',
 };
+
+export function isLaunchPromoGrantedBy(grantedBy?: string | null): boolean {
+  if (!grantedBy || typeof grantedBy !== 'string') return false;
+  const norm = grantedBy.trim().toLowerCase();
+  return norm === 'launch_promo' || norm === 'early_access' || norm === 'promo';
+}
 
 export type GatedFeature =
   | 'ADD_ACCOUNT'
