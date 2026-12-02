@@ -24,6 +24,7 @@ import { useDialog } from '@/context/DialogContext';
 import { useDB } from '@/context/DBContext';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import { isCustomAvatarUrl } from '@/utils/avatarUtils';
+import { PrimaryCTAButton } from '@/components/ui/PrimaryCTAButton';
 
 export default function SettingsAccountScreen() {
   const colors = useColors();
@@ -508,17 +509,14 @@ export default function SettingsAccountScreen() {
               </Text>
             </View>
 
-            <TouchableOpacity
-              style={[styles.primaryModalBtn, { backgroundColor: colors.primary }]}
-              activeOpacity={0.8}
+            <PrimaryCTAButton
               onPress={() => {
                 handleCopyUid();
                 setShowUidModal(false);
               }}
-            >
-              <Icon name="copy" size={16} color={colors.primaryForeground} />
-              <Text style={[styles.primaryModalBtnText, { color: colors.primaryForeground }]}>Copy Account ID</Text>
-            </TouchableOpacity>
+              title="Copy Account ID"
+              icon={<Icon name="copy" size={16} color="#FFFFFF" />}
+            />
           </Pressable>
         </Pressable>
       </Modal>
@@ -564,16 +562,14 @@ export default function SettingsAccountScreen() {
                 <Text style={[styles.secondaryModalBtnText, { color: colors.foreground }]}>Cancel</Text>
               </TouchableOpacity>
 
-              <TouchableOpacity
-                style={[styles.primaryModalBtnFlex, { backgroundColor: colors.primary }]}
-                activeOpacity={0.8}
+              <PrimaryCTAButton
                 onPress={handleSaveUsername}
+                loading={busy}
+                loadingTitle="Saving..."
                 disabled={busy}
-              >
-                <Text style={[styles.primaryModalBtnText, { color: colors.primaryForeground }]}>
-                  {busy ? 'Saving...' : 'Save Changes'}
-                </Text>
-              </TouchableOpacity>
+                title="Save Changes"
+                style={{ flex: 1 }}
+              />
             </View>
           </Pressable>
         </Pressable>

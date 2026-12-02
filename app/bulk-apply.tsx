@@ -42,6 +42,7 @@ import { safeAsyncStorage } from '@/utils/safeAsyncStorage';
 import { useProGate } from '@/hooks/useProGate';
 import { ProGateSheet } from '@/components/gates/ProGateSheet';
 import { ApplicationSuccessModal } from '@/components/ApplicationSuccessModal';
+import { PrimaryCTAButton } from '@/components/ui/PrimaryCTAButton';
 import {
   IpoCategory,
   CATEGORY_OPTIONS,
@@ -619,9 +620,8 @@ function BulkApplyScreenContent() {
       >
         {/* SECTION 1: IPO */}
         <AnimatedEntrance delay={40} distance={12}>
-          <View style={styles.sectionHeaderRow}>
-            <Text style={[styles.sectionEyebrow, { color: colors.mutedForeground }]}>IPO</Text>
-            {selectedIPO && (
+          {selectedIPO && (
+            <View style={[styles.sectionHeaderRow, { justifyContent: 'flex-end' }]}>
               <TouchableOpacity
                 onPress={() => setShowIPOPicker(true)}
                 activeOpacity={0.7}
@@ -630,8 +630,8 @@ function BulkApplyScreenContent() {
                 <Text style={[styles.changeActionText, { color: colors.primary }]}>Change IPO</Text>
                 <Feather name="chevron-down" size={13} color={colors.primary} />
               </TouchableOpacity>
-            )}
-          </View>
+            </View>
+          )}
 
           {!selectedIPO ? (
             <TouchableOpacity
@@ -1082,45 +1082,19 @@ function BulkApplyScreenContent() {
           },
         ]}
       >
-        <TouchableOpacity
+        <PrimaryCTAButton
           onPress={handleBulkCreate}
           disabled={bulkLoading || !bulkIPOId || selectedUserIds.size === 0 || !lotLimits.hasValidLotData}
-          activeOpacity={0.85}
-          style={[
-            styles.submitCtaBtn,
-            {
-              backgroundColor:
-                bulkLoading || !bulkIPOId || selectedUserIds.size === 0 || !lotLimits.hasValidLotData
-                  ? (isDark ? colors.surface : '#E2E8F0')
-                  : colors.primary,
-            },
-          ]}
-        >
-          {bulkLoading ? (
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-              <ActivityIndicator size="small" color="#FFFFFF" />
-              <Text style={[styles.submitCtaText, { color: '#FFFFFF' }]}>Creating Applications…</Text>
-            </View>
-          ) : (
-            <Text
-              style={[
-                styles.submitCtaText,
-                {
-                  color:
-                    !bulkIPOId || selectedUserIds.size === 0
-                      ? colors.mutedForeground
-                      : colors.primaryForeground,
-                },
-              ]}
-            >
-              {!bulkIPOId
-                ? 'Select an IPO to Continue'
-                : selectedUserIds.size === 0
-                ? 'Select Applicants'
-                : `Submit ${selectedUserIds.size} Application${selectedUserIds.size !== 1 ? 's' : ''}`}
-            </Text>
-          )}
-        </TouchableOpacity>
+          loading={bulkLoading}
+          loadingTitle="Creating Applications…"
+          title={
+            !bulkIPOId
+              ? 'Select an IPO to Continue'
+              : selectedUserIds.size === 0
+              ? 'Select Applicants'
+              : `Submit ${selectedUserIds.size} Application${selectedUserIds.size !== 1 ? 's' : ''}`
+          }
+        />
       </View>
 
       {/* IPO PICKER MODAL */}

@@ -16,6 +16,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useColors } from '@/hooks/useColors';
 import { useTheme } from '@/context/ThemeContext';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
+import { PrimaryCTAButton } from '@/components/ui/PrimaryCTAButton';
 
 export default function SettingsAboutScreen() {
   const colors = useColors();
@@ -147,13 +148,11 @@ export default function SettingsAboutScreen() {
               </View>
             </ScrollView>
 
-            <TouchableOpacity
-              style={[styles.primaryModalBtn, { backgroundColor: colors.primary, marginTop: 14 }]}
-              activeOpacity={0.85}
+            <PrimaryCTAButton
               onPress={() => setShowTermsModal(false)}
-            >
-              <Text style={[styles.primaryModalBtnText, { color: colors.primaryForeground }]}>Close</Text>
-            </TouchableOpacity>
+              title="Close"
+              style={{ marginTop: 14 }}
+            />
           </Pressable>
         </Pressable>
       </Modal>
@@ -176,13 +175,11 @@ export default function SettingsAboutScreen() {
               </Text>
             </ScrollView>
 
-            <TouchableOpacity
-              style={[styles.primaryModalBtn, { backgroundColor: colors.primary, marginTop: 14 }]}
-              activeOpacity={0.85}
+            <PrimaryCTAButton
               onPress={() => setShowLicensesModal(false)}
-            >
-              <Text style={[styles.primaryModalBtnText, { color: colors.primaryForeground }]}>Close</Text>
-            </TouchableOpacity>
+              title="Close"
+              style={{ marginTop: 14 }}
+            />
           </Pressable>
         </Pressable>
       </Modal>

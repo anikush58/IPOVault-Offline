@@ -34,6 +34,7 @@ import { Tabs } from '@/components/ui/Tabs';
 import { triggerCentralizedIPOSync, LAST_SYNCED_AT_KEY } from '@/services/ipo/centralizedSync';
 import { syncStore } from '@/services/sync/syncStatus';
 import { safeAsyncStorage } from '@/utils/safeAsyncStorage';
+import { PrimaryCTAButton } from '@/components/ui/PrimaryCTAButton';
 
 type PrimarySegment = 'ipos' | 'insights' | 'explore';
 type HubTab = 'all' | 'open' | 'upcoming' | 'closed' | 'listed' | 'favorites';
@@ -400,23 +401,17 @@ export default function IPOHubScreen() {
       <FloatingCompareBar />
 
       {/* Floating Action Button (FAB) for Allotment Checker */}
-      <TouchableOpacity
+      <PrimaryCTAButton
         onPress={() => {
           router.push('/allotment-checker' as any);
           Haptics.selectionAsync();
         }}
-        style={[
-          styles.allotmentFab,
-          {
-            backgroundColor: colors.primary,
-            shadowColor: colors.primary,
-          },
-        ]}
-        activeOpacity={0.85}
-      >
-        <Feather name="check-circle" size={18} color={colors.primaryForeground} />
-        <Text style={[styles.allotmentFabText, { color: colors.primaryForeground }]}>Allotment Checker</Text>
-      </TouchableOpacity>
+        title="Allotment Checker"
+        icon={<Feather name="check-circle" size={18} color="#FFFFFF" />}
+        style={styles.allotmentFab}
+        contentStyle={{ paddingHorizontal: 18, paddingVertical: 12 }}
+        textStyle={styles.allotmentFabText}
+      />
     </View>
   );
 }

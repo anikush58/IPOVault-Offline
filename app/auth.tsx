@@ -30,6 +30,7 @@ import {
 } from '@/services/user/userEntitlementService';
 import { appExperienceService } from '@/services/experience/appExperienceService';
 import { AutoStatusBar } from '@/components/ui/AutoStatusBar';
+import { PrimaryCTAButton } from '@/components/ui/PrimaryCTAButton';
 
 /**
  * IPOVault Brand Logo Icon (Uses app icon image asset)
@@ -530,36 +531,15 @@ export default function AuthScreen() {
               )}
             </TouchableOpacity>
 
-            <TouchableOpacity
-              style={[
-                styles.ctaButton,
-                styles.signInButton,
-                isNarrow && { paddingHorizontal: 6 },
-                {
-                  backgroundColor: isDark ? '#FFFFFF' : '#0F172A',
-                },
-              ]}
+            <PrimaryCTAButton
+              style={{ flex: 1 }}
+              contentStyle={isNarrow ? { paddingHorizontal: 6 } : undefined}
+              textStyle={[styles.signInButtonText, isNarrow && { fontSize: 13.5 }]}
               onPress={handleSignIn}
-              disabled={loadingAction !== null}
-              activeOpacity={0.88}
-            >
-              {loadingAction === 'Signing in…' ? (
-                <ActivityIndicator size="small" color={isDark ? '#000000' : '#FFFFFF'} />
-              ) : (
-                <Text
-                  style={[
-                    styles.signInButtonText,
-                    { color: isDark ? '#000000' : '#FFFFFF' },
-                    isNarrow && { fontSize: 13.5 },
-                  ]}
-                  numberOfLines={1}
-                  adjustsFontSizeToFit
-                  minimumFontScale={0.8}
-                >
-                  Sign In
-                </Text>
-              )}
-            </TouchableOpacity>
+              loading={loadingAction === 'Signing in…'}
+              disabled={loadingAction !== null && loadingAction !== 'Signing in…'}
+              title="Sign In"
+            />
           </View>
 
           {/* Or Divider */}
@@ -672,20 +652,12 @@ export default function AuthScreen() {
               />
             </View>
 
-            <TouchableOpacity
-              style={[styles.resetSubmitButton, { backgroundColor: colors.primary }]}
+            <PrimaryCTAButton
               onPress={handleSendResetEmail}
+              loading={resetLoading}
               disabled={resetLoading}
-              activeOpacity={0.8}
-            >
-              {resetLoading ? (
-                <ActivityIndicator size="small" color={colors.primaryForeground} />
-              ) : (
-                <Text style={[styles.resetSubmitButtonText, { color: colors.primaryForeground }]}>
-                  Send Reset Link
-                </Text>
-              )}
-            </TouchableOpacity>
+              title="Send Reset Link"
+            />
           </View>
         </View>
       </Modal>

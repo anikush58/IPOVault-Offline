@@ -24,6 +24,7 @@ import { useColors } from '@/hooks/useColors';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { useDialog } from '@/context/DialogContext';
 import { Button } from '@/components/ui/Button';
+import { PrimaryCTAButton } from '@/components/ui/PrimaryCTAButton';
 import { useDB, type ApplicationStatus, type ApplicationWithDetails } from '@/context/DBContext';
 
 import { StatusBadge } from './StatusBadge';
@@ -665,31 +666,29 @@ export function UpdateApplicationModal({ application: app, onClose }: Props) {
                       >
                         <Text style={[styles.confirmCancelText, { color: colors.foreground }]}>Cancel</Text>
                       </TouchableOpacity>
-                      <TouchableOpacity
+                      <PrimaryCTAButton
+                        variant="destructive"
                         onPress={handleDelete}
+                        loading={saving}
+                        loadingTitle="Deleting…"
                         disabled={saving}
-                        style={[styles.confirmDeleteBtn, { backgroundColor: colors.destructive }]}
-                      >
-                        <Text style={styles.confirmDeleteText}>{saving ? 'Deleting…' : 'Yes, Delete'}</Text>
-                      </TouchableOpacity>
+                        title="Yes, Delete"
+                        style={{ flex: 1 }}
+                        contentStyle={{ minHeight: 40, paddingVertical: 8 }}
+                        textStyle={styles.confirmDeleteText}
+                      />
                     </View>
                   </View>
                 ) : (
                   <View style={styles.actionButtonsRow}>
-                    <TouchableOpacity
+                    <PrimaryCTAButton
+                      variant="destructive"
                       onPress={handleDelete}
-                      style={[styles.deleteBtnHalf, { borderColor: colors.destructive, backgroundColor: colors.destructive }]}
-                    >
-                      <Text
-                        style={[styles.deleteBtnText, { color: '#FFFFFF' }]}
-                        numberOfLines={1}
-                        adjustsFontSizeToFit
-                        minimumFontScale={0.8}
-                        maxFontSizeMultiplier={1.2}
-                      >
-                        Delete
-                      </Text>
-                    </TouchableOpacity>
+                      title="Delete"
+                      style={{ flex: 1 }}
+                      contentStyle={{ minHeight: 44, paddingVertical: 8 }}
+                      textStyle={styles.deleteBtnText}
+                    />
 
                     <View style={{ flex: 1 }}>
                       <Button

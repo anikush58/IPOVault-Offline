@@ -855,10 +855,6 @@ function ApplyIPOScreenContent() {
         showsVerticalScrollIndicator={false}
       >
         {/* ── Selected IPO Showcase Card ── */}
-        <View style={styles.sectionHeaderRow}>
-          <Text style={[styles.sectionTitle, { color: colors.mutedForeground }]}>TARGET IPO</Text>
-        </View>
-
         <View
           style={[styles.ipoShowcaseCard, { backgroundColor: colors.card, borderColor: colors.border }]}
         >

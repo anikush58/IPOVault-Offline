@@ -34,6 +34,7 @@ import {
 import { remoteConfigService } from '@/services/remoteConfig/remoteConfigService';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import { DesignSystem } from '@/constants/DesignSystem';
+import { PrimaryCTAButton } from '@/components/ui/PrimaryCTAButton';
 
 interface ComparisonRow {
   label: string;
@@ -589,15 +590,10 @@ export default function ProDetailsScreen() {
             </Text>
           </View>
         ) : (
-          <TouchableOpacity
-            activeOpacity={0.85}
+          <PrimaryCTAButton
             onPress={handlePrimaryCta}
-            style={[styles.primaryCtaBtn, { backgroundColor: colors.primary }]}
-          >
-            <Text style={[styles.primaryCtaText, { color: colors.primaryForeground }]}>
-              Update on Play Store
-            </Text>
-          </TouchableOpacity>
+            title="Update on Play Store"
+          />
         )}
       </View>
     </View>

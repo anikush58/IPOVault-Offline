@@ -30,6 +30,7 @@ import { IOSToggle } from '@/components/ui/IOSToggle';
 import { AnimatedEntrance } from '@/components/ui/AnimatedEntrance';
 import { ScoopedBottomSheet } from '@/components/ui/ScoopedBottomSheet';
 import { FeedbackModal } from '@/components/ui/FeedbackModal';
+import { PrimaryCTAButton } from '@/components/ui/PrimaryCTAButton';
 import { useAdContext } from '@/context/AdContext';
 import { useAppExperience } from '@/context/AppExperienceContext';
 import {
@@ -617,25 +618,17 @@ export default function SettingsScreen() {
 
               {/* Right Side Action: Edit Profile */}
               <View style={styles.topCardActions}>
-                <TouchableOpacity
-                  activeOpacity={0.8}
+                <PrimaryCTAButton
                   onPress={() => {
                     setEditNameInput(usernameStr);
                     setShowEditProfileModal(true);
                   }}
-                  style={[
-                    styles.topEditProfileBtn,
-                    {
-                      backgroundColor: isDark ? '#FFFFFF' : '#000000',
-                      borderColor: isDark ? '#FFFFFF' : '#000000',
-                      borderWidth: 1,
-                    },
-                  ]}
+                  title="Edit"
+                  icon={<Icon name="edit-2" size={11} color="#FFFFFF" strokeWidth={2} />}
                   accessibilityLabel="Edit Profile"
-                >
-                  <Icon name="edit-2" size={11} color={isDark ? '#000000' : '#FFFFFF'} strokeWidth={2} />
-                  <Text style={[styles.topEditProfileText, { color: isDark ? '#000000' : '#FFFFFF' }]}>Edit</Text>
-                </TouchableOpacity>
+                  contentStyle={{ minHeight: 30, paddingHorizontal: 12, paddingVertical: 5 }}
+                  textStyle={styles.topEditProfileText}
+                />
               </View>
             </View>
 
@@ -804,24 +797,15 @@ export default function SettingsScreen() {
         {/* ── BOTTOM ACTIONS ── */}
         <AnimatedEntrance delay={290} distance={12}>
           <View style={styles.logoutSectionWrap}>
-            <TouchableOpacity
-              activeOpacity={0.85}
+            <PrimaryCTAButton
+              variant="destructive"
               onPress={handleLogout}
+              loading={busy}
+              loadingTitle="Logging Out…"
               disabled={busy}
-              style={[styles.bottomLogoutBtn, busy && { opacity: 0.75 }]}
-            >
-              {busy ? (
-                <>
-                  <ActivityIndicator size="small" color="#FFFFFF" />
-                  <Text style={styles.bottomLogoutText}>Logging Out…</Text>
-                </>
-              ) : (
-                <>
-                  <Icon name="log-out" size={16} color="#FFFFFF" strokeWidth={2} />
-                  <Text style={styles.bottomLogoutText}>Log Out</Text>
-                </>
-              )}
-            </TouchableOpacity>
+              title="Log Out"
+              icon={<Icon name="log-out" size={16} color="#FFFFFF" strokeWidth={2} />}
+            />
           </View>
         </AnimatedEntrance>
       </Animated.ScrollView>
@@ -1004,13 +988,7 @@ export default function SettingsScreen() {
 
         {/* Footer CTA */}
         <View style={[styles.sheetFooter, { borderTopColor: colors.border }]}>
-          <TouchableOpacity
-            style={[styles.solidCTA, { backgroundColor: colors.primary }]}
-            activeOpacity={0.85}
-            onPress={handleSaveProfile}
-          >
-            <Text style={[styles.solidCTAText, { color: colors.primaryForeground }]}>Save Changes</Text>
-          </TouchableOpacity>
+          <PrimaryCTAButton onPress={handleSaveProfile} title="Save Changes" />
         </View>
       </ScoopedBottomSheet>
       <ScoopedBottomSheet

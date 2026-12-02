@@ -19,6 +19,7 @@ import { useTheme } from '@/context/ThemeContext';
 import * as Haptics from 'expo-haptics';
 import { IconButton } from '@/components/ui/IconButton';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
+import { PrimaryCTAButton } from '@/components/ui/PrimaryCTAButton';
 
 interface GuideArticle {
   id: string;
@@ -496,14 +497,11 @@ export default function HelpCenterScreen() {
                 </View>
               ) : null}
 
-              <TouchableOpacity
-                style={[styles.modalPrimaryBtn, { backgroundColor: colors.primary, marginTop: 8 }]}
+              <PrimaryCTAButton
                 onPress={() => setSelectedArticle(null)}
-              >
-                <Text style={[styles.modalPrimaryBtnText, { color: colors.primaryForeground }]}>
-                  Got It
-                </Text>
-              </TouchableOpacity>
+                title="Got It"
+                style={{ marginTop: 8 }}
+              />
             </ScrollView>
           </Pressable>
         </Pressable>

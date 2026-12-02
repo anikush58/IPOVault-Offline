@@ -27,6 +27,7 @@ import { useColorScheme } from '@/hooks/use-color-scheme';
 import { useDB } from '@/context/DBContext';
 import { Icon } from '@/components/ui/Icon';
 import { IconButton } from '@/components/ui/IconButton';
+import { PrimaryCTAButton } from '@/components/ui/PrimaryCTAButton';
 import { AnimatedEntrance } from '@/components/ui/AnimatedEntrance';
 import { PerformanceChart } from '@/components/PerformanceChart';
 import { Leaderboard } from '@/components/Leaderboard';
@@ -823,16 +824,13 @@ function DashboardScreenContent() {
               </Text>
             </View>
 
-            <TouchableOpacity
+            <PrimaryCTAButton
               onPress={() => router.push('/portfolio-report')}
-              activeOpacity={0.85}
-              style={[
-                styles.viewFullReportBtn,
-                isDark && { borderWidth: 1, borderColor: 'rgba(255, 255, 255, 0.2)' },
-              ]}
-            >
-              <Text style={styles.viewFullReportText}>View Full Report</Text>
-            </TouchableOpacity>
+              title="View Full Report"
+              style={{ marginTop: 10 }}
+              contentStyle={{ minHeight: 28, paddingHorizontal: 12, paddingVertical: 5 }}
+              textStyle={styles.viewFullReportText}
+            />
           </View>
         </Animated.View>
 
@@ -1254,10 +1252,10 @@ const styles = StyleSheet.create({
 
   // Net Profit Hero Section
   heroSection: {
-    paddingTop: 16,
-    paddingBottom: 32,
+    paddingTop: 22,
+    paddingBottom: 40,
     position: 'relative',
-    minHeight: 196,
+    minHeight: 236,
     width: '100%',
     justifyContent: 'flex-start',
     overflow: 'hidden',

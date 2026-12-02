@@ -13,6 +13,7 @@ import {
 import { doc, setDoc } from 'firebase/firestore';
 import * as Haptics from 'expo-haptics';
 import { Icon } from '@/components/ui/Icon';
+import { PrimaryCTAButton } from '@/components/ui/PrimaryCTAButton';
 import { useColors } from '@/hooks/useColors';
 import { useTheme } from '@/context/ThemeContext';
 import { useDialog } from '@/context/DialogContext';
@@ -144,24 +145,13 @@ export function FeedbackModal({
           />
 
           <View style={{ gap: 10, marginTop: 14 }}>
-            <TouchableOpacity
-              style={[
-                styles.primaryBtn,
-                { backgroundColor: colors.primary, opacity: feedbackText.trim() && !sending ? 1 : 0.6 },
-              ]}
-              activeOpacity={0.85}
-              disabled={!feedbackText.trim() || sending}
+            <PrimaryCTAButton
               onPress={handleSubmit}
-            >
-              {sending ? (
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                  <ActivityIndicator size="small" color={colors.primaryForeground} />
-                  <Text style={[styles.primaryBtnText, { color: colors.primaryForeground }]}>Sending...</Text>
-                </View>
-              ) : (
-                <Text style={[styles.primaryBtnText, { color: colors.primaryForeground }]}>Send Message</Text>
-              )}
-            </TouchableOpacity>
+              loading={sending}
+              loadingTitle="Sending..."
+              disabled={!feedbackText.trim() || sending}
+              title="Send Message"
+            />
 
             <TouchableOpacity
               style={[
@@ -225,8 +215,8 @@ const styles = StyleSheet.create({
   },
   primaryBtnText: { fontSize: 14.5, fontFamily: 'GoogleSansFlex_700Bold' },
   secondaryBtn: {
-    height: 44,
-    borderRadius: 14,
+    height: 48,
+    borderRadius: 9999,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',

@@ -12,6 +12,10 @@ import {
 import { Icon } from '@/components/ui/Icon';
 import { BlurView } from 'expo-blur';
 import { LinearGradient } from 'expo-linear-gradient';
+import {
+  FIGMA_CTA_GRADIENT_COLORS,
+  FIGMA_RED_CTA_GRADIENT_COLORS,
+} from '@/components/ui/PrimaryCTAButton';
 import * as Haptics from 'expo-haptics';
 import { Tabs, useRouter } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
@@ -177,7 +181,7 @@ const CustomFloatingTabBar = React.memo(function CustomFloatingTabBar({ state, d
   const isDestructiveState = currentRouteName === 'applications' && appActiveTab === 'Applied' && isAppSelectionActive;
 
   const tabWidth = capsuleWidth > 0 ? (capsuleWidth - 12) / 4 : 0;
-  const activeBg = isDark ? colors.primary : '#111827';
+  const activeBg = isDark ? '#2B3033' : '#FFFFFF';
 
   const indicatorTranslateX = tabWidth > 0
     ? indicatorAnim.interpolate({
@@ -240,13 +244,21 @@ const CustomFloatingTabBar = React.memo(function CustomFloatingTabBar({ state, d
                 {
                   width: tabWidth,
                   backgroundColor: activeBg,
+                  overflow: 'hidden',
                   transform: [
                     { translateX: indicatorTranslateX },
                     { scaleX: liquidStretchAnim },
                   ],
                 },
               ]}
-            />
+            >
+              <LinearGradient
+                colors={FIGMA_CTA_GRADIENT_COLORS}
+                start={{ x: 0.5, y: 0 }}
+                end={{ x: 0.5, y: 1 }}
+                style={StyleSheet.absoluteFill}
+              />
+            </Animated.View>
           )}
 
           {currentTabs.map(({ name, title, iconOutline, iconFilled }) => {
@@ -270,7 +282,7 @@ const CustomFloatingTabBar = React.memo(function CustomFloatingTabBar({ state, d
               }
             };
 
-            const activeText = colors.primaryForeground;
+            const activeText = '#FFFFFF';
             const inactiveText = colors.mutedForeground;
 
             return (
@@ -317,20 +329,21 @@ const CustomFloatingTabBar = React.memo(function CustomFloatingTabBar({ state, d
               styles.circleBtn,
               isNarrow && { width: 58, height: 58, borderRadius: 29 },
               {
-                backgroundColor: isDestructiveState ? colors.destructive : 'transparent',
-                borderColor: isDestructiveState ? colors.destructive : 'transparent',
+                backgroundColor: isDestructiveState
+                  ? (isDark ? '#450A0A' : '#FFFFFF')
+                  : 'transparent',
+                borderWidth: 0,
+                borderColor: 'transparent',
                 overflow: 'hidden',
               },
             ]}
           >
-            {!isDestructiveState && (
-              <LinearGradient
-                colors={ACTIVE_TAB_GRADIENT}
-                start={{ x: 0, y: 0.15 }}
-                end={{ x: 1, y: 0.85 }}
-                style={StyleSheet.absoluteFill}
-              />
-            )}
+            <LinearGradient
+              colors={isDestructiveState ? FIGMA_RED_CTA_GRADIENT_COLORS : ACTIVE_TAB_GRADIENT}
+              start={isDestructiveState ? { x: 0.5, y: 0 } : { x: 0, y: 0.15 }}
+              end={isDestructiveState ? { x: 0.5, y: 1 } : { x: 1, y: 0.85 }}
+              style={StyleSheet.absoluteFill}
+            />
             <Icon
               name={getFabIconName()}
               size={24}

@@ -21,6 +21,7 @@ import {
 import { LinearGradient } from 'expo-linear-gradient';
 import { BlurView } from 'expo-blur';
 import { Icon } from '@/components/ui/Icon';
+import { PrimaryCTAButton, FIGMA_CTA_GRADIENT_COLORS } from '@/components/ui/PrimaryCTAButton';
 import * as Haptics from 'expo-haptics';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useColors } from '@/hooks/useColors';
@@ -426,22 +427,31 @@ function ApplicationsScreenContent() {
               onPress={() => handleTabChange(t.key)}
               style={[
                 styles.tabPill,
-                { flex: t.flex },
+                { flex: t.flex, overflow: 'hidden' },
                 isActive && styles.tabPillActive,
                 {
                   backgroundColor: isActive
-                    ? colors.pillActiveBg
+                    ? (isDark ? '#2B3033' : '#FFFFFF')
                     : 'transparent',
                 },
               ]}
             >
+              {isActive && (
+                <LinearGradient
+                  colors={FIGMA_CTA_GRADIENT_COLORS}
+                  start={{ x: 0.5, y: 0 }}
+                  end={{ x: 0.5, y: 1 }}
+                  style={StyleSheet.absoluteFill}
+                  pointerEvents="none"
+                />
+              )}
               <View style={styles.tabContentRow}>
                 <Text
                   style={[
                     styles.tabPillText,
                     {
                       color: isActive
-                        ? colors.pillActiveText
+                        ? '#FFFFFF'
                         : colors.mutedForeground,
                     },
                     isActive ? styles.fontBold : styles.fontSemiBold,
@@ -516,14 +526,12 @@ function ApplicationsScreenContent() {
 
           {/* Check Allotment Button */}
           {FeatureFlags.ENABLE_AUTO_ALLOTMENT && (
-            <TouchableOpacity
+            <PrimaryCTAButton
               onPress={() => router.push('/allotment-checker')}
-              activeOpacity={0.85}
-              style={[styles.checkAllotmentBtn, { backgroundColor: colors.primary, borderColor: colors.primary }]}
-            >
-              <Icon name="search" size={15} color={colors.primaryForeground} strokeWidth={2} />
-              <Text style={[styles.checkAllotmentBtnText, { color: colors.primaryForeground }]}>Check Allotment</Text>
-            </TouchableOpacity>
+              title="Check Allotment"
+              icon={<Icon name="search" size={15} color="#FFFFFF" strokeWidth={2} />}
+              style={{ marginTop: 12 }}
+            />
           )}
         </View>
       </View>

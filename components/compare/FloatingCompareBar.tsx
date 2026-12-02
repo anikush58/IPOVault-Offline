@@ -5,6 +5,7 @@ import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useColors } from '@/hooks/useColors';
 import { useCompare } from '@/context/CompareContext';
+import { PrimaryCTAButton } from '@/components/ui/PrimaryCTAButton';
 
 export const FloatingCompareBar = React.memo(function FloatingCompareBar() {
   const colors = useColors();
@@ -31,13 +32,12 @@ export const FloatingCompareBar = React.memo(function FloatingCompareBar() {
             <Text style={[styles.clearText, { color: colors.mutedForeground }]}>Clear</Text>
           </TouchableOpacity>
 
-          <TouchableOpacity
+          <PrimaryCTAButton
             onPress={() => router.push('/ipo-compare' as any)}
-            style={[styles.compareBtn, { backgroundColor: colors.primary }]}
-            activeOpacity={0.85}
-          >
-            <Text style={[styles.compareBtnText, { color: colors.primaryForeground }]}>Compare ({selectedIds.length})</Text>
-          </TouchableOpacity>
+            title={`Compare (${selectedIds.length})`}
+            contentStyle={{ minHeight: 40, paddingHorizontal: 16, paddingVertical: 8 }}
+            textStyle={{ fontSize: 13 }}
+          />
         </View>
       </View>
     </View>

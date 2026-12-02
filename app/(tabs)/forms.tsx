@@ -24,6 +24,7 @@ import { IPORepository } from '@/services/ipo/ipoRepository';
 import { IPOOverviewTab } from '@/components/ipo/IPOOverviewTab';
 import { IconButton } from '@/components/ui/IconButton';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
+import { PrimaryCTAButton } from '@/components/ui/PrimaryCTAButton';
 import { formatCurrency } from '@/utils/formatters';
 
 // ── Section card ──────────────────────────────────────────────────────────────
@@ -348,32 +349,14 @@ function FormsScreenContent() {
                 </View>
               )}
 
-              <TouchableOpacity
+              <PrimaryCTAButton
                 onPress={handleBulkCreate}
                 disabled={bulkLoading || !bulkIPOId || selectedUserIds.size === 0}
-                style={[
-                  styles.primaryBtn,
-                  {
-                    marginTop: 16,
-                    overflow: 'hidden',
-                    backgroundColor: (bulkLoading || !bulkIPOId || selectedUserIds.size === 0) ? colors.surface : colors.primary,
-                    borderColor: (bulkLoading || !bulkIPOId || selectedUserIds.size === 0) ? colors.border : colors.primary,
-                    borderWidth: 1,
-                  },
-                ]}
-              >
-                {(!bulkLoading && bulkIPOId && selectedUserIds.size > 0) && (
-                  <LinearGradient colors={[colors.primary, colors.primaryLight]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={StyleSheet.absoluteFill} />
-                )}
-                <Text
-                  style={[
-                    styles.primaryBtnText,
-                    { color: (bulkLoading || !bulkIPOId || selectedUserIds.size === 0) ? colors.mutedForeground : '#fff' },
-                  ]}
-                >
-                  {bulkLoading ? 'Creating…' : `Create Applications${selectedUserIds.size > 0 ? ` (${selectedUserIds.size})` : ''}`}
-                </Text>
-              </TouchableOpacity>
+                loading={bulkLoading}
+                loadingTitle="Creating…"
+                title={`Create Applications${selectedUserIds.size > 0 ? ` (${selectedUserIds.size})` : ''}`}
+                style={{ marginTop: 16 }}
+              />
             </View>
           )}
         </View>

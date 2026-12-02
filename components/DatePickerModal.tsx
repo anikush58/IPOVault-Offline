@@ -12,6 +12,7 @@ import { Feather } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useColors } from '@/hooks/useColors';
 import { DesignSystem } from '@/constants/DesignSystem';
+import { PrimaryCTAButton } from '@/components/ui/PrimaryCTAButton';
 
 const DAYS_OF_WEEK = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];
 const MONTHS = [
@@ -197,22 +198,12 @@ export function DatePickerModal({ visible, value, label, onConfirm, onClose }: P
                 Cancel
               </Text>
             </TouchableOpacity>
-            <TouchableOpacity
+            <PrimaryCTAButton
               onPress={handleConfirm}
-              style={[styles.confirmBtn, { backgroundColor: colors.primary }]}
-              activeOpacity={0.85}
-            >
-              <Feather name="check" size={15} color={colors.primaryForeground} style={{ marginRight: 6 }} />
-              <Text
-                style={[styles.confirmText, { color: colors.primaryForeground }]}
-                numberOfLines={1}
-                adjustsFontSizeToFit
-                minimumFontScale={0.8}
-                maxFontSizeMultiplier={1.2}
-              >
-                Confirm
-              </Text>
-            </TouchableOpacity>
+              title="Confirm"
+              icon={<Feather name="check" size={15} color="#FFFFFF" />}
+              style={{ flex: 1 }}
+            />
           </View>
         </Pressable>
       </Pressable>

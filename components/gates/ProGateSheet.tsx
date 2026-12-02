@@ -17,6 +17,7 @@ import { Feather } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { useRouter } from 'expo-router';
 import { ScoopedBottomSheet } from '@/components/ui/ScoopedBottomSheet';
+import { PrimaryCTAButton } from '@/components/ui/PrimaryCTAButton';
 import { useColors } from '@/hooks/useColors';
 import { useTheme } from '@/context/ThemeContext';
 import {
@@ -127,16 +128,12 @@ export const ProGateSheet: React.FC<ProGateSheetProps> = ({
         </Text>
 
         {/* Primary CTA: Upgrade to Pro */}
-        <TouchableOpacity
-          activeOpacity={0.85}
+        <PrimaryCTAButton
           onPress={handleUpgradePress}
-          style={[styles.primaryBtn, { backgroundColor: colors.primary }]}
-        >
-          <Feather name="arrow-up-right" size={17} color={colors.primaryForeground} style={styles.btnIcon} />
-          <Text style={[styles.primaryBtnText, { color: colors.primaryForeground }]}>
-            {meta.ctaText || 'Upgrade to Pro'}
-          </Text>
-        </TouchableOpacity>
+          style={{ width: '100%', marginBottom: meta.allowRewardedUnlock ? 10 : 8 }}
+          title={meta.ctaText || 'Upgrade to Pro'}
+          icon={<Feather name="arrow-up-right" size={17} color="#FFFFFF" />}
+        />
 
         {/* Secondary CTA: Rewarded Ad Unlock (Optional) */}
         {meta.allowRewardedUnlock && (

@@ -33,6 +33,7 @@ import { useColorScheme } from '@/hooks/use-color-scheme';
 import { Icon } from '@/components/ui/Icon';
 import { IconButton } from '@/components/ui/IconButton';
 import { IOSToggle } from '@/components/ui/IOSToggle';
+import { PrimaryCTAButton } from '@/components/ui/PrimaryCTAButton';
 import { ScoopedBottomSheet } from '@/components/ui/ScoopedBottomSheet';
 import { Tabs } from '@/components/ui/Tabs';
 import { NativeAdCard } from '@/components/ads/NativeAdCard';
@@ -1866,7 +1867,7 @@ export default function NewIposScreen() {
                 <Text style={[styles.modalResetBtnText, { color: colors.foreground }]}>Reset</Text>
               </TouchableOpacity>
 
-              <TouchableOpacity
+              <PrimaryCTAButton
                 onPress={() => {
                   setMarketFilter(tempMarketFilter);
                   setIncludeSme(tempMarketFilter !== 'MAINBOARD');
@@ -1876,14 +1877,9 @@ export default function NewIposScreen() {
                   setShowFilterModal(false);
                   try { Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success); } catch {}
                 }}
-                style={[
-                  styles.modalApplyBtn,
-                  { backgroundColor: colors.primary },
-                ]}
-                activeOpacity={0.85}
-              >
-                <Text style={[styles.modalApplyBtnText, { color: colors.primaryForeground }]}>Apply</Text>
-              </TouchableOpacity>
+                title="Apply"
+                style={{ flex: 1 }}
+              />
             </View>
           </View>
         </View>

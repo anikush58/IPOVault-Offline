@@ -17,6 +17,7 @@ import { useColors } from '@/hooks/useColors';
 import { useDialog } from '@/context/DialogContext';
 import { useDB, type BankAccount } from '@/context/DBContext';
 import { ScoopedBottomSheet } from '@/components/ui/ScoopedBottomSheet';
+import { PrimaryCTAButton } from '@/components/ui/PrimaryCTAButton';
 
 const IPO_LOT_COST = 15000;
 const UPI_APPS = ['GPay', 'BHIM', 'PayTM', 'PhonePe', 'IDFC ASBA', 'BoB ASBA'];
@@ -209,15 +210,10 @@ export const BankSheet = React.memo(function BankSheet({
           },
         ]}
       >
-        <TouchableOpacity
+        <PrimaryCTAButton
           onPress={handleSave}
-          style={[styles.saveBtn, { backgroundColor: colors.primary }]}
-          activeOpacity={0.85}
-        >
-          <Text style={[styles.saveBtnText, { color: colors.primaryForeground }]}>
-            {isAdd ? 'Add Bank Account' : 'Save Details'}
-          </Text>
-        </TouchableOpacity>
+          title={isAdd ? 'Add Bank Account' : 'Save Details'}
+        />
       </View>
     </ScoopedBottomSheet>
   );

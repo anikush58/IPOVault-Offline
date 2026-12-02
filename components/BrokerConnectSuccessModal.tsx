@@ -10,6 +10,7 @@ import {
 import { MaterialCommunityIcons, Feather } from '@expo/vector-icons';
 import { useColors } from '@/hooks/useColors';
 import { useTheme } from '@/context/ThemeContext';
+import { PrimaryCTAButton } from '@/components/ui/PrimaryCTAButton';
 
 interface BrokerConnectSuccessModalProps {
   visible: boolean;
@@ -71,15 +72,7 @@ export function BrokerConnectSuccessModal({
             Your {brokerName} account has been securely linked.
           </Text>
 
-          <TouchableOpacity
-            activeOpacity={0.8}
-            onPress={onClose}
-            style={[styles.actionButton, { backgroundColor: colors.primary }]}
-          >
-            <Text style={[styles.actionButtonText, { color: colors.primaryForeground }]}>
-              Continue
-            </Text>
-          </TouchableOpacity>
+          <PrimaryCTAButton onPress={onClose} title="Continue" style={{ width: '100%' }} />
         </Pressable>
       </Pressable>
     </Modal>

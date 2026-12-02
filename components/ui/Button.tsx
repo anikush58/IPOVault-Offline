@@ -12,6 +12,11 @@ import {
 import { Icon, type IconName } from '@/components/ui/Icon';
 import * as Haptics from 'expo-haptics';
 import { LinearGradient } from 'expo-linear-gradient';
+import {
+  FIGMA_CTA_GRADIENT_COLORS,
+  FIGMA_RED_CTA_GRADIENT_COLORS,
+} from '@/components/ui/PrimaryCTAButton';
+import { useTheme } from '@/context/ThemeContext';
 import { useColors } from '@/hooks/useColors';
 import { DesignSystem } from '@/constants/DesignSystem';
 
@@ -51,6 +56,8 @@ export function Button({
   onPress,
   testID,
 }: ButtonProps) {
+  const { resolvedScheme } = useTheme();
+  const isDark = resolvedScheme === 'dark';
   const colors = useColors();
 
   const handlePress = () => {
@@ -67,14 +74,15 @@ export function Button({
       case 'primary':
         return {
           container: {
-            backgroundColor: colors.primary,
+            backgroundColor: isDark ? '#2B3033' : '#FFFFFF',
             borderWidth: 0,
+            overflow: 'hidden',
           },
           text: {
-            color: colors.primaryForeground,
-            fontFamily: DesignSystem.typography.fontBold,
+            color: '#FFFFFF',
+            fontFamily: DesignSystem.typography.fontSemiBold,
           },
-          spinnerColor: colors.primaryForeground,
+          spinnerColor: '#FFFFFF',
         };
       case 'secondary':
         return {
@@ -117,14 +125,15 @@ export function Button({
       case 'destructive':
         return {
           container: {
-            backgroundColor: colors.destructive,
+            backgroundColor: isDark ? '#450A0A' : '#FFFFFF',
             borderWidth: 0,
+            overflow: 'hidden',
           },
           text: {
-            color: colors.destructiveForeground || '#FFFFFF',
-            fontFamily: DesignSystem.typography.fontBold,
+            color: '#FFFFFF',
+            fontFamily: DesignSystem.typography.fontSemiBold,
           },
-          spinnerColor: colors.destructiveForeground || '#FFFFFF',
+          spinnerColor: '#FFFFFF',
         };
       case 'success':
         return {
@@ -198,6 +207,11 @@ export function Button({
     return icon;
   };
 
+  const isGlossy = variant === 'primary' || variant === 'destructive';
+  const glossyColors = variant === 'destructive'
+    ? FIGMA_RED_CTA_GRADIENT_COLORS
+    : FIGMA_CTA_GRADIENT_COLORS;
+
   return (
     <Pressable
       testID={testID}
@@ -206,17 +220,27 @@ export function Button({
       style={(state) => [
         styles.base,
         variantStyle.container,
+        isGlossy && !(disabled && !loading) && styles.primaryShadow,
         {
-          minHeight: sizeSpec.minHeight,
+          minHeight: isGlossy && size === 'md' ? 48 : sizeSpec.minHeight,
           paddingVertical: sizeSpec.paddingVertical,
           paddingHorizontal: sizeSpec.paddingHorizontal,
           borderRadius: sizeSpec.radius,
           width: fullWidth ? '100%' : undefined,
-          opacity: disabled ? 0.45 : state.pressed ? 0.82 : 1,
+          opacity: disabled ? 0.48 : state.pressed ? 0.84 : 1,
         },
         typeof style === 'function' ? style(state) : style,
       ]}
     >
+      {isGlossy && (
+        <LinearGradient
+          colors={glossyColors}
+          start={{ x: 0.5, y: 0 }}
+          end={{ x: 0.5, y: 1 }}
+          style={StyleSheet.absoluteFillObject}
+          pointerEvents="none"
+        />
+      )}
 
       {loading ? (
         <ActivityIndicator size="small" color={variantStyle.spinnerColor} />
@@ -253,6 +277,13 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     flexDirection: 'row',
+  },
+  primaryShadow: {
+    shadowColor: '#000000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.06,
+    shadowRadius: 4,
+    elevation: 2,
   },
   contentRow: {
     flexDirection: 'row',

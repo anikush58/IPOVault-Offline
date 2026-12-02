@@ -18,6 +18,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useColors } from '@/hooks/useColors';
 import { useTheme } from '@/context/ThemeContext';
 import { DesignSystem } from '@/constants/DesignSystem';
+import { PrimaryCTAButton } from '@/components/ui/PrimaryCTAButton';
 import { useDB, type User, type BankAccount, type ApplicationWithDetails } from '@/context/DBContext';
 
 type Props = {
@@ -528,15 +529,10 @@ export function FilterSheet({
 
         {/* Bottom Actions */}
         <View style={[styles.footer, { borderTopColor: colors.border, paddingBottom: 16 }]}>
-          <TouchableOpacity
+          <PrimaryCTAButton
             onPress={handleApply}
-            style={[styles.applyBtn, { backgroundColor: colors.primary }]}
-            activeOpacity={0.85}
-          >
-            <Text style={[styles.applyBtnText, { color: colors.primaryForeground }]}>
-              {activeCount > 0 ? `Apply Filters (${activeCount})` : 'Apply Filters'}
-            </Text>
-          </TouchableOpacity>
+            title={activeCount > 0 ? `Apply Filters (${activeCount})` : 'Apply Filters'}
+          />
         </View>
           </View>
         </View>
@@ -888,13 +884,7 @@ export function FilterSheet({
         </ScrollView>
 
         <View style={[styles.footer, { borderTopColor: colors.border, paddingBottom: 16 }]}>
-          <TouchableOpacity
-            onPress={() => setActivePicker(null)}
-            style={[styles.applyBtn, { backgroundColor: colors.primary }]}
-            activeOpacity={0.85}
-          >
-            <Text style={[styles.applyBtnText, { color: colors.primaryForeground }]}>Done</Text>
-          </TouchableOpacity>
+          <PrimaryCTAButton onPress={() => setActivePicker(null)} title="Done" />
         </View>
           </View>
         </View>

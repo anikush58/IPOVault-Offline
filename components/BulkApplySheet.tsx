@@ -26,6 +26,7 @@ import { useDialog } from '@/context/DialogContext';
 import { formatCurrency, getResolvedLogoUrl } from '@/utils/formatters';
 import { backendIpoApiService } from '@/services/ipo/BackendIpoApiService';
 import { ScoopedBottomSheet } from '@/components/ui/ScoopedBottomSheet';
+import { PrimaryCTAButton } from '@/components/ui/PrimaryCTAButton';
 import { BackendIpo } from '@/types/backend-ipo';
 import { safeRunAsync } from '@/utils/sqliteDebug';
 import { startPerfTimer } from '@/utils/performanceMetrics';
@@ -730,7 +731,6 @@ export function BulkApplySheet({ visible, onClose }: Props) {
           >
             {/* SELECT IPO */}
             <View>
-              <Text style={[styles.stepLabel, { color: colors.mutedForeground }]}>IPO</Text>
               <TouchableOpacity
                 onPress={handleOpenIPOPicker}
                 style={[
@@ -1084,26 +1084,13 @@ export function BulkApplySheet({ visible, onClose }: Props) {
             },
           ]}
         >
-          <TouchableOpacity
+          <PrimaryCTAButton
             onPress={handleBulkCreate}
+            loading={bulkLoading}
+            loadingTitle="Creating…"
             disabled={bulkLoading || !bulkIPOId || selectedUserIds.size === 0 || !lotLimits.hasValidLotData}
-            style={
-              bulkLoading || !bulkIPOId || selectedUserIds.size === 0 || !lotLimits.hasValidLotData
-                ? [styles.goldBtnDisabled, isDark && { backgroundColor: colors.surface }]
-                : [styles.goldBtn, { backgroundColor: colors.primary }]
-            }
-            activeOpacity={0.85}
-          >
-            <Text
-              style={
-                bulkLoading || !bulkIPOId || selectedUserIds.size === 0 || !lotLimits.hasValidLotData
-                  ? [styles.goldBtnTextDisabled, isDark && { color: colors.mutedForeground }]
-                  : [styles.goldBtnText, { color: colors.primaryForeground }]
-              }
-            >
-              {bulkLoading ? 'Creating…' : `Create ${selectedUserIds.size} Application${selectedUserIds.size !== 1 ? 's' : ''}${selectedUserIds.size > 0 && selectedIPO && lotLimits.hasValidLotData ? ` (${formatCurrency(totalBlockedAmount)})` : ''}`}
-            </Text>
-          </TouchableOpacity>
+            title={`Create ${selectedUserIds.size} Application${selectedUserIds.size !== 1 ? 's' : ''}${selectedUserIds.size > 0 && selectedIPO && lotLimits.hasValidLotData ? ` (${formatCurrency(totalBlockedAmount)})` : ''}`}
+          />
         </View>
       </ScoopedBottomSheet>
 

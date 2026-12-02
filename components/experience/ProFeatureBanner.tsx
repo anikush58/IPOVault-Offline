@@ -16,6 +16,7 @@ import { useColors } from '@/hooks/useColors';
 import { useTheme } from '@/context/ThemeContext';
 import { useAppExperience } from '@/context/AppExperienceContext';
 import { DesignSystem } from '@/constants/DesignSystem';
+import { PrimaryCTAButton } from '@/components/ui/PrimaryCTAButton';
 
 export interface ProFeatureBannerProps {
   featureName?: string;
@@ -73,16 +74,13 @@ export const ProFeatureBanner: React.FC<ProFeatureBannerProps> = ({
       </View>
 
       <View style={styles.actionRow}>
-        <TouchableOpacity
+        <PrimaryCTAButton
           onPress={handleBackToHub}
-          style={[styles.primaryBtn, { backgroundColor: colors.primary }]}
-          activeOpacity={0.85}
-        >
-          <Feather name="arrow-left" size={13} color={colors.primaryForeground} />
-          <Text style={[styles.primaryBtnText, { color: colors.primaryForeground }]}>
-            Back to IPO Hub
-          </Text>
-        </TouchableOpacity>
+          title="Back to IPO Hub"
+          icon={<Feather name="arrow-left" size={14} color="#FFFFFF" />}
+          contentStyle={{ minHeight: 42, paddingHorizontal: 14, paddingVertical: 8 }}
+          textStyle={{ fontSize: 13 }}
+        />
       </View>
     </View>
   );

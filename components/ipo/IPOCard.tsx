@@ -14,6 +14,7 @@ import { useDB } from '@/context/DBContext';
 import * as WebBrowser from 'expo-web-browser';
 import { calculateNormalizedIPOStatus, getLifecycleStatusLabel } from '@/services/ipo/statusNormalizer';
 import { getRegistrarConfig } from '@/services/allotment/registrarConfig';
+import { PrimaryCTAButton } from '@/components/ui/PrimaryCTAButton';
 
 const AVATAR_PALETTES: [string, string][] = [
   ['#8B5CF6', '#6D28D9'], // Purple
@@ -598,25 +599,13 @@ export const IPOCard = React.memo(function IPOCard({ ipo, onPress, onToggleFavor
           </View>
 
           <View style={styles.dataColLastBtn}>
-            <TouchableOpacity
-              activeOpacity={0.82}
+            <PrimaryCTAButton
               onPress={handleButtonPress}
-              style={[
-                styles.applyBtn,
-                {
-                  backgroundColor: isDark ? colors.primary : '#0F172A',
-                },
-              ]}
-            >
-              <Text
-                style={[
-                  styles.applyBtnText,
-                  { color: isDark ? colors.primaryForeground : '#FFFFFF' },
-                ]}
-              >
-                {buttonLabel}
-              </Text>
-            </TouchableOpacity>
+              title={buttonLabel}
+              style={{ width: 94 }}
+              contentStyle={{ minHeight: 34, paddingHorizontal: 10, paddingVertical: 6 }}
+              textStyle={styles.applyBtnText}
+            />
           </View>
         </View>
       </View>

@@ -14,6 +14,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { useColors } from '@/hooks/useColors';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { DesignSystem } from '@/constants/DesignSystem';
+import { FIGMA_CTA_GRADIENT_COLORS } from '@/components/ui/PrimaryCTAButton';
 
 export type TabStyleVariant = 'segmented' | 'segmented-secondary' | 'underline' | 'pills';
 
@@ -144,6 +145,7 @@ export function Tabs<T extends string = string>({
     }
 
     if (variant === 'pills') {
+      const glossyBacking = isDark ? '#2B3033' : '#FFFFFF';
       return (
         <Pressable
           key={itemKey}
@@ -153,24 +155,34 @@ export function Tabs<T extends string = string>({
             {
               minHeight: pillBtnHeight,
               borderRadius: pillBtnRadius,
+              overflow: 'hidden',
             },
             !scrollable && styles.pillTabBtnFlex,
             isActive && [
               styles.pillTabBtnActive,
               {
-                backgroundColor: colors.pillActiveBg,
+                backgroundColor: glossyBacking,
               },
             ],
             tabStyle,
             isActive && activeTabStyle,
           ]}
         >
+          {isActive && (
+            <LinearGradient
+              colors={FIGMA_CTA_GRADIENT_COLORS}
+              start={{ x: 0.5, y: 0 }}
+              end={{ x: 0.5, y: 1 }}
+              style={StyleSheet.absoluteFill}
+              pointerEvents="none"
+            />
+          )}
           <View style={styles.contentRow}>
             {tab.icon ? (
               <Feather
                 name={tab.icon}
                 size={pillTrackHeight >= 36 ? 12 : 11}
-                color={isActive ? colors.pillActiveText : colors.mutedForeground}
+                color={isActive ? '#FFFFFF' : colors.mutedForeground}
               />
             ) : null}
             <Text
@@ -179,7 +191,7 @@ export function Tabs<T extends string = string>({
                 {
                   fontSize: pillFontSize,
                   color: isActive
-                    ? colors.pillActiveText
+                    ? '#FFFFFF'
                     : colors.mutedForeground,
                 },
                 isActive ? styles.fontBold : styles.fontSemiBold,
@@ -233,14 +245,14 @@ export function Tabs<T extends string = string>({
           ? colors.surface
           : colors.background
         : isDark
-          ? colors.primary
-          : '#111827';
+          ? '#2B3033'
+          : '#FFFFFF';
       const activeTextColor = isSecondarySegmented
         ? colors.foreground
-        : colors.primaryForeground;
+        : '#FFFFFF';
       const activeBorderColor = isSecondarySegmented
         ? colors.border
-        : (isDark ? colors.primary : '#111827');
+        : 'transparent';
 
       return (
         <Pressable
@@ -248,8 +260,9 @@ export function Tabs<T extends string = string>({
           onPress={() => handlePress(itemKey)}
           style={[
             styles.segmentedTabBtn,
+            { overflow: 'hidden' },
             isActive && [
-              styles.segmentedActiveCard,
+              isSecondarySegmented && styles.segmentedActiveCard,
               {
                 backgroundColor: activeBg,
                 borderColor: activeBorderColor,
@@ -259,6 +272,15 @@ export function Tabs<T extends string = string>({
             isActive && activeTabStyle,
           ]}
         >
+          {isActive && !isSecondarySegmented && (
+            <LinearGradient
+              colors={FIGMA_CTA_GRADIENT_COLORS}
+              start={{ x: 0.5, y: 0 }}
+              end={{ x: 0.5, y: 1 }}
+              style={StyleSheet.absoluteFill}
+              pointerEvents="none"
+            />
+          )}
           <View style={styles.contentRow}>
             {tab.icon ? (
               <Feather

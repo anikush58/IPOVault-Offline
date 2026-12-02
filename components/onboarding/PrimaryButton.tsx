@@ -1,7 +1,9 @@
 import React from 'react';
 import { StyleSheet, Text, Pressable, StyleProp, ViewStyle, TextStyle } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
+import { LinearGradient } from 'expo-linear-gradient';
 import * as Haptics from 'expo-haptics';
+import { FIGMA_CTA_GRADIENT_COLORS } from '@/components/ui/PrimaryCTAButton';
 
 export interface PrimaryButtonProps {
   label: string;
@@ -51,8 +53,8 @@ export function PrimaryButton({
   const effectiveStrokeOpacity = strokeOpacity ?? (isOutline ? 0.5 : 1);
 
   // Theme colors
-  const primaryBg = isDark ? '#FFFFFF' : '#0F172A';
-  const primaryTxt = isDark ? '#0F172A' : '#FFFFFF';
+  const primaryBg = isDark ? '#2B3033' : '#FFFFFF';
+  const primaryTxt = '#FFFFFF';
 
   const outlineBg = 'transparent';
   // Stroke with configurable opacity (defaults to 50% for outline), text remains 100% solid
@@ -74,10 +76,12 @@ export function PrimaryButton({
       onPressOut={handlePressOut}
       style={[
         styles.button,
+        !isOutline && styles.primaryShadow,
         {
           backgroundColor: btnBg,
           borderWidth,
           borderColor,
+          overflow: 'hidden',
         },
         style,
         animatedStyle,
@@ -85,6 +89,15 @@ export function PrimaryButton({
       accessibilityRole="button"
       accessibilityLabel={label}
     >
+      {!isOutline && (
+        <LinearGradient
+          colors={FIGMA_CTA_GRADIENT_COLORS}
+          start={{ x: 0.5, y: 0 }}
+          end={{ x: 0.5, y: 1 }}
+          style={StyleSheet.absoluteFillObject}
+          pointerEvents="none"
+        />
+      )}
       <Text
         style={[styles.buttonText, { color: btnTxt }, textStyle]}
         numberOfLines={1}
@@ -99,11 +112,18 @@ export function PrimaryButton({
 
 const styles = StyleSheet.create({
   button: {
-    height: 56,
+    height: 48,
     borderRadius: 9999,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 20,
+  },
+  primaryShadow: {
+    shadowColor: '#000000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.06,
+    shadowRadius: 4,
+    elevation: 2,
   },
   buttonText: {
     fontSize: 16,

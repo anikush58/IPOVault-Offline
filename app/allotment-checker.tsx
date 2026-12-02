@@ -73,6 +73,8 @@ import {
   getRegistrarWebsite,
   isAutomatedCheckSupported,
   isValidRegistrarName,
+  REGISTRAR_CONFIGS,
+  type RegistrarConfig,
 } from '@/services/allotment/registrarConfig';
 import {
   AllotmentHistoryItem,
@@ -1376,6 +1378,8 @@ export default function AllotmentCheckerScreen({ isTabScreen }: { isTabScreen?: 
   const [selectedIpoId, setSelectedIpoId] = useState<string | null>(null);
   const [showIpoPicker, setShowIpoPicker] = useState(false);
   const [showHistoryModal, setShowHistoryModal] = useState(false);
+  const [showRegistrarsModal, setShowRegistrarsModal] = useState(false);
+  const [registrarSearchQuery, setRegistrarSearchQuery] = useState('');
   const [selectedHistoryMonth, setSelectedHistoryMonth] = useState<string>('all');
   const [installDate, setInstallDate] = useState<Date | null>(null);
   const [isMaskNames, setIsMaskNames] = useState(false);
@@ -2816,6 +2820,8 @@ export default function AllotmentCheckerScreen({ isTabScreen }: { isTabScreen?: 
     setShowConfetti(false);
     setSelectedAppForUpdate(null);
     setShowHistoryModal(false);
+    setShowRegistrarsModal(false);
+    setRegistrarSearchQuery('');
     try {
       router.setParams({ ipoId: '', id: '' });
     } catch {}
@@ -2830,6 +2836,11 @@ export default function AllotmentCheckerScreen({ isTabScreen }: { isTabScreen?: 
     }
     if (showHistoryModal) {
       setShowHistoryModal(false);
+      return;
+    }
+    if (showRegistrarsModal) {
+      setRegistrarSearchQuery('');
+      setShowRegistrarsModal(false);
       return;
     }
     if (showConfetti) {
@@ -2864,6 +2875,7 @@ export default function AllotmentCheckerScreen({ isTabScreen }: { isTabScreen?: 
   }, [
     showIpoPicker,
     showHistoryModal,
+    showRegistrarsModal,
     showConfetti,
     selectedAppForUpdate,
     isTabScreen,
@@ -2900,6 +2912,34 @@ export default function AllotmentCheckerScreen({ isTabScreen }: { isTabScreen?: 
     };
   }, [resetToDefaultPage]);
 
+  const filteredRegistrars = useMemo(() => {
+    const q = registrarSearchQuery.trim().toLowerCase();
+    if (!q) return REGISTRAR_CONFIGS;
+    return REGISTRAR_CONFIGS.filter((cfg) => {
+      const shortName = getRegistrarShortName(cfg.name).toLowerCase();
+      const domain = getRegistrarDomain(cfg.url).toLowerCase();
+      return (
+        cfg.name.toLowerCase().includes(q) ||
+        shortName.includes(q) ||
+        domain.includes(q) ||
+        cfg.keywords.some((kw) => kw.toLowerCase().includes(q))
+      );
+    });
+  }, [registrarSearchQuery]);
+
+  const handleOpenRegistrarPortal = useCallback(async (cfg: RegistrarConfig) => {
+    try {
+      void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    } catch {}
+    try {
+      await WebBrowser.openBrowserAsync(cfg.url);
+    } catch {
+      try {
+        await Linking.openURL(cfg.url);
+      } catch {}
+    }
+  }, []);
+
   // Android hardware/system Back button handler
   useEffect(() => {
     const onHardwareBack = () => {
@@ -2909,6 +2949,11 @@ export default function AllotmentCheckerScreen({ isTabScreen }: { isTabScreen?: 
       }
       if (showHistoryModal) {
         setShowHistoryModal(false);
+        return true;
+      }
+      if (showRegistrarsModal) {
+        setRegistrarSearchQuery('');
+        setShowRegistrarsModal(false);
         return true;
       }
       if (showConfetti) {
@@ -2941,6 +2986,7 @@ export default function AllotmentCheckerScreen({ isTabScreen }: { isTabScreen?: 
   }, [
     showIpoPicker,
     showHistoryModal,
+    showRegistrarsModal,
     showConfetti,
     selectedAppForUpdate,
     isTabScreen,
@@ -4188,6 +4234,55 @@ export default function AllotmentCheckerScreen({ isTabScreen }: { isTabScreen?: 
             </View>
           </View>
         )}
+
+        {/* Registrar Portals Directory Card */}
+        <TouchableOpacity
+          style={[
+            styles.registrarCard,
+            {
+              backgroundColor: isDark ? colors.card : '#FFFFFF',
+              borderColor: colors.border,
+            },
+          ]}
+          onPress={() => {
+            try {
+              void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+            } catch {}
+            setRegistrarSearchQuery('');
+            setShowRegistrarsModal(true);
+          }}
+          activeOpacity={0.8}
+          accessibilityLabel="Open Registrar Portals directory"
+        >
+          <View
+            style={[
+              styles.registrarCardIconWrap,
+              {
+                backgroundColor: isDark
+                  ? 'rgba(255, 255, 255, 0.06)'
+                  : '#F1F5F9',
+                borderColor: colors.border,
+              },
+            ]}
+          >
+            <Feather name="globe" size={17} color={colors.foreground} />
+          </View>
+          <View style={styles.registrarCardTextCol}>
+            <Text
+              style={[styles.registrarCardTitle, { color: colors.foreground }]}
+              numberOfLines={1}
+            >
+              Registrar Portals
+            </Text>
+            <Text
+              style={[styles.registrarCardSub, { color: colors.mutedForeground }]}
+              numberOfLines={1}
+            >
+              Direct links to all {REGISTRAR_CONFIGS.length} registrar & exchange sites
+            </Text>
+          </View>
+          <Feather name="chevron-right" size={18} color={colors.mutedForeground} />
+        </TouchableOpacity>
           </View>
         )}
 
@@ -5235,6 +5330,162 @@ export default function AllotmentCheckerScreen({ isTabScreen }: { isTabScreen?: 
                   </View>
                 </TouchableOpacity>
               )}
+            />
+          </TouchableOpacity>
+        </TouchableOpacity>
+      </Modal>
+
+      {/* Registrar Portals Directory Modal */}
+      <Modal
+        visible={showRegistrarsModal}
+        transparent
+        animationType="fade"
+        statusBarTranslucent
+        onRequestClose={() => {
+          setRegistrarSearchQuery('');
+          setShowRegistrarsModal(false);
+        }}
+      >
+        <TouchableOpacity
+          style={styles.pickerModalOverlay}
+          activeOpacity={1}
+          onPress={() => {
+            setRegistrarSearchQuery('');
+            setShowRegistrarsModal(false);
+          }}
+        >
+          <TouchableOpacity
+            activeOpacity={1}
+            style={[
+              styles.historyModalCard,
+              { backgroundColor: colors.card, borderColor: colors.border },
+            ]}
+          >
+            <View style={[styles.pickerModalHeader, { borderBottomColor: colors.border }]}>
+              <View style={{ flex: 1, marginRight: 8 }}>
+                <Text style={[styles.pickerModalTitle, { color: colors.foreground }]}>
+                  Registrar Portals
+                </Text>
+                <Text style={[styles.registrarModalSubtitle, { color: colors.mutedForeground }]}>
+                  Tap any registrar to open its official allotment site
+                </Text>
+              </View>
+              <TouchableOpacity
+                onPress={() => {
+                  setRegistrarSearchQuery('');
+                  setShowRegistrarsModal(false);
+                }}
+                style={styles.pickerCloseBtn}
+                hitSlop={8}
+              >
+                <Feather name="x" size={18} color={colors.mutedForeground} />
+              </TouchableOpacity>
+            </View>
+
+            <View
+              style={[
+                styles.pickerSearchContainer,
+                {
+                  backgroundColor: isDark ? 'rgba(255, 255, 255, 0.05)' : '#F8FAFC',
+                  borderColor: colors.border,
+                },
+              ]}
+            >
+              <Icon
+                name="search"
+                size={16}
+                color={colors.mutedForeground}
+                style={{ marginRight: 8 }}
+              />
+              <TextInput
+                value={registrarSearchQuery}
+                onChangeText={setRegistrarSearchQuery}
+                placeholder="Search registrar or domain..."
+                placeholderTextColor={colors.mutedForeground}
+                style={[styles.pickerSearchInput, { color: colors.foreground }]}
+                autoCapitalize="none"
+                autoCorrect={false}
+                clearButtonMode="while-editing"
+              />
+              {registrarSearchQuery.length > 0 && (
+                <TouchableOpacity onPress={() => setRegistrarSearchQuery('')} hitSlop={8}>
+                  <Feather name="x-circle" size={16} color={colors.mutedForeground} />
+                </TouchableOpacity>
+              )}
+            </View>
+
+            <FlatList
+              data={filteredRegistrars}
+              keyExtractor={(item) => item.name}
+              showsVerticalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
+              contentContainerStyle={{ paddingBottom: 8 }}
+              ListEmptyComponent={
+                <View style={{ padding: 28, alignItems: 'center', justifyContent: 'center', gap: 6 }}>
+                  <Feather name="globe" size={28} color={colors.mutedForeground} />
+                  <Text style={{ color: colors.foreground, fontSize: 14, fontFamily: 'GoogleSansFlex_600SemiBold' }}>
+                    No Matching Registrar
+                  </Text>
+                  <Text style={{ color: colors.mutedForeground, fontSize: 12.5, fontFamily: 'GoogleSansFlex_400Regular', textAlign: 'center' }}>
+                    Try searching for MUFG, KFintech, Bigshare, BSE, or NSE.
+                  </Text>
+                </View>
+              }
+              renderItem={({ item }) => {
+                const fullName =
+                  item.name === 'MUFG'
+                    ? 'MUFG Intime India Private Limited'
+                    : item.name === 'BSE Fallback'
+                    ? 'BSE India'
+                    : item.name === 'NSE Fallback'
+                    ? 'NSE India'
+                    : item.name;
+
+                return (
+                  <TouchableOpacity
+                    style={[
+                      styles.registrarDirRow,
+                      { borderBottomColor: colors.border },
+                    ]}
+                    onPress={() => handleOpenRegistrarPortal(item)}
+                    activeOpacity={0.72}
+                  >
+                    <View style={{ flex: 1, minWidth: 0, paddingRight: 10 }}>
+                      <Text
+                        style={[styles.registrarDirName, { color: colors.foreground }]}
+                        numberOfLines={1}
+                        ellipsizeMode="tail"
+                      >
+                        {fullName}
+                      </Text>
+                      <Text
+                        style={[styles.registrarDirDomain, { color: colors.mutedForeground }]}
+                        numberOfLines={1}
+                        ellipsizeMode="tail"
+                      >
+                        {item.url}
+                      </Text>
+                    </View>
+
+                    <View
+                      style={[
+                        styles.registrarOpenPill,
+                        {
+                          backgroundColor: isDark
+                            ? 'rgba(255, 255, 255, 0.08)'
+                            : '#F1F5F9',
+                        },
+                      ]}
+                    >
+                      <Feather
+                        name="arrow-up-right"
+                        size={15}
+                        color={isDark ? '#E2E8F0' : '#334155'}
+                      />
+                    </View>
+                  </TouchableOpacity>
+                );
+              }}
             />
           </TouchableOpacity>
         </TouchableOpacity>
@@ -6477,5 +6728,66 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     fontSize: 15,
     fontFamily: 'GoogleSansFlex_700Bold',
+  },
+  registrarCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    borderRadius: 16,
+    borderWidth: 1,
+    gap: 12,
+  },
+  registrarCardIconWrap: {
+    width: 36,
+    height: 36,
+    borderRadius: 10,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
+  },
+  registrarCardTextCol: {
+    flex: 1,
+    minWidth: 0,
+    gap: 2,
+  },
+  registrarCardTitle: {
+    fontSize: 13.5,
+    fontFamily: 'GoogleSansFlex_600SemiBold',
+  },
+  registrarCardSub: {
+    fontSize: 11.5,
+    fontFamily: 'GoogleSansFlex_400Regular',
+  },
+  registrarModalSubtitle: {
+    fontSize: 12,
+    fontFamily: 'GoogleSansFlex_400Regular',
+    marginTop: 2,
+  },
+  registrarDirRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 13,
+    paddingHorizontal: 18,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  registrarDirName: {
+    fontSize: 14,
+    fontFamily: 'GoogleSansFlex_600SemiBold',
+    marginBottom: 3,
+  },
+  registrarDirDomain: {
+    fontSize: 12,
+    fontFamily: 'GoogleSansFlex_400Regular',
+  },
+  registrarOpenPill: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
   },
 });

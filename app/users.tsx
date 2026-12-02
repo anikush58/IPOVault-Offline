@@ -38,6 +38,7 @@ import { Tabs } from '@/components/ui/Tabs';
 import { useEntitlements } from '@/hooks/useEntitlements';
 import { useProGate } from '@/hooks/useProGate';
 import { ProGateSheet } from '@/components/gates/ProGateSheet';
+import { PrimaryCTAButton } from '@/components/ui/PrimaryCTAButton';
 
 export default function UsersScreen() {
   const colors = useColors();
@@ -365,23 +366,11 @@ export default function UsersScreen() {
                 : 'Add family members or accounts to manage their IPO applications.'}
             </Text>
             {activeTab === 'active' && (
-              <TouchableOpacity
+              <PrimaryCTAButton
                 onPress={openAddUser}
-                style={[
-                  styles.emptyAddBtn,
-                  { backgroundColor: colors.primary },
-                ]}
-                activeOpacity={0.85}
-              >
-                <Text
-                  style={[
-                    styles.emptyAddBtnText,
-                    { color: colors.primaryForeground },
-                  ]}
-                >
-                  Add First User
-                </Text>
-              </TouchableOpacity>
+                title="Add First User"
+                contentStyle={{ paddingHorizontal: 24 }}
+              />
             )}
           </View>
         )}

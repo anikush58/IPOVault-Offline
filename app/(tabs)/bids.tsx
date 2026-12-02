@@ -25,6 +25,7 @@ import { useDialog } from '@/context/DialogContext';
 import { useAppExperience } from '@/context/AppExperienceContext';
 import { useDB, type ApplicationStatus, type ApplicationWithDetails, type IPOListing, type User } from '@/context/DBContext';
 import { Button } from '@/components/ui/Button';
+import { PrimaryCTAButton } from '@/components/ui/PrimaryCTAButton';
 import { IconButton } from '@/components/ui/IconButton';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import { formatCurrency, formatDate, getResolvedLogoUrl } from '@/utils/formatters';
@@ -1013,7 +1014,7 @@ function BidsScreenContent() {
                   <Text style={[styles.confirmCancelText, { color: colors.foreground }]}>Cancel</Text>
                 </TouchableOpacity>
 
-                <TouchableOpacity
+                <PrimaryCTAButton
                   onPress={async () => {
                     const { bid, status } = confirmTarget;
                     setConfirmTarget(null);
@@ -1024,13 +1025,9 @@ function BidsScreenContent() {
                       showError('Error', 'Failed to update application status.');
                     }
                   }}
-                  style={[styles.confirmActionBtn, { backgroundColor: colors.primary }]}
-                  activeOpacity={0.85}
-                >
-                  <Text style={[styles.confirmActionBtnText, { color: colors.primaryForeground }]}>
-                    {confirmTarget.status === 'Allotted' ? 'Allotted' : 'Not Allotted'}
-                  </Text>
-                </TouchableOpacity>
+                  style={{ flex: 1 }}
+                  title={confirmTarget.status === 'Allotted' ? 'Allotted' : 'Not Allotted'}
+                />
               </View>
             </Pressable>
           </Pressable>

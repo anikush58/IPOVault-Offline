@@ -19,6 +19,7 @@ import { useTheme } from '@/context/ThemeContext';
 import { DesignSystem } from '@/constants/DesignSystem';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import { IOSToggle } from '@/components/ui/IOSToggle';
+import { PrimaryCTAButton } from '@/components/ui/PrimaryCTAButton';
 import {
   getNotificationPreferences,
   setNotificationPreference,
@@ -299,12 +300,7 @@ export default function SettingsNotificationsScreen() {
             </View>
 
             {/* Save Button */}
-            <TouchableOpacity
-              style={[styles.saveBtn, { backgroundColor: colors.primary }]}
-              onPress={handleSaveQuietHours}
-            >
-              <Text style={[styles.saveBtnText, { color: colors.primaryForeground }]}>Save</Text>
-            </TouchableOpacity>
+            <PrimaryCTAButton onPress={handleSaveQuietHours} title="Save" />
           </Pressable>
         </Pressable>
       </Modal>

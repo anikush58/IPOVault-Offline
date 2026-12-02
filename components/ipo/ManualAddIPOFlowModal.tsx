@@ -21,6 +21,7 @@ import { IPORepository } from '@/services/ipo/ipoRepository';
 import { IPOMasterRecord } from '@/services/ipo/types';
 import { IPOStatusChip } from './IPOStatusChip';
 import { formatCurrency } from '@/utils/formatters';
+import { PrimaryCTAButton } from '@/components/ui/PrimaryCTAButton';
 
 type Props = {
   visible: boolean;
@@ -178,13 +179,7 @@ export const ManualAddIPOFlowModal = React.memo(function ManualAddIPOFlowModal({
 
           {/* Footer Action */}
           <View style={[styles.footer, { borderTopColor: colors.border }]}>
-            <TouchableOpacity
-              onPress={handleCreateManually}
-              style={[styles.createBtn, { backgroundColor: colors.primary }]}
-              activeOpacity={0.85}
-            >
-              <Text style={[styles.createBtnText, { color: colors.primaryForeground }]}>Create Manually</Text>
-            </TouchableOpacity>
+            <PrimaryCTAButton onPress={handleCreateManually} title="Create Manually" />
           </View>
         </View>
       </KeyboardAvoidingView>

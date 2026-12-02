@@ -24,6 +24,7 @@ import { useDialog } from '@/context/DialogContext';
 import { useDB, type User } from '@/context/DBContext';
 import { DesignSystem } from '@/constants/DesignSystem';
 import { ScoopedBottomSheet } from '@/components/ui/ScoopedBottomSheet';
+import { PrimaryCTAButton } from '@/components/ui/PrimaryCTAButton';
 import { uploadImageToCloudinary } from '@/services/media/cloudinaryService';
 import { isCustomAvatarUrl } from '@/utils/avatarUtils';
 import { useProGate } from '@/hooks/useProGate';
@@ -493,26 +494,12 @@ export const AddUserModal = React.memo(function AddUserModal({ visible, user, on
             },
           ]}
         >
-          <TouchableOpacity
+          <PrimaryCTAButton
             onPress={handleSave}
-            style={[
-              styles.saveBtn,
-              {
-                backgroundColor: colors.primary,
-                opacity: saving || isUploadingAvatar ? 0.7 : 1,
-              },
-            ]}
-            activeOpacity={0.85}
+            loading={saving}
             disabled={saving || isUploadingAvatar}
-          >
-            {saving ? (
-              <ActivityIndicator size="small" color={colors.primaryForeground} />
-            ) : (
-              <Text style={[styles.saveBtnText, { color: colors.primaryForeground }]}>
-                {isEditing ? 'Save Changes' : 'Create User Profile'}
-              </Text>
-            )}
-          </TouchableOpacity>
+            title={isEditing ? 'Save Changes' : 'Create User Profile'}
+          />
         </View>
       </ScoopedBottomSheet>
 

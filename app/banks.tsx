@@ -33,6 +33,7 @@ import { BankSheet } from '@/components/BankSheet';
 import { BanksSkeleton } from '@/components/banks/BanksSkeleton';
 import { IconButton } from '@/components/ui/IconButton';
 import { AnimatedEntrance } from '@/components/ui/AnimatedEntrance';
+import { PrimaryCTAButton } from '@/components/ui/PrimaryCTAButton';
 import { formatCurrency } from '@/utils/formatters';
 
 const IPO_LOT_COST = 15000;
@@ -439,13 +440,11 @@ function BanksScreenContent() {
             <Text style={[styles.emptyText, { color: colors.mutedForeground }]}>
               Add your bank accounts to track available capital and how many IPOs you can apply for.
             </Text>
-            <TouchableOpacity
+            <PrimaryCTAButton
               onPress={openAdd}
-              style={[styles.emptyBtn, { backgroundColor: colors.primary }]}
-              activeOpacity={0.85}
-            >
-              <Text style={[styles.emptyBtnText, { color: colors.primaryForeground }]}>Add Bank Account</Text>
-            </TouchableOpacity>
+              title="Add Bank Account"
+              contentStyle={{ paddingHorizontal: 24 }}
+            />
           </View>
         )}
       />

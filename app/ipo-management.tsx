@@ -27,6 +27,7 @@ import { Icon } from '@/components/ui/Icon';
 import { IconButton } from '@/components/ui/IconButton';
 import { formatCurrency, getResolvedLogoUrl } from '@/utils/formatters';
 import { Tabs } from '@/components/ui/Tabs';
+import { PrimaryCTAButton } from '@/components/ui/PrimaryCTAButton';
 
 type TabSegment = 'active' | 'favorites' | 'archived';
 
@@ -332,14 +333,12 @@ export default function IPOManagementScreen() {
                 <Text style={[styles.emptyActionBtnText, { color: colors.primary }]}>Clear Search Filter</Text>
               </TouchableOpacity>
             ) : (
-              <TouchableOpacity
+              <PrimaryCTAButton
                 onPress={openAddPage}
-                style={[styles.emptyActionBtnPrimary, { backgroundColor: colors.primary }]}
-                activeOpacity={0.85}
-              >
-                <Feather name="plus-circle" size={16} color={colors.primaryForeground} style={{ marginRight: 6 }} />
-                <Text style={[styles.emptyActionBtnPrimaryText, { color: colors.primaryForeground }]}>Add IPO Listing</Text>
-              </TouchableOpacity>
+                title="Add IPO Listing"
+                icon={<Feather name="plus-circle" size={16} color="#FFFFFF" />}
+                contentStyle={{ paddingHorizontal: 22 }}
+              />
             )}
           </View>
         ) : (

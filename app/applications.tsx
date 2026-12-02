@@ -26,6 +26,7 @@ import { useAppExperience } from '@/context/AppExperienceContext';
 
 import { Icon } from '@/components/ui/Icon';
 import { IconButton } from '@/components/ui/IconButton';
+import { FIGMA_CTA_GRADIENT_COLORS } from '@/components/ui/PrimaryCTAButton';
 import { ApplicationCard } from '@/components/ApplicationCard';
 import { FilterSheet } from '@/components/FilterSheet';
 import { ApplicationsSkeleton } from '@/components/applications/ApplicationsSkeleton';
@@ -478,22 +479,31 @@ function ApplicationsScreenContent() {
                       onPress={() => handleTabChange(t.key)}
                       style={[
                         styles.tabPill,
-                        { flex: t.flex },
+                        { flex: t.flex, overflow: 'hidden' },
                         isActive && styles.tabPillActive,
                         {
                           backgroundColor: isActive
-                            ? colors.pillActiveBg
+                            ? (isDark ? '#2B3033' : '#FFFFFF')
                             : 'transparent',
                         },
                       ]}
                     >
+                      {isActive && (
+                        <LinearGradient
+                          colors={FIGMA_CTA_GRADIENT_COLORS}
+                          start={{ x: 0.5, y: 0 }}
+                          end={{ x: 0.5, y: 1 }}
+                          style={StyleSheet.absoluteFill}
+                          pointerEvents="none"
+                        />
+                      )}
                       <View style={styles.tabContentRow}>
                         <Text
                           style={[
                             styles.tabPillText,
                             {
                               color: isActive
-                                ? colors.pillActiveText
+                                ? '#FFFFFF'
                                 : colors.mutedForeground,
                             },
                             isActive ? styles.fontBold : styles.fontSemiBold,

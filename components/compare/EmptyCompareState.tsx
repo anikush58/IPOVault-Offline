@@ -3,6 +3,7 @@ import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { useColors } from '@/hooks/useColors';
+import { PrimaryCTAButton } from '@/components/ui/PrimaryCTAButton';
 
 export const EmptyCompareState = React.memo(function EmptyCompareState() {
   const colors = useColors();
@@ -19,13 +20,11 @@ export const EmptyCompareState = React.memo(function EmptyCompareState() {
         Select up to 4 IPOs from the IPO Hub by long pressing or tapping Compare to compare specs side-by-side.
       </Text>
 
-      <TouchableOpacity
+      <PrimaryCTAButton
         onPress={() => router.push('/ipos')}
-        style={[styles.btn, { backgroundColor: colors.primary }]}
-        activeOpacity={0.85}
-      >
-        <Text style={[styles.btnText, { color: colors.primaryForeground }]}>Browse IPOs</Text>
-      </TouchableOpacity>
+        title="Browse IPOs"
+        contentStyle={{ paddingHorizontal: 24 }}
+      />
     </View>
   );
 });

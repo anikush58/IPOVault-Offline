@@ -28,6 +28,7 @@ import { ScoopedBottomSheet } from '@/components/ui/ScoopedBottomSheet';
 import { IOSToggle } from '@/components/ui/IOSToggle';
 import { useProGate } from '@/hooks/useProGate';
 import { ProGateSheet } from '@/components/gates/ProGateSheet';
+import { PrimaryCTAButton } from '@/components/ui/PrimaryCTAButton';
 import {
   SYNC_CATEGORY_OPTIONS,
   type SelectableSyncCategory,
@@ -485,31 +486,21 @@ export default function SettingsDataBackupScreen() {
                 : 'New changes since turn-off auto-sync when enabled'}
             </Text>
             {(!isCloudAuth || syncPrefs.cloudSyncEnabled) && (
-              <TouchableOpacity
-                style={[
-                  styles.pillPrimaryBtn,
-                  { backgroundColor: colors.primary },
-                  (busy || isSyncing || (isCloudAuth && selectedCategoryCount === 0)) && { opacity: 0.6 },
-                ]}
-                activeOpacity={0.8}
+              <PrimaryCTAButton
                 onPress={handleCloudSyncNow}
+                loading={isSyncing}
                 disabled={busy || isSyncing || (isCloudAuth && selectedCategoryCount === 0)}
-              >
-                {isSyncing ? (
-                  <ActivityIndicator size="small" color={colors.primaryForeground} />
-                ) : (
-                  <>
-                    <Icon
-                      name={isCloudAuth ? 'refresh-cw' : 'log-in'}
-                      size={12.5}
-                      color={colors.primaryForeground}
-                    />
-                    <Text style={[styles.pillPrimaryText, { color: colors.primaryForeground }]}>
-                      {isCloudAuth ? 'Sync Now' : 'Sign In'}
-                    </Text>
-                  </>
-                )}
-              </TouchableOpacity>
+                title={isCloudAuth ? 'Sync Now' : 'Sign In'}
+                icon={
+                  <Icon
+                    name={isCloudAuth ? 'refresh-cw' : 'log-in'}
+                    size={13}
+                    color="#FFFFFF"
+                  />
+                }
+                contentStyle={{ minHeight: 38, paddingHorizontal: 14, paddingVertical: 8 }}
+                textStyle={{ fontSize: 13 }}
+              />
             )}
           </View>
         </View>

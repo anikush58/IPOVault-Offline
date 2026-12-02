@@ -11,6 +11,7 @@ import { Feather } from '@expo/vector-icons';
 import { useColors } from '@/hooks/useColors';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { formatCurrency } from '@/utils/formatters';
+import { PrimaryCTAButton } from '@/components/ui/PrimaryCTAButton';
 
 interface ApplicationSuccessModalProps {
   visible: boolean;
@@ -92,13 +93,7 @@ export function ApplicationSuccessModal({
             Saved for tracking only. Submit your actual bid via your broker or bank ASBA.
           </Text>
 
-          <TouchableOpacity
-            activeOpacity={0.85}
-            onPress={onDone}
-            style={[styles.doneBtn, { backgroundColor: colors.primary }]}
-          >
-            <Text style={[styles.doneBtnText, { color: colors.primaryForeground }]}>Done</Text>
-          </TouchableOpacity>
+          <PrimaryCTAButton onPress={onDone} title="Done" style={{ width: '100%' }} />
         </View>
       </View>
     </Modal>

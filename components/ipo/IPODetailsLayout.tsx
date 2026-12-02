@@ -24,6 +24,7 @@ import { useColors } from '@/hooks/useColors';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { IconButton } from '@/components/ui/IconButton';
 import { ScoopedBottomSheet } from '@/components/ui/ScoopedBottomSheet';
+import { PrimaryCTAButton } from '@/components/ui/PrimaryCTAButton';
 import { MergeOfficialBanner } from '@/components/ipo/MergeOfficialBanner';
 import { AnimatedEntrance } from '@/components/ui/AnimatedEntrance';
 import * as WebBrowser from 'expo-web-browser';
@@ -2024,41 +2025,20 @@ export function IPODetailsLayout({
           ]}
         >
           {isLive ? (
-            <TouchableOpacity
+            <PrimaryCTAButton
               onPress={handleApplyCta}
-              style={[
-                styles.primaryCtaBtn,
-                { backgroundColor: isDark ? '#FFFFFF' : '#000000' },
-              ]}
-              activeOpacity={0.88}
-            >
-              <Text style={[styles.primaryCtaBtnText, { color: isDark ? '#000000' : '#FFFFFF' }]}>
-                Apply Now
-              </Text>
-            </TouchableOpacity>
+              style={{ flex: 1 }}
+              title="Apply Now"
+            />
           ) : isAllotmentCheckable ? (
-            <TouchableOpacity
+            <PrimaryCTAButton
               onPress={handleAllotmentCta}
+              loading={isCheckingAvailability}
+              loadingTitle="Checking Registrar..."
               disabled={isCheckingAvailability}
-              style={[
-                styles.primaryCtaBtn,
-                { backgroundColor: isDark ? '#FFFFFF' : '#000000' },
-              ]}
-              activeOpacity={0.88}
-            >
-              {isCheckingAvailability ? (
-                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
-                  <ActivityIndicator size="small" color={isDark ? '#000000' : '#FFFFFF'} />
-                  <Text style={[styles.primaryCtaBtnText, { color: isDark ? '#000000' : '#FFFFFF' }]}>
-                    Checking Registrar...
-                  </Text>
-                </View>
-              ) : (
-                <Text style={[styles.primaryCtaBtnText, { color: isDark ? '#000000' : '#FFFFFF' }]}>
-                  Check Allotment
-                </Text>
-              )}
-            </TouchableOpacity>
+              style={{ flex: 1 }}
+              title="Check Allotment"
+            />
           ) : null}
         </View>
       )}
