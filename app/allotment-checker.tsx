@@ -58,6 +58,13 @@ import {
 } from '@/services/allotment/AllotmentApiService';
 import { panSyncService } from '@/services/allotment/PanSyncService';
 import {
+  getAdaptiveAllotmentPollDelayMs,
+  isRetryableItemStatusWhileJobActive,
+  isTransientAllotmentPollError,
+  MAX_ALLOTMENT_POLL_ELAPSED_MS,
+  MAX_CONSECUTIVE_POLL_FAILURES,
+} from '@/utils/allotmentPollingUtils';
+import {
   checkBigshareCaptchaPresence,
   formatCheckerRegistrarLabel,
   getRegistrarConfig,
@@ -1544,8 +1551,9 @@ export default function AllotmentCheckerScreen({ isTabScreen }: { isTabScreen?: 
     [addLog],
   );
 
-  // Polling ref for cleanup
-  const pollIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  // Polling refs for cleanup & cancellation of in-flight adaptive polls
+  const pollTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pollSessionIdRef = useRef(0);
 
   // Published backend IPOs filtered for allotment checking eligibility (Allotment Out + latest 15 Listed IPOs), valid registrar, deduplicated
   const selectableIpos = useMemo((): AllotmentCheckerIpoItem[] => {
@@ -1710,11 +1718,12 @@ export default function AllotmentCheckerScreen({ isTabScreen }: { isTabScreen?: 
     });
   }, [applications, selectedIpo, ipos]);
 
-  // Cleanup polling interval helper
+  // Cleanup polling timer helper
   const stopPolling = useCallback(() => {
-    if (pollIntervalRef.current) {
-      clearInterval(pollIntervalRef.current);
-      pollIntervalRef.current = null;
+    pollSessionIdRef.current += 1;
+    if (pollTimeoutRef.current) {
+      clearTimeout(pollTimeoutRef.current);
+      pollTimeoutRef.current = null;
     }
     setIsPolling(false);
     setPollingDiag((prev) => ({ ...prev, active: false }));
@@ -2283,23 +2292,49 @@ export default function AllotmentCheckerScreen({ isTabScreen }: { isTabScreen?: 
     [selectedIpo, users, applications, ipos, allotments, saveAllotmentResult, addLog, refresh, db, user],
   );
 
-  // Poll active backend job
+  // Poll active backend job with adaptive backoff (2s -> 4s -> 8s + jitter) & timeout guard
   const startPollingJob = useCallback(
     (jobId: string, preResolvedIpo?: AllotmentCheckerIpoItem | null) => {
       stopPolling();
+      const sessionId = pollSessionIdRef.current;
+      const startedAt = Date.now();
       setIsPolling(true);
 
       let pollCount = 0;
+      let consecutiveFailures = 0;
+
+      const scheduleNextPoll = (attemptNum: number, jobStatus?: string | null) => {
+        if (pollSessionIdRef.current !== sessionId) return;
+        const elapsedMs = Date.now() - startedAt;
+        if (elapsedMs >= MAX_ALLOTMENT_POLL_ELAPSED_MS) {
+          addLog('Polling timeout reached while waiting on registrar queue.', 'warn');
+          setJobError(
+            'Taking longer than usual due to high registrar traffic. Tap Check Again to refresh status.',
+          );
+          stopPolling();
+          return;
+        }
+        const delayMs = getAdaptiveAllotmentPollDelayMs(attemptNum, jobStatus);
+        pollTimeoutRef.current = setTimeout(() => {
+          void poll();
+        }, delayMs);
+      };
 
       const poll = async () => {
+        if (pollSessionIdRef.current !== sessionId) return;
         pollCount++;
         const timeStr = new Date().toLocaleTimeString();
+        let nextJobStatus: string | null | undefined;
 
         try {
           const updatedJob = await allotmentApiService.getJob(
             jobId,
             activeUserId || undefined,
           );
+          if (pollSessionIdRef.current !== sessionId) return;
+
+          consecutiveFailures = 0;
+          nextJobStatus = updatedJob.status;
           setActiveJob(updatedJob);
 
           if (updatedJob.items && updatedJob.items.length > 0) {
@@ -2330,39 +2365,55 @@ export default function AllotmentCheckerScreen({ isTabScreen }: { isTabScreen?: 
             if (updatedJob.items && updatedJob.items.length > 0) {
               void syncApplicationStatusesFromJob(updatedJob.items, preResolvedIpo || selectedIpo);
             }
-          } else if (
+            return;
+          }
+          if (
             updatedJob.status === 'FAILED' ||
             updatedJob.status === 'CANCELLED'
           ) {
             setPollingDiag((prev) => ({ ...prev, active: false }));
             addLog(`Job ended with status ${updatedJob.status}`, 'warn');
             stopPolling();
+            return;
           }
         } catch (err: unknown) {
+          if (pollSessionIdRef.current !== sessionId) return;
           const msg = err instanceof Error ? err.message : String(err);
+          const statusCode =
+            typeof (err as { statusCode?: unknown })?.statusCode === 'number'
+              ? (err as { statusCode: number }).statusCode
+              : 0;
+
           setPollingDiag((prev) => ({
             ...prev,
             attemptCount: pollCount,
-            lastHttp: 0,
+            lastHttp: statusCode,
             lastTime: timeStr,
             error: msg,
           }));
 
-          // Transient polling timeout or fetch cancellation must not display red "Aborted" banner
-          if (msg.includes('Aborted') || msg.includes('abort') || msg.includes('cancel')) {
-            addLog(`Poll #${pollCount} fetch aborted (transient timeout)`, 'warn');
-            return;
+          if (isTransientAllotmentPollError(err)) {
+            consecutiveFailures += 1;
+            if (consecutiveFailures <= MAX_CONSECUTIVE_POLL_FAILURES) {
+              addLog(
+                `Poll #${pollCount} transient error (${consecutiveFailures}/${MAX_CONSECUTIVE_POLL_FAILURES}): ${msg}`,
+                'warn',
+              );
+              scheduleNextPoll(pollCount, nextJobStatus);
+              return;
+            }
           }
+
           setDiagnosticJobError(err, 'startPollingJob', `GET /api/v1/allotment/jobs/${jobId}`);
           stopPolling();
+          return;
         }
+
+        scheduleNextPoll(pollCount, nextJobStatus);
       };
 
-      // Initial poll
+      // Initial poll executes immediately, subsequent polls adapt via setTimeout
       void poll();
-
-      // Recurring 2s polling interval
-      pollIntervalRef.current = setInterval(poll, 2000);
     },
     [activeUserId, stopPolling, addLog, setDiagnosticJobError, syncApplicationStatusesFromJob, selectedIpo],
   );
@@ -3127,6 +3178,8 @@ export default function AllotmentCheckerScreen({ isTabScreen }: { isTabScreen?: 
             errorMessage =
               matchedItem.errorMessage ||
               'Allotment information is not yet available from registrar.';
+          } else if (isRetryableItemStatusWhileJobActive(backendStatus, activeJob?.status)) {
+            status = 'pending';
           } else if (
             backendStatus === 'SOURCE_UNAVAILABLE' ||
             backendStatus === 'SOURCE_RESPONSE_INVALID' ||
@@ -3139,15 +3192,6 @@ export default function AllotmentCheckerScreen({ isTabScreen }: { isTabScreen?: 
             status = 'check_failed';
             errorMessage =
               matchedItem.errorMessage || 'Registrar portal unavailable or query failed.';
-          } else if (
-            backendStatus === 'QUEUED' ||
-            backendStatus === 'PENDING' ||
-            backendStatus === 'PROCESSING' ||
-            backendStatus === 'IN_PROGRESS' ||
-            (backendStatus === 'UNKNOWN' &&
-              (activeJob?.status === 'QUEUED' || activeJob?.status === 'RUNNING'))
-          ) {
-            status = 'pending';
           } else if (activeJob?.status === 'RUNNING' || activeJob?.status === 'QUEUED') {
             status = 'pending';
           } else {
@@ -3397,6 +3441,9 @@ export default function AllotmentCheckerScreen({ isTabScreen }: { isTabScreen?: 
   const progressText = useMemo(() => {
     if (isCreatingJob) return 'Initiating check...';
     if (activeJob) {
+      if (activeJob.status === 'QUEUED' && activeJob.processedChecks === 0) {
+        return activeJob.progressMessage || 'Queued for registrar check...';
+      }
       return `Checking ${activeJob.processedChecks} of ${activeJob.totalChecks}...`;
     }
     return 'Ready';
