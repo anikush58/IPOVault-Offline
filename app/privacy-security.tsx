@@ -64,14 +64,13 @@ export default function PrivacySecurityScreen() {
       iconColor: settingIconColor,
       title: 'Instant Data Wipe & Portability',
       description:
-        'You have absolute ownership of your data. Export your entire history to JSON/CSV or permanently wipe everything with one tap.',
+        'You have absolute ownership of your data. Export your records as JSON or Excel (.xlsx), or permanently delete everything with one tap.',
     },
   ];
 
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
       <ScreenHeader
-        eyebrow="SECURITY"
         title="Privacy & Security"
         centerTitle
         showBack
@@ -86,38 +85,19 @@ export default function PrivacySecurityScreen() {
           paddingBottom: insets.bottom + 40,
         }}
       >
-        {/* Hero Badge Card */}
-        <View style={[styles.heroCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
-          <View style={[styles.heroIconBadge, { backgroundColor: settingIconBg }]}>
-            <Feather name="shield" size={28} color={settingIconColor} />
-          </View>
-          <Text style={[styles.heroTitle, { color: colors.foreground }]}>Your Privacy is Built-in</Text>
-          <Text style={[styles.heroSub, { color: colors.mutedForeground }]}>
-            IPOVault is architected local-first. We believe your investment bids and PAN profiles should stay on your phone, not on commercial data servers.
-          </Text>
-
-          <View style={[styles.statusPillRow, { borderTopColor: colors.border }]}>
-            <View style={[styles.statusPill, { backgroundColor: isDark ? '#10B98120' : '#ECFDF5' }]}>
-              <View style={[styles.statusDot, { backgroundColor: '#10B981' }]} />
-              <Text style={[styles.statusPillText, { color: '#10B981' }]}>Local Sandbox Active</Text>
-            </View>
-            <View style={[styles.statusPill, { backgroundColor: isDark ? '#3B82F620' : '#EFF6FF' }]}>
-              <View style={[styles.statusDot, { backgroundColor: '#3B82F6' }]} />
-              <Text style={[styles.statusPillText, { color: '#3B82F6' }]}>Zero Trackers</Text>
-            </View>
-          </View>
-        </View>
-
         {/* Security Pillars */}
-        <Text style={[styles.sectionHeader, { color: colors.mutedForeground }]}>SECURITY PILLARS</Text>
-        <View style={styles.listContainer}>
+        <Text style={[styles.sectionHeader, { color: colors.mutedForeground }]}>SECURITY ARCHITECTURE</Text>
+        <View style={[styles.groupedCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
           {securityFeatures.map((item, idx) => (
             <View
               key={idx}
-              style={[styles.featureCard, { backgroundColor: colors.card, borderColor: colors.border }]}
+              style={[
+                styles.featureRow,
+                idx > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
+              ]}
             >
               <View style={[styles.featureIconWrap, { backgroundColor: item.iconBg }]}>
-                <Feather name={item.icon as any} size={18} color={item.iconColor} />
+                <Feather name={item.icon as any} size={17} color={item.iconColor} />
               </View>
               <View style={styles.featureTextCol}>
                 <Text style={[styles.featureTitle, { color: colors.foreground }]}>{item.title}</Text>
@@ -130,27 +110,20 @@ export default function PrivacySecurityScreen() {
         </View>
 
         {/* Allotment Query Notice */}
-        <Text style={[styles.sectionHeader, { color: colors.mutedForeground }]}>REGISTRAR QUERIES</Text>
-        <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border, padding: 16 }]}>
-          <View style={{ flexDirection: 'row', gap: 12, alignItems: 'flex-start' }}>
-            <View style={[styles.featureIconWrap, { backgroundColor: '#F59E0B18' }]}>
-              <Feather name="info" size={18} color="#F59E0B" />
-            </View>
-            <View style={{ flex: 1 }}>
-              <Text style={[styles.featureTitle, { color: colors.foreground }]}>
-                Official Registrar Matching
-              </Text>
-              <Text style={[styles.featureDesc, { color: colors.mutedForeground, marginTop: 4 }]}>
-                When you check allotment status, your PAN is transmitted directly to official SEBI-registered registrar servers (MUFG, KFintech, Bigshare) over secure HTTPS to fetch your allotment result. Queries are never stored or logged externally.
-              </Text>
-            </View>
-          </View>
+        <Text style={[styles.sectionHeader, { color: colors.mutedForeground, paddingTop: 20 }]}>REGISTRAR QUERIES</Text>
+        <View style={[styles.groupedCard, { backgroundColor: colors.card, borderColor: colors.border, padding: 16 }]}>
+          <Text style={[styles.featureTitle, { color: colors.foreground }]}>
+            Official Registrar Matching
+          </Text>
+          <Text style={[styles.featureDesc, { color: colors.mutedForeground, marginTop: 4 }]}>
+            When you check allotment status, your PAN is transmitted directly to official SEBI-registered registrar servers (MUFG, KFintech, Bigshare) over HTTPS to fetch your allotment result. Queries are never stored or logged externally.
+          </Text>
         </View>
 
         {/* Action button to view full policy */}
-        <View style={{ paddingHorizontal: 16, marginTop: 16 }}>
+        <View style={{ marginTop: 16 }}>
           <TouchableOpacity
-            style={[styles.policyBtn, { backgroundColor: isDark ? '#262C36' : '#F3F4F6' }]}
+            style={[styles.policyBtn, { backgroundColor: colors.card, borderColor: colors.border, borderWidth: 1 }]}
             activeOpacity={0.7}
             onPress={() => router.push('/privacy-policy')}
           >
@@ -167,114 +140,28 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
   },
-  header: {
-    paddingHorizontal: 16,
-    paddingBottom: 10,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 14,
-  },
-  backBtn: {
-    width: 38,
-    height: 38,
-    borderRadius: 12,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  headerEyebrow: {
-    fontSize: 10.5,
-    fontFamily: 'GoogleSansFlex_700Bold',
-    letterSpacing: 1.1,
-    marginBottom: 1,
-  },
-  headerTitle: {
-    fontSize: 22,
-    fontFamily: 'GoogleSansFlex_700Bold',
-    letterSpacing: -0.4,
-  },
-  heroCard: {
-    marginHorizontal: 16,
-    marginTop: 6,
-    borderRadius: 20,
-    borderWidth: 1,
-    padding: 20,
-    alignItems: 'center',
-  },
-  heroIconBadge: {
-    width: 56,
-    height: 56,
-    borderRadius: 16,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 12,
-  },
-  heroTitle: {
-    fontSize: 18,
-    fontFamily: 'GoogleSansFlex_700Bold',
-    textAlign: 'center',
-    marginBottom: 6,
-  },
-  heroSub: {
-    fontSize: 13,
-    fontFamily: 'GoogleSansFlex_400Regular',
-    textAlign: 'center',
-    lineHeight: 18.5,
-    marginBottom: 16,
-  },
-  statusPillRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    borderTopWidth: 1,
-    paddingTop: 14,
-    width: '100%',
-  },
-  statusPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 10,
-    paddingVertical: 4.5,
-    borderRadius: 5,
-    gap: 5,
-  },
-  statusDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-  },
-  statusPillText: {
-    fontSize: 11,
-    fontFamily: 'GoogleSansFlex_600SemiBold',
-  },
   sectionHeader: {
     fontSize: 11,
-    fontFamily: 'GoogleSansFlex_700Bold',
+    fontFamily: 'GoogleSansFlex_600SemiBold',
     letterSpacing: 0.8,
-    paddingHorizontal: 18,
-    paddingTop: 18,
+    paddingHorizontal: 4,
+    paddingTop: 4,
     paddingBottom: 8,
   },
-  listContainer: {
-    paddingHorizontal: 16,
-    gap: 10,
-  },
-  card: {
-    marginHorizontal: 16,
+  groupedCard: {
     borderRadius: 16,
     borderWidth: 1,
+    overflow: 'hidden',
   },
-  featureCard: {
-    borderRadius: 16,
-    borderWidth: 1,
-    padding: 14,
+  featureRow: {
+    padding: 15,
     flexDirection: 'row',
     alignItems: 'flex-start',
     gap: 12,
   },
   featureIconWrap: {
-    width: 38,
-    height: 38,
+    width: 36,
+    height: 36,
     borderRadius: 10,
     alignItems: 'center',
     justifyContent: 'center',
@@ -298,10 +185,10 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingHorizontal: 16,
     paddingVertical: 14,
-    borderRadius: 14,
+    borderRadius: 16,
   },
   policyBtnText: {
-    fontSize: 13.5,
+    fontSize: 14,
     fontFamily: 'GoogleSansFlex_600SemiBold',
   },
 });

@@ -331,7 +331,6 @@ function ApplicationsScreenContent() {
       {/* Header */}
       <View style={[styles.header, { paddingTop: topPad, height: topPad + 60, backgroundColor: colors.background }]}>
         <View style={{ flex: 1, justifyContent: 'center' }}>
-          <Text style={[styles.headerEyebrow, { color: colors.primary }]}>IPO</Text>
           <Text style={[styles.headerTitle, { color: colors.foreground }]}>Applications</Text>
         </View>
         <View style={styles.headerActions}>
@@ -583,7 +582,6 @@ function ApplicationsScreenContent() {
           {/* Top Info Row */}
           <View style={styles.floatingBulkHeaderRow}>
             <View style={[styles.selectedBadgePill, { backgroundColor: isDark ? 'rgba(255,255,255,0.1)' : '#F1F5F9' }]}>
-              <View style={styles.selectedDot} />
               <Text style={[styles.selectedCountText, { color: isDark ? '#FFFFFF' : '#0F172A' }]}>
                 {selectedAppIds.length} Selected
               </Text>
@@ -878,7 +876,7 @@ const styles = StyleSheet.create({
     height: 30,
     minHeight: 30,
     maxHeight: 30,
-    paddingHorizontal: 2,
+    paddingHorizontal: 4,
     borderRadius: 15,
     alignItems: 'center',
     justifyContent: 'center',
@@ -895,20 +893,23 @@ const styles = StyleSheet.create({
     fontSize: 10.5,
     letterSpacing: 0,
     textAlign: 'center',
+    flexShrink: 1,
   },
   tabContentRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 2.5,
+    maxWidth: '100%',
   },
   countBadgePill: {
     minWidth: 15,
     height: 15,
-    paddingHorizontal: 2.5,
+    paddingHorizontal: 3.5,
     borderRadius: 7.5,
     alignItems: 'center',
     justifyContent: 'center',
+    flexShrink: 0,
   },
   countTextPill: {
     fontSize: 8.5,

@@ -179,9 +179,6 @@ function AnalyticsDashboardScreenContent() {
             onPress={() => router.back()}
           />
           <View style={{ flex: 1, marginLeft: 12, justifyContent: 'center' }}>
-            <Text style={[styles.headerEyebrow, { color: colors.primary }]}>
-              DATA-QUALITY-AWARE INTELLIGENCE
-            </Text>
             <Text style={[styles.headerTitle, { color: colors.foreground }]}>
               Analytics Dashboard
             </Text>
@@ -335,8 +332,8 @@ function AnalyticsDashboardScreenContent() {
                 ]}
               >
                 <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <Text style={[styles.cardSectionTitle, { color: colors.primary, marginBottom: 0 }]}>
-                    MARKET OVERVIEW
+                  <Text style={[styles.cardSectionTitle, { color: colors.foreground, marginBottom: 0 }]}>
+                    Market Overview
                   </Text>
                   <TouchableOpacity onPress={() => setActiveTab('market')}>
                     <Text style={{ fontSize: 12, color: colors.primary, fontFamily: 'GoogleSansFlex_600SemiBold' }}>
@@ -351,7 +348,7 @@ function AnalyticsDashboardScreenContent() {
                       {summaryData.market.snapshot.totalIpos}
                     </Text>
                     <Text style={[styles.metricSub, { color: colors.mutedForeground }]}>
-                      Total Canonical IPOs
+                      Total IPOs
                     </Text>
                   </View>
                   <View style={styles.gridCell}>
@@ -366,7 +363,7 @@ function AnalyticsDashboardScreenContent() {
 
                 <View style={styles.detailRow}>
                   <Text style={[styles.rowLabel, { color: colors.mutedForeground }]}>
-                    TOTAL ISSUE SIZE
+                    Total Issue Size
                   </Text>
                   <Text style={[styles.rowVal, { color: colors.foreground }]}>
                     {formatCurrency(summaryData.market.summary.issueSize.totalIssueSizeInr)}
@@ -382,8 +379,8 @@ function AnalyticsDashboardScreenContent() {
                 ]}
               >
                 <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <Text style={[styles.cardSectionTitle, { color: colors.primary, marginBottom: 0 }]}>
-                    ALLOTMENT OBSERVATIONS
+                  <Text style={[styles.cardSectionTitle, { color: colors.foreground, marginBottom: 0 }]}>
+                    Allotment Observations
                   </Text>
                   <TouchableOpacity onPress={() => setActiveTab('allotment')}>
                     <Text style={{ fontSize: 12, color: colors.primary, fontFamily: 'GoogleSansFlex_600SemiBold' }}>
@@ -408,7 +405,7 @@ function AnalyticsDashboardScreenContent() {
                       {summaryData.allotment.dataQuality.definitiveObservationsCount}
                     </Text>
                     <Text style={[styles.metricSub, { color: colors.mutedForeground }]}>
-                      Definitive Sample Items
+                      Sample Items
                     </Text>
                   </View>
                 </View>
@@ -422,8 +419,8 @@ function AnalyticsDashboardScreenContent() {
                 ]}
               >
                 <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <Text style={[styles.cardSectionTitle, { color: colors.primary, marginBottom: 0 }]}>
-                    PERFORMANCE SNAPSHOT
+                  <Text style={[styles.cardSectionTitle, { color: colors.foreground, marginBottom: 0 }]}>
+                    Performance Snapshot
                   </Text>
                   <TouchableOpacity onPress={() => setActiveTab('performance')}>
                     <Text style={{ fontSize: 12, color: colors.primary, fontFamily: 'GoogleSansFlex_600SemiBold' }}>
@@ -434,7 +431,7 @@ function AnalyticsDashboardScreenContent() {
 
                 <View style={styles.detailRow}>
                   <Text style={[styles.rowLabel, { color: colors.mutedForeground }]}>
-                    PRICE-BAND COVERAGE
+                    Price-Band Coverage
                   </Text>
                   <Text style={[styles.rowVal, { color: colors.foreground }]}>
                     {summaryData.performance.priceBandSummary.priceBandCoveragePercentage}%
@@ -442,7 +439,7 @@ function AnalyticsDashboardScreenContent() {
                 </View>
                 <View style={styles.detailRow}>
                   <Text style={[styles.rowLabel, { color: colors.mutedForeground }]}>
-                    AVG PRICE-BAND SPREAD
+                    Avg Price-Band Spread
                   </Text>
                   <Text style={[styles.rowVal, { color: colors.foreground }]}>
                     {summaryData.performance.priceBandSummary.averagePriceBandSpreadInr !== null
@@ -452,10 +449,10 @@ function AnalyticsDashboardScreenContent() {
                 </View>
                 <View style={styles.detailRow}>
                   <Text style={[styles.rowLabel, { color: colors.mutedForeground }]}>
-                    LISTING GAIN
+                    Listing Gain
                   </Text>
                   <Text style={[styles.rowVal, { color: colors.mutedForeground }]}>
-                    FUTURE_DATA_DEPENDENT
+                    Pending listing data
                   </Text>
                 </View>
               </View>
@@ -467,12 +464,12 @@ function AnalyticsDashboardScreenContent() {
                   { backgroundColor: colors.card, borderColor: colors.border },
                 ]}
               >
-                <Text style={[styles.cardSectionTitle, { color: colors.primary }]}>
-                  DATA QUALITY & STATUS
+                <Text style={[styles.cardSectionTitle, { color: colors.foreground }]}>
+                  Data Quality & Status
                 </Text>
                 <View style={styles.detailRow}>
                   <Text style={[styles.rowLabel, { color: colors.mutedForeground }]}>
-                    CANONICAL QUALITY STATUS
+                    Quality Status
                   </Text>
                   <View
                     style={[
@@ -501,18 +498,9 @@ function AnalyticsDashboardScreenContent() {
                   </View>
                 </View>
 
-                {/* Subscription Availability Banner */}
-                <View style={[styles.unavailableBox, { marginTop: 12 }]}>
-                  <Feather name="clock" size={18} color="#F59E0B" />
-                  <View style={{ flex: 1 }}>
-                    <Text style={[styles.unavailableTitle, { color: colors.foreground, fontSize: 13 }]}>
-                      Subscription Analytics Coming Soon
-                    </Text>
-                    <Text style={[styles.unavailableSub, { color: colors.mutedForeground, fontSize: 11 }]}>
-                      {summaryData.subscription.unsupportedMetricReason}
-                    </Text>
-                  </View>
-                </View>
+                <Text style={[styles.unavailableSub, { color: colors.mutedForeground, textAlign: 'left', marginTop: 4 }]}>
+                  {summaryData.subscription.unsupportedMetricReason}
+                </Text>
               </View>
             </View>
           )}
@@ -780,25 +768,17 @@ function AnalyticsDashboardScreenContent() {
                 ]}
               >
                 <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-                  <Text style={[styles.cardSectionTitle, { color: colors.primary, marginBottom: 0 }]}>
-                    SUBSCRIPTION DEMAND METRICS
+                  <Text style={[styles.cardSectionTitle, { color: colors.foreground, marginBottom: 0 }]}>
+                    Subscription Demand Metrics
                   </Text>
-                  <View style={[styles.statusTag, { backgroundColor: '#F59E0B20' }]}>
-                    <Text style={[styles.statusTagText, { color: '#F59E0B' }]}>
-                      FUTURE_DATA_DEPENDENT
-                    </Text>
-                  </View>
+                  <Text style={[styles.statusTagText, { color: '#F59E0B' }]}>
+                    Pending Data
+                  </Text>
                 </View>
 
-                <View style={styles.unavailableBox}>
-                  <Feather name="info" size={24} color="#F59E0B" />
-                  <Text style={[styles.unavailableTitle, { color: colors.foreground }]}>
-                    Subscription Analytics Unavailable
-                  </Text>
-                  <Text style={[styles.unavailableSub, { color: colors.mutedForeground }]}>
-                    {subscriptionData.subscriptionSummary.unsupportedMetricReason}
-                  </Text>
-                </View>
+                <Text style={[styles.unavailableSub, { color: colors.mutedForeground, textAlign: 'left', marginTop: 6 }]}>
+                  {subscriptionData.subscriptionSummary.unsupportedMetricReason}
+                </Text>
               </View>
             </View>
           )}
@@ -895,17 +875,9 @@ function AnalyticsDashboardScreenContent() {
               </View>
 
               {/* Mandatory Disclaimer */}
-              <View
-                style={[
-                  styles.disclaimerBox,
-                  { backgroundColor: colors.surface, borderColor: colors.border },
-                ]}
-              >
-                <Feather name="shield" size={18} color={colors.primary} />
-                <Text style={[styles.disclaimerText, { color: colors.mutedForeground }]}>
-                  {allotmentData.summary.disclaimer}
-                </Text>
-              </View>
+              <Text style={[styles.disclaimerFootnote, { color: colors.mutedForeground }]}>
+                {allotmentData.summary.disclaimer}
+              </Text>
             </View>
           )}
 
@@ -980,17 +952,9 @@ function AnalyticsDashboardScreenContent() {
               </View>
 
               {/* Data Quality Telemetry Disclaimer */}
-              <View
-                style={[
-                  styles.disclaimerBox,
-                  { backgroundColor: colors.surface, borderColor: colors.border },
-                ]}
-              >
-                <Feather name="info" size={18} color={colors.mutedForeground} />
-                <Text style={[styles.disclaimerText, { color: colors.mutedForeground }]}>
-                  {qualityData.disclaimer}
-                </Text>
-              </View>
+              <Text style={[styles.disclaimerFootnote, { color: colors.mutedForeground }]}>
+                {qualityData.disclaimer}
+              </Text>
             </View>
           )}
         </Animated.ScrollView>
@@ -1085,27 +1049,24 @@ const styles = StyleSheet.create({
   },
   card: {
     padding: 16,
-    borderRadius: 20,
+    borderRadius: 16,
     borderWidth: 1,
     gap: 10,
   },
   cardSectionTitle: {
-    fontSize: 11,
+    fontSize: 14,
     fontFamily: 'GoogleSansFlex_700Bold',
-    letterSpacing: 1,
-    marginBottom: 6,
-    textTransform: 'uppercase',
+    letterSpacing: -0.2,
+    marginBottom: 4,
   },
   grid2Row: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    gap: 12,
+    gap: 16,
   },
   gridCell: {
     flex: 1,
-    padding: 12,
-    borderRadius: 14,
-    backgroundColor: 'rgba(128,128,128,0.06)',
+    paddingVertical: 4,
   },
   metricValLarge: {
     fontSize: 24,
@@ -1160,19 +1121,12 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     lineHeight: 18,
   },
-  disclaimerBox: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    padding: 14,
-    borderRadius: 16,
-    borderWidth: 1,
-    gap: 10,
-  },
-  disclaimerText: {
-    flex: 1,
-    fontSize: 12,
+  disclaimerFootnote: {
+    fontSize: 11.5,
     fontFamily: 'GoogleSansFlex_400Regular',
-    lineHeight: 17,
+    lineHeight: 16.5,
+    paddingHorizontal: 4,
+    paddingTop: 2,
   },
 });
 

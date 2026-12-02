@@ -924,7 +924,7 @@ const styles = StyleSheet.create({
   card: {
     marginHorizontal: 16,
     marginBottom: 20,
-    borderRadius: 24,
+    borderRadius: 16,
     borderWidth: 1,
     paddingTop: 18,
     paddingBottom: 10,

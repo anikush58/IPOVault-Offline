@@ -166,14 +166,7 @@ export function Tabs<T extends string = string>({
           ]}
         >
           <View style={styles.contentRow}>
-            {tab.dotColor ? (
-              <View
-                style={[
-                  styles.dot,
-                  { backgroundColor: isActive ? '#FFFFFF' : tab.dotColor },
-                ]}
-              />
-            ) : tab.icon ? (
+            {tab.icon ? (
               <Feather
                 name={tab.icon}
                 size={pillTrackHeight >= 36 ? 12 : 11}

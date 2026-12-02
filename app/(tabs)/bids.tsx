@@ -479,7 +479,6 @@ function BidsScreenContent() {
         <View style={{ flex: 1 }}>
           <ScreenHeader
             title="Bids"
-            eyebrow="CREATE & MANAGE"
             rightElement={
               <IconButton
                 name="plus"
@@ -524,9 +523,8 @@ function BidsScreenContent() {
               </TouchableOpacity>
             </View>
 
-            {/* Quick Action: Bulk Apply */}
+            {/* Bulk Apply Card */}
             <View style={styles.sectionWrap}>
-              <Text style={[styles.sectionEyebrow, { color: colors.mutedForeground }]}>QUICK ACTION</Text>
               <TouchableOpacity
                 onPress={() => DeviceEventEmitter.emit('OPEN_BULK_APPLY')}
                 activeOpacity={0.8}
@@ -545,11 +543,11 @@ function BidsScreenContent() {
               </TouchableOpacity>
             </View>
 
-            {/* Needs Your Attention Section */}
+            {/* Applied Bids Section */}
             <View style={styles.sectionWrap}>
               <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
                 <Text style={[styles.sectionEyebrow, { color: isBulkMarking ? colors.primary : colors.mutedForeground, marginBottom: 0 }]}>
-                  {isBulkMarking ? `BULK MARK (${bulkSelectedBidIds.size} SELECTED)` : 'NEEDS YOUR ATTENTION'}
+                  {isBulkMarking ? `Bulk Mark (${bulkSelectedBidIds.size} selected)` : 'Applied Bids'}
                 </Text>
                 <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
                   {isBulkMarking && allBidsSorted.length > 0 && (
@@ -587,7 +585,7 @@ function BidsScreenContent() {
                 </View>
               </View>
 
-              {attentionItems.length > 0 ? (
+              {attentionItems.length > 0 && (
                 <TouchableOpacity
                   onPress={() => setViewMode('attention')}
                   activeOpacity={0.82}
@@ -611,16 +609,6 @@ function BidsScreenContent() {
                     </Text>
                   </View>
                 </TouchableOpacity>
-              ) : (
-                <View style={[styles.attentionEmptyCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
-                  <View style={[styles.emptyCheckWrap, { backgroundColor: isDark ? '#064E3B' : '#E6FFFA' }]}>
-                    <Feather name="check-circle" size={18} color={isDark ? '#34D399' : '#319795'} />
-                  </View>
-                  <View style={{ flex: 1 }}>
-                    <Text style={[styles.attentionEmptyTitle, { color: colors.foreground }]}>You&apos;re all caught up</Text>
-                    <Text style={[styles.attentionEmptySub, { color: colors.mutedForeground }]}>No pending actions right now.</Text>
-                  </View>
-                </View>
               )}
 
               {/* All Applied Bids List */}
@@ -677,28 +665,11 @@ function BidsScreenContent() {
           />
 
           <ScrollView contentContainerStyle={{ padding: 16, paddingTop: topPad + 60 + 16, paddingBottom: insets.bottom + 90 }}>
-            {/* Banner Card */}
-            <View
-              style={[
-                styles.attentionBanner,
-                {
-                  backgroundColor: isDark ? '#3F1718' : '#FFF5F5',
-                  borderColor: isDark ? '#7F1D1D' : '#FFC9C9',
-                },
-              ]}
-            >
-              <View style={[styles.bannerIconWrap, { backgroundColor: isDark ? '#7F1D1D' : '#FFE3E3' }]}>
-                <Feather name="clock" size={20} color={isDark ? '#F87171' : '#E53E3E'} />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text style={[styles.bannerTitle, { color: isDark ? '#F87171' : '#C53030' }]}>
-                  {attentionItems.length} status update{attentionItems.length !== 1 ? 's' : ''} pending
-                </Text>
-                <Text style={[styles.bannerSub, { color: isDark ? '#FCA5A5' : '#9B2C2C' }]}>
-                  Please update allotment status for the following applications.
-                </Text>
-              </View>
-            </View>
+            {attentionItems.length > 0 && (
+              <Text style={[styles.attentionCountMeta, { color: colors.mutedForeground }]}>
+                {attentionItems.length} status update{attentionItems.length !== 1 ? 's' : ''} pending
+              </Text>
+            )}
 
             {/* List of items needing update */}
             {attentionItems.length === 0 ? (
@@ -746,14 +717,6 @@ function BidsScreenContent() {
                 </View>
               ))
             )}
-
-            {/* Bottom Tip */}
-            <View style={styles.bottomTipWrap}>
-              <Feather name="help-circle" size={14} color={colors.primary} />
-              <Text style={[styles.bottomTipText, { color: colors.mutedForeground }]}>
-                Only applications where IPO is closed and allotment result is pending appear here.
-              </Text>
-            </View>
           </ScrollView>
         </View>
       )}
@@ -1033,10 +996,6 @@ function BidsScreenContent() {
         >
           <Pressable style={styles.confirmOverlay} onPress={() => setConfirmTarget(null)}>
             <Pressable style={[styles.confirmCard, { backgroundColor: colors.card }]} onPress={() => {}}>
-              <View style={[styles.confirmQuestionBadge, { backgroundColor: isDark ? '#3D3011' : '#FFF9E6' }]}>
-                <Text style={styles.confirmQuestionMark}>?</Text>
-              </View>
-
               <Text style={[styles.confirmTitle, { color: colors.foreground }]}>
                 {confirmTarget.status === 'Allotted' ? 'Mark as Allotted?' : 'Mark as Not Allotted?'}
               </Text>
@@ -1093,7 +1052,6 @@ function BidsScreenContent() {
           {/* Header Row: Selection Counter & Quick Deselect */}
           <View style={styles.bulkBarTopRow}>
             <View style={[styles.bulkCountBadge, { backgroundColor: 'rgba(255,255,255,0.12)' }]}>
-              <View style={[styles.bulkCountDot, { backgroundColor: '#FFFFFF' }]} />
               <Text style={[styles.bulkCountText, { color: '#FFFFFF' }]}>
                 {bulkSelectedBidIds.size} Selected
               </Text>
@@ -1295,7 +1253,7 @@ const styles = StyleSheet.create({
   attentionAlertSub: { fontSize: 12, fontFamily: 'GoogleSansFlex_400Regular', marginTop: 1 },
 
   attentionEmptyCard: {
-    borderRadius: 14,
+    borderRadius: 16,
     borderWidth: 1,
     padding: 14,
     flexDirection: 'row',
@@ -1322,7 +1280,7 @@ const styles = StyleSheet.create({
   bannerSub: { fontSize: 12, fontFamily: 'GoogleSansFlex_400Regular', marginTop: 2 },
 
   attentionItemCard: {
-    borderRadius: 14,
+    borderRadius: 16,
     borderWidth: 1,
     padding: 14,
     flexDirection: 'row',
@@ -1346,7 +1304,7 @@ const styles = StyleSheet.create({
   bottomTipText: { flex: 1, fontSize: 12, fontFamily: 'GoogleSansFlex_400Regular', lineHeight: 18 },
 
   // Recent / All Bid Cards
-  recentEmptyCard: { borderRadius: 14, borderWidth: 1, padding: 16, alignItems: 'center' },
+  recentEmptyCard: { borderRadius: 16, borderWidth: 1, padding: 16, alignItems: 'center' },
   recentEmptyText: { fontSize: 12, fontFamily: 'GoogleSansFlex_400Regular', textAlign: 'center' },
 
   // Swipeable Bid Card styles
@@ -1549,7 +1507,12 @@ const styles = StyleSheet.create({
   confirmOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'center', alignItems: 'center', padding: 24 },
   confirmCard: { width: '100%', maxWidth: 340, borderRadius: 24, padding: 24, alignItems: 'center', shadowColor: '#000', shadowOffset: { width: 0, height: 6 }, shadowOpacity: 0.15, shadowRadius: 12, elevation: 8 },
   confirmQuestionBadge: { width: 60, height: 60, borderRadius: 30, alignItems: 'center', justifyContent: 'center', marginBottom: 16 },
-  confirmQuestionMark: { fontSize: 28, fontFamily: 'GoogleSansFlex_700Bold' },
+  attentionCountMeta: {
+    fontSize: 12.5,
+    fontFamily: 'GoogleSansFlex_500Medium',
+    marginBottom: 10,
+    paddingHorizontal: 2,
+  },
   confirmTitle: { fontSize: 20, fontFamily: 'GoogleSansFlex_700Bold', letterSpacing: -0.4, textAlign: 'center', marginBottom: 6 },
   confirmSubtitle: { fontSize: 15, fontFamily: 'GoogleSansFlex_400Regular', textAlign: 'center', marginBottom: 24 },
   confirmActionsRow: { flexDirection: 'row', gap: 12, width: '100%' },

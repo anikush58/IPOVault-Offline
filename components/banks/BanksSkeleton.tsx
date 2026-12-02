@@ -76,7 +76,7 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   overviewCard: {
-    borderRadius: 20,
+    borderRadius: 16,
     borderWidth: 1,
     padding: 18,
   },
@@ -93,7 +93,7 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   bankCard: {
-    borderRadius: 18,
+    borderRadius: 16,
     borderWidth: 1,
     padding: 16,
     gap: 14,
@@ -108,6 +108,6 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     alignItems: 'center',
     padding: 12,
-    borderRadius: 12,
+    borderRadius: 10,
   },
 });

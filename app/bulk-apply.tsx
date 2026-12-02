@@ -596,7 +596,6 @@ function BulkApplyScreenContent() {
       {/* Screen Header adhering to rule: No Redundant Navigation Titles */}
       <ScreenHeader
         title="Bulk Apply"
-        eyebrow="MULTI-INVESTOR BID ENGINE"
         showBack
         centerTitle
         scrollY={scrollY}
@@ -643,12 +642,10 @@ function BulkApplyScreenContent() {
               <View style={{ flex: 1 }}>
                 <Text style={[styles.emptyPickerTitle, { color: colors.foreground }]}>Choose an Active IPO</Text>
                 <Text style={[styles.emptyPickerSub, { color: colors.mutedForeground }]}>
-                  {loadingBackendIpos ? 'Hydrating active IPO listings…' : `${activeIPOs.length} open IPOs ready for bidding`}
+                  {loadingBackendIpos ? 'Loading open IPO listings…' : `${activeIPOs.length} open IPOs`}
                 </Text>
               </View>
-              <View style={[styles.selectCtaBadge, { backgroundColor: colors.primary }]}>
-                <Text style={[styles.selectCtaText, { color: colors.primaryForeground }]}>Select</Text>
-              </View>
+              <Feather name="chevron-right" size={18} color={colors.mutedForeground} />
             </TouchableOpacity>
           ) : (
             <View style={[styles.showcaseCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
@@ -669,22 +666,15 @@ function BulkApplyScreenContent() {
                     <Text style={[styles.showcaseTitle, { color: colors.foreground }]} numberOfLines={1}>
                       {selectedIPO.ipo_name}
                     </Text>
-                    <View style={styles.badgeRow}>
-                      <View style={[styles.tagBadge, { backgroundColor: selectedIPO.issue_type === 'SME' ? '#EC4899' : '#4F46E5' }]}>
-                        <Text style={[styles.tagBadgeText, { color: '#FFFFFF' }]}>
-                          {selectedIPO.issue_type || 'Mainboard'}
-                        </Text>
-                      </View>
-                      <View style={[styles.tagBadge, { backgroundColor: '#10B981' }]}>
-                        <Text style={[styles.tagBadgeText, { color: '#FFFFFF' }]}>Open for Bidding</Text>
-                      </View>
-                    </View>
+                    <Text style={[styles.showcaseMetaText, { color: colors.mutedForeground }]}>
+                      {selectedIPO.issue_type || 'Mainboard'} · Open for Bidding
+                    </Text>
                   </View>
                 </View>
               </View>
 
               {/* Metrics Grid */}
-              <View style={[styles.metricsGrid, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+              <View style={[styles.metricsGrid, { borderTopColor: colors.border }]}>
                 <View style={styles.metricCell}>
                   <Text style={[styles.metricLabel, { color: colors.mutedForeground }]}>PRICE / SHARE</Text>
                   <Text style={[styles.metricValue, { color: colors.foreground }]}>{formatCurrency(selectedIPO.buy_price)}</Text>
@@ -964,13 +954,10 @@ function BulkApplyScreenContent() {
             </TouchableOpacity>
           </View>
 
-          {/* Mandate Info Banner */}
-          <View style={[styles.infoBanner, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-            <Feather name="clock" size={15} color={colors.mutedForeground} />
-            <Text style={[styles.infoBannerText, { color: colors.mutedForeground }]}>
-              Application Window: Standard IPO application windows typically operate between 10:00 AM - 5:00 PM on market working days.
-            </Text>
-          </View>
+          {/* Application Window Footnote */}
+          <Text style={[styles.windowFootnote, { color: colors.mutedForeground }]}>
+            Standard IPO mandate windows run 10:00 AM – 5:00 PM on market working days.
+          </Text>
         </AnimatedEntrance>
 
         {/* SECTION 3: INVESTOR APPLICANTS */}
@@ -1147,12 +1134,7 @@ function BulkApplyScreenContent() {
           <Pressable style={styles.backdropDismiss} onPress={() => setShowIPOPicker(false)} />
           <View style={[styles.modalCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
             <View style={[styles.modalHeader, { borderBottomColor: colors.border }]}>
-              <View>
-                <Text style={[styles.modalTitle, { color: colors.foreground }]}>Select Active IPO</Text>
-                <Text style={[styles.modalSub, { color: colors.mutedForeground }]}>
-                  Choose an issue currently accepting retail applications
-                </Text>
-              </View>
+              <Text style={[styles.modalTitle, { color: colors.foreground }]}>Select Active IPO</Text>
               <TouchableOpacity
                 onPress={() => setShowIPOPicker(false)}
                 style={[styles.modalCloseBtn, { backgroundColor: colors.surface, borderColor: colors.border }]}
@@ -1221,18 +1203,11 @@ function BulkApplyScreenContent() {
                         ]}
                       >
                         <View style={{ flex: 1 }}>
-                          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                            <Text style={[styles.modalRowTitle, { color: isSelected ? colors.primary : colors.foreground }]}>
-                              {ipo.ipo_name}
-                            </Text>
-                            <View style={[styles.modalRowTag, { backgroundColor: ipo.issue_type === 'SME' ? '#EC4899' : '#4F46E5' }]}>
-                              <Text style={[styles.modalRowTagText, { color: '#FFFFFF' }]}>
-                                {ipo.issue_type || 'Mainboard'}
-                              </Text>
-                            </View>
-                          </View>
+                          <Text style={[styles.modalRowTitle, { color: isSelected ? colors.primary : colors.foreground }]} numberOfLines={1}>
+                            {ipo.ipo_name}
+                          </Text>
                           <Text style={[styles.modalRowSub, { color: colors.mutedForeground }]}>
-                            {formatCurrency(ipo.buy_price)} × {ipo.quantity * mult} Shares = {formatCurrency(lotAmt)}
+                            {ipo.issue_type || 'Mainboard'} · {formatCurrency(ipo.buy_price)} × {ipo.quantity * mult} Shares = {formatCurrency(lotAmt)}
                           </Text>
                         </View>
                         {isSelected && (
@@ -1260,12 +1235,7 @@ function BulkApplyScreenContent() {
           <Pressable style={styles.backdropDismiss} onPress={() => setShowBankPicker(false)} />
           <View style={[styles.modalCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
             <View style={[styles.modalHeader, { borderBottomColor: colors.border }]}>
-              <View>
-                <Text style={[styles.modalTitle, { color: colors.foreground }]}>Select Bank Account</Text>
-                <Text style={[styles.modalSub, { color: colors.mutedForeground }]}>
-                  Choose primary ASBA or UPI-linked bank
-                </Text>
-              </View>
+              <Text style={[styles.modalTitle, { color: colors.foreground }]}>Select Bank Account</Text>
               <TouchableOpacity
                 onPress={() => setShowBankPicker(false)}
                 style={[styles.modalCloseBtn, { backgroundColor: colors.surface, borderColor: colors.border }]}
@@ -1335,12 +1305,7 @@ function BulkApplyScreenContent() {
           <Pressable style={styles.backdropDismiss} onPress={() => setShowUPIPicker(false)} />
           <View style={[styles.modalCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
             <View style={[styles.modalHeader, { borderBottomColor: colors.border }]}>
-              <View>
-                <Text style={[styles.modalTitle, { color: colors.foreground }]}>Select UPI App / ASBA</Text>
-                <Text style={[styles.modalSub, { color: colors.mutedForeground }]}>
-                  Select mandate verification platform
-                </Text>
-              </View>
+              <Text style={[styles.modalTitle, { color: colors.foreground }]}>Select UPI App / ASBA</Text>
               <TouchableOpacity
                 onPress={() => setShowUPIPicker(false)}
                 style={[styles.modalCloseBtn, { backgroundColor: colors.surface, borderColor: colors.border }]}
@@ -1448,7 +1413,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     padding: 16,
-    borderRadius: 20,
+    borderRadius: 16,
     borderWidth: 1.5,
     gap: 14,
   },
@@ -1475,7 +1440,7 @@ const styles = StyleSheet.create({
     gap: 4,
     paddingHorizontal: 12,
     paddingVertical: 7,
-    borderRadius: 14,
+    borderRadius: 10,
   },
   selectCtaText: {
     fontSize: 12,
@@ -1484,7 +1449,7 @@ const styles = StyleSheet.create({
 
   // Showcase Target IPO Card
   showcaseCard: {
-    borderRadius: 22,
+    borderRadius: 16,
     borderWidth: 1,
     padding: 16,
     gap: 14,
@@ -1534,26 +1499,15 @@ const styles = StyleSheet.create({
     fontFamily: 'GoogleSansFlex_700Bold',
     letterSpacing: -0.3,
   },
-  badgeRow: {
-    flexDirection: 'row',
-    gap: 6,
-    marginTop: 4,
-  },
-  tagBadge: {
-    paddingHorizontal: 6,
-    paddingVertical: 1.5,
-    borderRadius: 50,
-  },
-  tagBadgeText: {
-    fontSize: 9.5,
-    fontFamily: 'GoogleSansFlex_700Bold',
+  showcaseMetaText: {
+    fontSize: 12.5,
+    fontFamily: 'GoogleSansFlex_500Medium',
+    marginTop: 2,
   },
   metricsGrid: {
     flexDirection: 'row',
-    borderRadius: 14,
-    borderWidth: 1,
-    paddingVertical: 10,
-    paddingHorizontal: 8,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    paddingTop: 12,
   },
   metricCell: {
     flex: 1,
@@ -1583,7 +1537,7 @@ const styles = StyleSheet.create({
   },
   mandateCard: {
     flex: 1,
-    borderRadius: 18,
+    borderRadius: 16,
     borderWidth: 1.5,
     padding: 14,
     gap: 10,
@@ -1615,20 +1569,12 @@ const styles = StyleSheet.create({
     fontFamily: 'GoogleSansFlex_600SemiBold',
     flex: 1,
   },
-  infoBanner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    padding: 12,
-    borderRadius: 14,
-    borderWidth: 1,
-    marginTop: 10,
-  },
-  infoBannerText: {
+  windowFootnote: {
     fontSize: 11.5,
     fontFamily: 'GoogleSansFlex_400Regular',
-    flex: 1,
     lineHeight: 16,
+    marginTop: 8,
+    paddingHorizontal: 4,
   },
 
   // Applicants
@@ -1652,7 +1598,7 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   applicantCard: {
-    borderRadius: 18,
+    borderRadius: 16,
     borderWidth: 1.5,
     overflow: 'hidden',
   },
@@ -1726,7 +1672,7 @@ const styles = StyleSheet.create({
   },
   emptyBox: {
     padding: 24,
-    borderRadius: 20,
+    borderRadius: 16,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
@@ -1745,7 +1691,7 @@ const styles = StyleSheet.create({
 
   // Summary Card
   summaryCard: {
-    borderRadius: 22,
+    borderRadius: 16,
     borderWidth: 1,
     padding: 16,
     marginTop: 20,
@@ -1977,7 +1923,7 @@ const styles = StyleSheet.create({
     fontFamily: 'GoogleSansFlex_600SemiBold',
   },
   lotCard: {
-    borderRadius: 18,
+    borderRadius: 16,
     borderWidth: 1,
     padding: 14,
     gap: 12,
@@ -2007,7 +1953,7 @@ const styles = StyleSheet.create({
   stepperBtn: {
     width: 44,
     height: 44,
-    borderRadius: 12,
+    borderRadius: 10,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',

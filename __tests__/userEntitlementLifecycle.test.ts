@@ -419,9 +419,9 @@ async function runEntitlementLifecycleTests() {
       'ProFeatureBanner does not have interactive Switch to Pro button'
     );
     assert(
-      settingsSource.includes('!isNonPro &&') && settingsSource.includes('compactKpiGrid'),
+      !settingsSource.includes('compactKpiGrid'),
       'Test 12.6',
-      'Settings suppresses compact KPI grid (Bids, Profiles, Banks) for Non-Pro users'
+      'Settings removes compact KPI grid (Bids, Profiles, Banks) from profile card in favor of integrated Membership row'
     );
 
     // -------------------------------------------------------------------------

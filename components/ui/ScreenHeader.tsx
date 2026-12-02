@@ -134,7 +134,7 @@ export function ScreenHeader({
           ) : null}
 
           {/* Title Area */}
-          {(title || eyebrow || subtitle) && (
+          {(title || subtitle) && (
             <View
               style={[
                 styles.titleArea,
@@ -142,11 +142,6 @@ export function ScreenHeader({
                 !leftElement && !showBack && { paddingLeft: 4 },
               ]}
             >
-              {eyebrow && (
-                <Text style={[styles.eyebrow, { color: colors.primary }]}>
-                  {eyebrow}
-                </Text>
-              )}
               {title && (
                 <Text
                   style={[

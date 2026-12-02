@@ -398,7 +398,7 @@ export default function AuthScreen() {
                 isSmallScreen && { fontSize: 12.5, lineHeight: 17 },
               ]}
             >
-              Sign in or create an account to manage your IPO portfolio, track applications and more.
+              Sign in to sync your IPO portfolio and allotment history.
             </Text>
           </View>
 
@@ -604,14 +604,6 @@ export default function AuthScreen() {
               </>
             )}
           </TouchableOpacity>
-
-          {/* Subtle Security Badge */}
-          <View style={styles.securityRow}>
-            <SecurityShieldIcon size={16} />
-            <Text style={[styles.disclaimerText, { color: colors.mutedForeground, marginLeft: 4 }]}>
-              Secured by Firebase Authentication & Google Identity Services
-            </Text>
-          </View>
         </View>
       </ScrollView>
 
@@ -653,9 +645,6 @@ export default function AuthScreen() {
             ]}
           >
             <View style={styles.modalHeader}>
-              <View style={[styles.modalIconWrap, { backgroundColor: colors.primary + '18' }]}>
-                <Feather name="key" size={20} color={colors.primary} />
-              </View>
               <Text style={[styles.modalTitle, { color: colors.foreground }]}>Reset Password</Text>
               <TouchableOpacity
                 onPress={() => setShowForgotModal(false)}

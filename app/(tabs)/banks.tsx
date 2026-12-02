@@ -62,24 +62,14 @@ function BankCard({
       {/* Header row */}
       <View style={styles.cardHeader}>
         <View style={styles.cardLeft}>
-          <View style={[styles.bankIcon, { backgroundColor: isDark ? 'rgba(59,130,246,0.15)' : '#EFF6FF' }]}>
-            <Feather name="credit-card" size={16} color="#3B82F6" />
+          <View style={[styles.bankIcon, { backgroundColor: isDark ? 'rgba(255,255,255,0.08)' : 'rgba(17,24,39,0.06)' }]}>
+            <Feather name="credit-card" size={16} color={isDark ? '#FFFFFF' : '#111827'} />
           </View>
           <View>
             <Text style={[styles.bankName, { color: colors.foreground }]}>{bank.bank_name}</Text>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap', marginTop: 2 }}>
-              <Text style={[styles.bankSub, { color: colors.mutedForeground }]}>
-                {totalSlots} IPO {totalSlots === 1 ? 'slot' : 'slots'} total
-              </Text>
-              {bank.upi_app ? (
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 3, backgroundColor: colors.primary + '18', paddingHorizontal: 6, paddingVertical: 2, borderRadius: 8 }}>
-                  <Feather name="smartphone" size={10} color={colors.primary} />
-                  <Text style={{ fontSize: 10, fontFamily: 'GoogleSansFlex_700Bold', color: colors.primary }}>
-                    {bank.upi_app}
-                  </Text>
-                </View>
-              ) : null}
-            </View>
+            <Text style={[styles.bankSub, { color: colors.mutedForeground, marginTop: 2 }]} numberOfLines={1}>
+              {totalSlots} IPO {totalSlots === 1 ? 'slot' : 'slots'}{bank.upi_app ? ` · ${bank.upi_app}` : ''}
+            </Text>
           </View>
         </View>
         <View style={styles.cardActions}>
@@ -87,15 +77,15 @@ function BankCard({
             onPress={onEdit}
             activeOpacity={0.7}
             disabled={isDeleting}
-            style={[styles.softActionBtn, { backgroundColor: isDark ? 'rgba(59,130,246,0.15)' : '#EFF6FF', opacity: isDeleting ? 0.5 : 1 }]}
+            style={[styles.softActionBtn, { backgroundColor: colors.surface, opacity: isDeleting ? 0.5 : 1 }]}
           >
-            <Feather name="edit-2" size={13} color="#3B82F6" />
+            <Feather name="edit-2" size={13} color={colors.foreground} />
           </TouchableOpacity>
           <TouchableOpacity
             onPress={onDelete}
             activeOpacity={0.7}
             disabled={isDeleting}
-            style={[styles.softActionBtn, { backgroundColor: isDark ? 'rgba(239,68,68,0.15)' : '#FEE2E2', opacity: isDeleting ? 0.5 : 1 }]}
+            style={[styles.softActionBtn, { backgroundColor: isDark ? 'rgba(239,68,68,0.12)' : '#FEF2F2', opacity: isDeleting ? 0.5 : 1 }]}
           >
             {isDeleting ? (
               <ActivityIndicator size={12} color="#EF4444" />
@@ -313,7 +303,6 @@ function BanksScreenContent() {
           />
 
           <View style={styles.headerCenter} pointerEvents="none">
-            <Text style={[styles.headerEyebrow, { color: colors.primary }]}>CAPITAL</Text>
             <Text style={[styles.headerTitle, { color: colors.foreground }]}>Banks</Text>
           </View>
 
@@ -368,10 +357,6 @@ function BanksScreenContent() {
               activeIpoLotCost={activeIpoLotCost}
               accountsCount={bankAccounts.length}
             />
-
-            {bankAccounts.length > 0 && (
-              <Text style={[styles.sectionHeader, { color: colors.mutedForeground }]}>ACCOUNTS</Text>
-            )}
           </>
         )}
         renderItem={({ item }) => (
@@ -479,7 +464,7 @@ const styles = StyleSheet.create({
   bankCard: {
     marginHorizontal: 16,
     marginBottom: 10,
-    borderRadius: 24,
+    borderRadius: 16,
     borderWidth: 1,
     overflow: 'hidden',
   },

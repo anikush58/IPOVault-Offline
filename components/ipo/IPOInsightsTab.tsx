@@ -256,7 +256,7 @@ const styles = StyleSheet.create({
   },
   cardContainer: {
     backgroundColor: '#111318',
-    borderRadius: 20,
+    borderRadius: 16,
     padding: 18,
     gap: 10,
   },
@@ -391,7 +391,7 @@ const styles = StyleSheet.create({
   metricChip: {
     paddingHorizontal: 12,
     paddingVertical: 8,
-    borderRadius: 12,
+    borderRadius: 10,
   },
   chipLabel: {
     fontSize: 10,
@@ -409,7 +409,7 @@ const styles = StyleSheet.create({
   },
   decisionCard: {
     padding: 14,
-    borderRadius: 14,
+    borderRadius: 10,
     gap: 6,
   },
   decisionHeader: {

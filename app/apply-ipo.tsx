@@ -211,12 +211,9 @@ const ApplicantRowItem = React.memo(function ApplicantRowItem({
       </View>
 
       {selectedCategory === 'SHAREHOLDER' && (
-        <View style={[styles.categoryNoticeBox, { backgroundColor: isDark ? 'rgba(139, 92, 246, 0.1)' : 'rgba(139, 92, 246, 0.08)', borderColor: 'rgba(139, 92, 246, 0.25)' }]}>
-          <Feather name="info" size={11} color="#8B5CF6" />
-          <Text style={[styles.categoryNoticeText, { color: isDark ? '#C4B5FD' : '#6D28D9' }]}>
-            Shareholder quota: Requires parent equity held on record date. Max ₹2L.
-          </Text>
-        </View>
+        <Text style={[styles.categoryNoticeText, { color: colors.mutedForeground }]}>
+          Shareholder quota requires parent equity held on record date (max ₹2L).
+        </Text>
       )}
 
       {/* Account & Mandate Config Row */}
@@ -842,7 +839,6 @@ function ApplyIPOScreenContent() {
     <View style={[styles.container, { backgroundColor: colors.background }]}>
       {/* ── App Bar Header ── */}
       <ScreenHeader
-        eyebrow="RECORD APPLICATION"
         title="Apply IPO"
         centerTitle
         showBack
@@ -930,12 +926,12 @@ function ApplyIPOScreenContent() {
               </Text>
             </View>
 
-            <View style={[styles.statusBadgeLive, { backgroundColor: '#10B981', borderWidth: 0 }]}>
-              <Text style={[styles.liveBadgeText, { color: '#FFFFFF' }]}>LIVE BID</Text>
+            <View style={[styles.statusBadgeLive, { backgroundColor: isDark ? 'rgba(16, 185, 129, 0.16)' : '#ECFDF5', borderWidth: 1, borderColor: isDark ? 'rgba(52, 211, 153, 0.35)' : '#A7F3D0' }]}>
+              <Text style={[styles.liveBadgeText, { color: isDark ? '#34D399' : '#059669' }]}>Live</Text>
             </View>
           </View>
 
-          <View style={[styles.metricsBar, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+          <View style={[styles.metricsBar, { borderTopColor: colors.border }]}>
             <View style={styles.metricCell}>
               <Text style={[styles.metricKey, { color: colors.mutedForeground }]}>PRICE BAND</Text>
               <Text style={[styles.metricVal, { color: colors.foreground }]}>
@@ -1390,7 +1386,7 @@ const styles = StyleSheet.create({
   // IPO Showcase Card
   ipoShowcaseCard: {
     borderWidth: 1,
-    borderRadius: 18,
+    borderRadius: 16,
     padding: 16,
     gap: 12,
   },
@@ -1461,10 +1457,8 @@ const styles = StyleSheet.create({
   metricsBar: {
     flexDirection: 'row',
     alignItems: 'center',
-    borderWidth: 1,
-    borderRadius: 12,
-    paddingVertical: 10,
-    paddingHorizontal: 8,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    paddingTop: 12,
   },
   metricCell: {
     flex: 1,
@@ -1502,7 +1496,7 @@ const styles = StyleSheet.create({
   // Applicant Card
   applicantCard: {
     borderWidth: 1,
-    borderRadius: 18,
+    borderRadius: 16,
     padding: 16,
     gap: 12,
   },

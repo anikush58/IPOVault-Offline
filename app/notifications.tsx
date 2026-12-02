@@ -81,13 +81,13 @@ export default function NotificationCenterScreen() {
         style={[
           styles.permissionBanner,
           {
-            backgroundColor: isDark ? 'rgba(59, 130, 246, 0.12)' : '#EFF6FF',
-            borderColor: isDark ? 'rgba(59, 130, 246, 0.3)' : '#BFDBFE',
+            backgroundColor: colors.card,
+            borderColor: colors.border,
           },
         ]}
       >
-        <View style={[styles.permissionBannerIconWrap, { backgroundColor: '#3B82F6' }]}>
-          <Icon name="bell-off" size={16} color="#FFFFFF" />
+        <View style={styles.permissionBannerIconWrap}>
+          <Icon name="bell-off" size={18} color={colors.mutedForeground} />
         </View>
         <View style={styles.permissionBannerTextWrap}>
           <Text style={[styles.permissionBannerTitle, { color: colors.foreground }]}>
@@ -129,63 +129,53 @@ export default function NotificationCenterScreen() {
     switch (type) {
       case 'NEW_IPO':
         return {
-          name: 'zap',
-          color: '#FFFFFF',
-          bg: '#2563EB',
+          name: 'bell',
+          color: isDark ? '#60A5FA' : '#2563EB',
         };
       case 'IPO_OPEN':
         return {
           name: 'play-circle',
-          color: '#FFFFFF',
-          bg: '#16A34A',
+          color: isDark ? '#4ADE80' : '#16A34A',
         };
       case 'IPO_CLOSING_SOON':
         return {
           name: 'clock',
-          color: '#FFFFFF',
-          bg: '#EA580C',
+          color: isDark ? '#FB923C' : '#EA580C',
         };
       case 'IPO_CLOSING_TODAY':
         return {
           name: 'alert-circle',
-          color: '#FFFFFF',
-          bg: '#DC2626',
+          color: isDark ? '#F87171' : '#DC2626',
         };
       case 'ALLOTTED':
         return {
           name: 'award',
-          color: '#FFFFFF',
-          bg: '#16A34A',
+          color: isDark ? '#4ADE80' : '#16A34A',
         };
       case 'PARTIALLY_ALLOTTED':
         return {
           name: 'pie-chart',
-          color: '#FFFFFF',
-          bg: '#059669',
+          color: isDark ? '#34D399' : '#059669',
         };
       case 'NOT_ALLOTTED':
         return {
           name: 'x-circle',
-          color: '#FFFFFF',
-          bg: '#64748B',
+          color: isDark ? '#9CA3AF' : '#64748B',
         };
       case 'GMP_CHANGE':
         return {
           name: 'trending-up',
-          color: '#FFFFFF',
-          bg: '#7C3AED',
+          color: isDark ? '#A78BFA' : '#7C3AED',
         };
       case 'RADAR_UPGRADE':
         return {
           name: 'shield',
-          color: '#FFFFFF',
-          bg: '#2563EB',
+          color: isDark ? '#60A5FA' : '#2563EB',
         };
       default:
         return {
           name: 'bell',
-          color: '#FFFFFF',
-          bg: '#2563EB',
+          color: isDark ? '#93C5FD' : '#2563EB',
         };
     }
   };
@@ -234,7 +224,6 @@ export default function NotificationCenterScreen() {
           </View>
 
           <View style={styles.headerCenter}>
-            <Text style={[styles.headerEyebrow, { color: colors.primary }]}>ALERTS</Text>
             <Text style={[styles.headerTitle, { color: colors.foreground }]}>Notifications</Text>
           </View>
 
@@ -277,8 +266,8 @@ export default function NotificationCenterScreen() {
           <Text style={[styles.emptyTitle, { color: colors.foreground }]}>No Notifications</Text>
           <Text style={[styles.emptySub, { color: colors.mutedForeground }]}>
             {activeTab === 'UNREAD'
-              ? 'You have caught up with all unread notifications.'
-              : 'New market alerts and allotment updates will appear here automatically.'}
+              ? 'No unread notifications.'
+              : 'No notifications yet.'}
           </Text>
         </View>
       ) : (
@@ -309,7 +298,7 @@ export default function NotificationCenterScreen() {
                   ]}
                   activeOpacity={0.8}
                 >
-                  <View style={[styles.iconWrap, { backgroundColor: iconConfig.bg }]}>
+                  <View style={styles.iconWrap}>
                     <Icon name={iconConfig.name as any} size={20} color={iconConfig.color} />
                   </View>
 
@@ -407,11 +396,11 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'flex-start',
     padding: 14,
-    borderRadius: 14,
+    borderRadius: 16,
     borderWidth: 1,
     gap: 12,
   },
-  iconWrap: { width: 38, height: 38, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+  iconWrap: { width: 26, alignItems: 'center', justifyContent: 'flex-start', paddingTop: 2 },
   cardBody: { flex: 1, gap: 3 },
   cardHeaderRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   cardTitle: { fontSize: 14, fontFamily: 'GoogleSansFlex_700Bold', flex: 1, marginRight: 8 },
@@ -429,15 +418,13 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     padding: 12,
-    borderRadius: 14,
+    borderRadius: 16,
     borderWidth: 1,
     gap: 12,
     marginBottom: 12,
   },
   permissionBannerIconWrap: {
-    width: 34,
-    height: 34,
-    borderRadius: 10,
+    width: 24,
     alignItems: 'center',
     justifyContent: 'center',
   },

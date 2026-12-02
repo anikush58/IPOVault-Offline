@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import {
+  Image,
   Modal,
   Platform,
   Pressable,
@@ -34,7 +35,6 @@ export default function SettingsAboutScreen() {
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
       <ScreenHeader
-        eyebrow="SETTINGS"
         title="About IPOVault"
         centerTitle
         showBack
@@ -49,24 +49,16 @@ export default function SettingsAboutScreen() {
           paddingBottom: insets.bottom + 40,
         }}
       >
-        <Text style={[styles.screenSubtitle, { color: colors.mutedForeground }]}>
-          Your IPO tracking companion
-        </Text>
-
         {/* App Version Card */}
         <View style={[styles.appHeaderCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
-          <View style={[styles.appLogoWrap, { backgroundColor: settingIconBg, borderColor: colors.border }]}>
-            <Icon name="trending-up" size={26} color={settingIconColor} />
-          </View>
+          <Image
+            source={require('@/assets/images/auth-brand-logo.png')}
+            style={styles.appLogoImage}
+            resizeMode="contain"
+          />
 
           <View style={{ flex: 1, gap: 2 }}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-              <Text style={[styles.appName, { color: colors.foreground }]}>IPOVault</Text>
-              <View style={[styles.upToDateBadge, { backgroundColor: '#10B981', borderWidth: 0 }]}>
-                <Icon name="check" size={11} color="#FFFFFF" strokeWidth={2.5} />
-                <Text style={[styles.upToDateText, { color: '#FFFFFF' }]}>Up to date</Text>
-              </View>
-            </View>
+            <Text style={[styles.appName, { color: colors.foreground }]}>IPOVault</Text>
             <Text style={[styles.appVersion, { color: colors.mutedForeground }]}>Version 1.0.0</Text>
           </View>
         </View>
@@ -84,7 +76,6 @@ export default function SettingsAboutScreen() {
             </View>
             <View style={styles.menuTextWrap}>
               <Text style={[styles.menuTitle, { color: colors.foreground }]}>Terms of Service</Text>
-              <Text style={[styles.menuSub, { color: colors.mutedForeground }]}>Read our terms and conditions</Text>
             </View>
             <Icon name="chevron-right" size={16} color={colors.mutedForeground} />
           </TouchableOpacity>
@@ -100,7 +91,6 @@ export default function SettingsAboutScreen() {
             </View>
             <View style={styles.menuTextWrap}>
               <Text style={[styles.menuTitle, { color: colors.foreground }]}>Privacy Policy</Text>
-              <Text style={[styles.menuSub, { color: colors.mutedForeground }]}>How your data is protected</Text>
             </View>
             <Icon name="chevron-right" size={16} color={colors.mutedForeground} />
           </TouchableOpacity>
@@ -116,7 +106,6 @@ export default function SettingsAboutScreen() {
             </View>
             <View style={styles.menuTextWrap}>
               <Text style={[styles.menuTitle, { color: colors.foreground }]}>Open Source Licenses</Text>
-              <Text style={[styles.menuSub, { color: colors.mutedForeground }]}>MIT and Apache 2.0 open source licenses</Text>
             </View>
             <Icon name="chevron-right" size={16} color={colors.mutedForeground} />
           </TouchableOpacity>
@@ -203,69 +192,25 @@ export default function SettingsAboutScreen() {
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
-  header: {
-    paddingHorizontal: 16,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  headerCenter: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  headerEyebrow: {
-    fontSize: 10,
-    fontFamily: 'GoogleSansFlex_700Bold',
-    letterSpacing: 1.2,
-    textTransform: 'uppercase',
-    textAlign: 'center',
-    marginBottom: 1,
-  },
-  headerTitle: {
-    fontSize: 18,
-    fontFamily: 'GoogleSansFlex_700Bold',
-    letterSpacing: -0.3,
-    textAlign: 'center',
-  },
-  screenSubtitle: {
-    fontSize: 13,
-    fontFamily: 'GoogleSansFlex_400Regular',
-    marginBottom: 16,
-    paddingHorizontal: 4,
-  },
 
   appHeaderCard: {
     flexDirection: 'row',
     alignItems: 'center',
     padding: 16,
-    borderRadius: 20,
+    borderRadius: 16,
     borderWidth: 1,
     gap: 14,
   },
-  appLogoWrap: {
-    width: 52,
-    height: 52,
-    borderRadius: 16,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
+  appLogoImage: {
+    width: 48,
+    height: 48,
+    borderRadius: 12,
   },
   appName: { fontSize: 17, fontFamily: 'GoogleSansFlex_700Bold', letterSpacing: -0.3 },
   appVersion: { fontSize: 12.5, fontFamily: 'GoogleSansFlex_400Regular' },
-  upToDateBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 5,
-    borderWidth: 1,
-  },
-  upToDateText: { fontSize: 10.5, fontFamily: 'GoogleSansFlex_600SemiBold' },
 
   menuCard: {
-    borderRadius: 20,
+    borderRadius: 16,
     borderWidth: 1,
     overflow: 'hidden',
   },

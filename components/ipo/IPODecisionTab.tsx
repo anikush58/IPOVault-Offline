@@ -218,7 +218,7 @@ const styles = StyleSheet.create({
   },
   heroCard: {
     padding: 18,
-    borderRadius: 18,
+    borderRadius: 16,
     borderWidth: 1.5,
   },
   sectionEyebrow: {
@@ -235,7 +235,7 @@ const styles = StyleSheet.create({
   recBadge: {
     paddingHorizontal: 14,
     paddingVertical: 10,
-    borderRadius: 12,
+    borderRadius: 10,
     borderWidth: 1,
   },
   starsText: {
@@ -374,7 +374,7 @@ const styles = StyleSheet.create({
   },
   whoCard: {
     padding: 12,
-    borderRadius: 12,
+    borderRadius: 10,
     borderWidth: 1,
   },
   whoTitle: {

@@ -448,6 +448,35 @@ export async function purgeStaleNotifications(db: SQLiteDatabase): Promise<numbe
   }
 }
 
+function formatIpoLifecycleCopy(ipoName: string) {
+  return {
+    newIpo: {
+      title: `New IPO: ${ipoName}`,
+      body: 'Dates, price band, and lot details are now live.',
+    },
+    open: {
+      title: `${ipoName} Opens for Bidding`,
+      body: 'Subscription window is open. Track lot sizes and bid details.',
+    },
+    closingSoon: {
+      title: `${ipoName} Closes Tomorrow`,
+      body: 'Submit your bids and approve UPI mandates before the deadline.',
+    },
+    closingToday: {
+      title: `Last Day: ${ipoName} Closes Today`,
+      body: 'Final day for subscription. Ensure pending UPI mandates are approved.',
+    },
+    allotmentExpected: {
+      title: `${ipoName} Allotment Expected Today`,
+      body: 'Check registrar allotment status once results are published.',
+    },
+    listingToday: {
+      title: `${ipoName} Lists Today`,
+      body: 'Listing today on exchanges. Track opening price and listing gains.',
+    },
+  };
+}
+
 /**
  * Schedules upcoming lifecycle milestone notifications in advance with the native OS.
  * Deterministically schedules:
@@ -498,6 +527,7 @@ export async function scheduleAdvanceIPONotifications(
   for (const ipo of ipos) {
     if (!ipo || !ipo.id) continue;
     const ipoName = ipo.company_name || ipo.ipo_name || 'IPO';
+    const copy = formatIpoLifecycleCopy(ipoName);
 
     // 1. Advance schedule for IPO OPEN (10:00 AM IST on open_date)
     if (ipo.open_date && ipo.open_date > todayStr) {
@@ -506,8 +536,8 @@ export async function scheduleAdvanceIPONotifications(
         const targetOpenDate = new Date(`${ipo.open_date}T10:00:00+05:30`);
         if (targetOpenDate.getTime() > Date.now()) {
           const schedId = await scheduleLocalNotification(
-            'IPO Open for Bidding',
-            `${ipoName} is now open for subscription.`,
+            copy.open.title,
+            copy.open.body,
             { ipoId: ipo.id, type: 'IPO_OPEN' },
             targetOpenDate,
             openSchedDedupe
@@ -529,8 +559,8 @@ export async function scheduleAdvanceIPONotifications(
         const oneDayBefore = new Date(closeDateObj.getTime() - 24 * 60 * 60 * 1000);
         if (oneDayBefore.getTime() > Date.now()) {
           const schedId = await scheduleLocalNotification(
-            'IPO Closing Soon',
-            `${ipoName} closes tomorrow. Make sure to place your bids.`,
+            copy.closingSoon.title,
+            copy.closingSoon.body,
             { ipoId: ipo.id, type: 'IPO_CLOSING_SOON' },
             oneDayBefore,
             closeSoonSchedDedupe
@@ -551,8 +581,8 @@ export async function scheduleAdvanceIPONotifications(
         const targetCloseDate = new Date(`${ipo.close_date}T09:30:00+05:30`);
         if (targetCloseDate.getTime() > Date.now()) {
           const schedId = await scheduleLocalNotification(
-            'Final Day to Apply',
-            `${ipoName} closes today for subscription.`,
+            copy.closingToday.title,
+            copy.closingToday.body,
             { ipoId: ipo.id, type: 'IPO_CLOSING_TODAY' },
             targetCloseDate,
             closeTodaySchedDedupe
@@ -573,8 +603,8 @@ export async function scheduleAdvanceIPONotifications(
         const targetAllotmentDate = new Date(`${ipo.allotment_date}T11:00:00+05:30`);
         if (targetAllotmentDate.getTime() > Date.now()) {
           const schedId = await scheduleLocalNotification(
-            'IPO Allotment Expected',
-            `${ipoName} allotment status is expected today.`,
+            copy.allotmentExpected.title,
+            copy.allotmentExpected.body,
             { ipoId: ipo.id, type: 'ALLOTTED' },
             targetAllotmentDate,
             allotmentSchedDedupe
@@ -595,8 +625,8 @@ export async function scheduleAdvanceIPONotifications(
         const targetListingDate = new Date(`${ipo.listing_date}T09:45:00+05:30`);
         if (targetListingDate.getTime() > Date.now()) {
           const schedId = await scheduleLocalNotification(
-            'IPO Listing Today',
-            `${ipoName} lists on exchanges today. Check opening performance.`,
+            copy.listingToday.title,
+            copy.listingToday.body,
             { ipoId: ipo.id, type: 'NEW_IPO' },
             targetListingDate,
             listingSchedDedupe
@@ -816,6 +846,7 @@ export async function runNotificationEngine(
     }
 
     const ipoName = ipo.company_name || ipo.ipo_name || 'IPO';
+    const copy = formatIpoLifecycleCopy(ipoName);
 
     // 1. EVENT: NEW IPO PUBLISHED
     // Strictly verify eligibility: Must be ACTIVE/UPCOMING and NOT listed/closed months ago!
@@ -857,8 +888,8 @@ export async function runNotificationEngine(
       const notifNew = await createDeduplicatedNotification(db, {
         type: 'NEW_IPO',
         ipo_id: ipo.id,
-        title: 'New IPO Available',
-        body: `${ipoName} is now available for bidding on IPOVault.`,
+        title: copy.newIpo.title,
+        body: copy.newIpo.body,
         dedupe_key: newIpoDedupe,
       }, existingDedupeKeys);
       if (notifNew) generatedCount++;
@@ -875,8 +906,8 @@ export async function runNotificationEngine(
         {
           type: 'IPO_OPEN',
           ipo_id: ipo.id,
-          title: 'IPO Open for Bidding',
-          body: `${ipoName} is now open for subscription.`,
+          title: copy.open.title,
+          body: copy.open.body,
           dedupe_key: openDedupe,
           skipNativeAlert: wasPreScheduled,
         },
@@ -890,8 +921,8 @@ export async function runNotificationEngine(
         const targetOpenDate = new Date(`${ipo.open_date}T10:00:00+05:30`);
         if (targetOpenDate.getTime() > Date.now()) {
           const schedId = await scheduleLocalNotification(
-            'IPO Open for Bidding',
-            `${ipoName} is now open for subscription.`,
+            copy.open.title,
+            copy.open.body,
             { ipoId: ipo.id, type: 'IPO_OPEN' },
             targetOpenDate,
             openSchedDedupe
@@ -915,8 +946,8 @@ export async function runNotificationEngine(
         {
           type: 'IPO_CLOSING_SOON',
           ipo_id: ipo.id,
-          title: 'IPO Closing Soon',
-          body: `${ipoName} closes tomorrow. Make sure to place your bids.`,
+          title: copy.closingSoon.title,
+          body: copy.closingSoon.body,
           dedupe_key: closeSoonDedupe,
           skipNativeAlert: wasPreScheduled,
         },
@@ -931,8 +962,8 @@ export async function runNotificationEngine(
         const oneDayBefore = new Date(closeDateObj.getTime() - 24 * 60 * 60 * 1000);
         if (oneDayBefore.getTime() > Date.now()) {
           const schedId = await scheduleLocalNotification(
-            'IPO Closing Soon',
-            `${ipoName} closes tomorrow. Make sure to place your bids.`,
+            copy.closingSoon.title,
+            copy.closingSoon.body,
             { ipoId: ipo.id, type: 'IPO_CLOSING_SOON' },
             oneDayBefore,
             closeSoonSchedDedupe
@@ -956,8 +987,8 @@ export async function runNotificationEngine(
         {
           type: 'IPO_CLOSING_TODAY',
           ipo_id: ipo.id,
-          title: 'Final Day to Apply',
-          body: `${ipoName} closes today for subscription.`,
+          title: copy.closingToday.title,
+          body: copy.closingToday.body,
           dedupe_key: closeTodayDedupe,
           skipNativeAlert: wasPreScheduled,
         },
@@ -971,8 +1002,8 @@ export async function runNotificationEngine(
         const targetCloseDate = new Date(`${ipo.close_date}T09:30:00+05:30`);
         if (targetCloseDate.getTime() > Date.now()) {
           const schedId = await scheduleLocalNotification(
-            'Final Day to Apply',
-            `${ipoName} closes today for subscription.`,
+            copy.closingToday.title,
+            copy.closingToday.body,
             { ipoId: ipo.id, type: 'IPO_CLOSING_TODAY' },
             targetCloseDate,
             closeTodaySchedDedupe
@@ -994,23 +1025,24 @@ export async function runNotificationEngine(
     const currentGmp = ipo.gmp_amount;
     if (currentGmp != null && !isNaN(currentGmp)) {
       let shouldNotifyGmp = false;
-      let gmpTitle = 'Significant GMP Change';
+      let gmpTitle = `${ipoName} GMP Updated`;
       let gmpBody = '';
 
       if (prevGmp === null) {
         // Initial GMP available
         shouldNotifyGmp = true;
-        gmpTitle = 'GMP Data Available';
-        gmpBody = `${ipoName} GMP is estimated at +₹${currentGmp}${ipo.gmp_percent != null ? ` (+${ipo.gmp_percent.toFixed(1)}%)` : ''}.`;
+        const formattedGmp = currentGmp >= 0 ? `+₹${currentGmp}` : `-₹${Math.abs(currentGmp)}`;
+        gmpTitle = `${ipoName} GMP: ${formattedGmp}`;
+        gmpBody = `Estimated grey market premium${ipo.gmp_percent != null ? ` (${ipo.gmp_percent >= 0 ? '+' : ''}${ipo.gmp_percent.toFixed(1)}%)` : ''}.`;
       } else {
         const absDiff = Math.abs(currentGmp - prevGmp);
         const pctDiff = prevGmp !== 0 ? (absDiff / Math.abs(prevGmp)) * 100 : 100;
 
         if (absDiff >= GMP_THRESHOLD_CONFIG.MIN_ABS_CHANGE || pctDiff >= GMP_THRESHOLD_CONFIG.MIN_PCT_CHANGE) {
           shouldNotifyGmp = true;
-          const direction = currentGmp > prevGmp ? 'increased' : 'decreased';
-          gmpTitle = `GMP ${direction.toUpperCase()}`;
-          gmpBody = `${ipoName} GMP ${direction} from ₹${prevGmp} to ₹${currentGmp}.`;
+          const directionLabel = currentGmp > prevGmp ? 'Up' : 'Down';
+          gmpTitle = `${ipoName} GMP ${directionLabel} to ₹${currentGmp}`;
+          gmpBody = `Grey market premium moved from ₹${prevGmp} to ₹${currentGmp}.`;
         }
       }
 
@@ -1055,8 +1087,8 @@ export async function runNotificationEngine(
       const notifRadar = await createDeduplicatedNotification(db, {
         type: 'RADAR_UPGRADE',
         ipo_id: ipo.id,
-        title: `${radarScore.categoryLabel} Opportunity`,
-        body: `${ipoName} upgraded to ${radarScore.categoryLabel} Radar (Score: ${radarScore.score}/100).`,
+        title: `${ipoName}: ${radarScore.categoryLabel}`,
+        body: `Conviction score rose to ${radarScore.score}/100.`,
         dedupe_key: radarDedupe,
       }, existingDedupeKeys);
 
@@ -1080,10 +1112,10 @@ export async function runNotificationEngine(
     } else if (prevRadarCat && currentRank < prevRank) {
       const isAvoidDrop = currentCategory === 'AVOID';
       const dedupeKey = isAvoidDrop ? `radar_avoid_${ipo.id}_${currentCategory}` : `radar_downgrade_${ipo.id}_${currentCategory}`;
-      const title = isAvoidDrop ? `🔴 ${ipoName} Moved to AVOID` : `📉 Conviction Weakened: ${ipoName}`;
+      const title = isAvoidDrop ? `${ipoName} Downgraded to Avoid` : `${ipoName} Conviction Weakened`;
       const body = isAvoidDrop
-        ? `${ipoName} moved to AVOID due to negative market drag or undersubscription.`
-        : `${ipoName} conviction score weakened from ${prevRadarCat} to ${radarScore.categoryLabel}.`;
+        ? 'Moved to Avoid due to weak demand or negative market cues.'
+        : `Conviction rating moved from ${prevRadarCat} to ${radarScore.categoryLabel}.`;
 
       const notifDowngrade = await createDeduplicatedNotification(db, {
         type: 'RADAR_UPGRADE',
@@ -1141,13 +1173,13 @@ export async function runNotificationEngine(
       );
 
       if (localApps && localApps.length > 0) {
-        // 7a. Generic Allotment Out notification (primary user device only)
+        // 7a. Allotment Out notification
         const allotmentOutDedupe = `ipo_allotment_out_${ipo.id}`;
         const notifAllotmentOut = await createDeduplicatedNotification(db, {
           type: 'ALLOTTED',
           ipo_id: ipo.id,
-          title: 'IPO Allotment Out',
-          body: `${ipoName} allotment is now available. Check your allotment status.`,
+          title: `${ipoName} Allotment Out`,
+          body: 'Registrar results are live. Tap to check your applications.',
           dedupe_key: allotmentOutDedupe,
         }, existingDedupeKeys);
         if (notifAllotmentOut) generatedCount++;
@@ -1169,8 +1201,8 @@ export async function runNotificationEngine(
           const notifAllotted = await createDeduplicatedNotification(db, {
             type: 'ALLOTTED',
             ipo_id: ipo.id,
-            title: '🎉 Allotment Confirmed!',
-            body: `Congratulations! Allotment received for ${ipoName} across your managed account(s).`,
+            title: `${ipoName}: Allotment Confirmed`,
+            body: `Shares allotted across ${allottedApps.length} tracked application${allottedApps.length === 1 ? '' : 's'}.`,
             dedupe_key: allottedDedupe,
           }, existingDedupeKeys);
           if (notifAllotted) generatedCount++;
@@ -1224,21 +1256,21 @@ export async function triggerAllotmentNotification(
   }
 
   let type: NotificationType = 'NOT_ALLOTTED';
-  let title = 'Allotment Result';
+  let title = `${params.ipoName}: Allotment Result`;
   let body = '';
 
   if (statusUpper === 'ALLOTTED') {
     type = 'ALLOTTED';
-    title = '🎉 Allotment Confirmed!';
-    body = `Congratulations! ${params.userName} was allotted ${params.allottedShares || 'their'} shares for ${params.ipoName}.`;
+    title = `${params.ipoName}: Allotment Confirmed`;
+    body = `${params.userName} was allotted ${params.allottedShares || 'their'} shares.`;
   } else if (statusUpper === 'PARTIALLY_ALLOTTED') {
     type = 'PARTIALLY_ALLOTTED';
-    title = 'Partially Allotted';
-    body = `${params.userName} was partially allotted ${params.allottedShares || 'some'} shares for ${params.ipoName}.`;
+    title = `${params.ipoName}: Partially Allotted`;
+    body = `${params.userName} received partial allotment of ${params.allottedShares || 'some'} shares.`;
   } else {
     type = 'NOT_ALLOTTED';
-    title = 'No Allotment';
-    body = `${params.ipoName} — No allotment received for ${params.userName}.`;
+    title = `${params.ipoName}: Not Allotted`;
+    body = `No shares allotted for ${params.userName}.`;
   }
 
   const dedupeKey = `allotment_${params.applicationId}_${statusUpper}`;

@@ -211,17 +211,17 @@ async function runProPlanManagementTestSuite() {
     'Includes tab container for toggling between multiple plan durations'
   );
   assert(
-    proDetailsContent.includes('activePlan.priceInr'),
+    proDetailsContent.includes('activePlan.priceInr') || proDetailsContent.includes('p.priceInr'),
     'Dynamic Pricing',
     'Renders plan price dynamically from backend active plan'
   );
   assert(
-    proDetailsContent.includes('activePlan.comparisonPriceInr'),
+    proDetailsContent.includes('p.comparisonPriceInr'),
     'Dynamic Comparison Price',
-    'Renders comparison strikethrough price when provided by backend'
+    'Renders comparison price dynamically when provided by backend'
   );
   assert(
-    proDetailsContent.includes('activePlan.duration'),
+    proDetailsContent.includes('p.duration'),
     'Dynamic Duration',
     'Renders billing duration dynamically'
   );

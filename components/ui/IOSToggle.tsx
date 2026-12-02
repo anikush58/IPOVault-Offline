@@ -18,11 +18,11 @@ export interface IOSToggleProps {
   testID?: string;
 }
 
-const TRACK_WIDTH = 50;
-const TRACK_HEIGHT = 30;
-const THUMB_SIZE = 26;
+const TRACK_WIDTH = 30;
+const TRACK_HEIGHT = 18;
+const THUMB_SIZE = 14;
 const OFFSET_OFF = 2;
-const OFFSET_ON = TRACK_WIDTH - THUMB_SIZE - 2; // 22
+const OFFSET_ON = TRACK_WIDTH - THUMB_SIZE - 2; // 14
 
 export function IOSToggle({
   value,
@@ -74,7 +74,7 @@ export function IOSToggle({
       accessibilityRole="switch"
       accessibilityState={{ checked: value, disabled }}
       testID={testID}
-      hitSlop={6}
+      hitSlop={10}
     >
       <Animated.View style={[styles.track, { backgroundColor }]}>
         <Animated.View

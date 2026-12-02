@@ -35,7 +35,6 @@ export function ApplicationSuccessModal({
   onDone,
 }: ApplicationSuccessModalProps) {
   const colors = useColors();
-  const isDark = useColorScheme() === 'dark';
 
   return (
     <Modal
@@ -47,15 +46,8 @@ export function ApplicationSuccessModal({
       <View style={styles.overlay}>
         <Pressable style={StyleSheet.absoluteFill} onPress={onDone} />
         <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
-          <View
-            style={[
-              styles.iconHalo,
-              { backgroundColor: isDark ? 'rgba(16, 185, 129, 0.16)' : '#DCFCE7' },
-            ]}
-          >
-            <View style={styles.iconCircle}>
-              <Feather name="check" size={28} color="#FFFFFF" />
-            </View>
+          <View style={styles.iconCircle}>
+            <Feather name="check" size={22} color="#FFFFFF" />
           </View>
 
           <Text style={[styles.title, { color: colors.foreground }]}>
@@ -72,12 +64,9 @@ export function ApplicationSuccessModal({
           </Text>
 
           {alreadyActiveCount > 0 && (
-            <View style={[styles.noteRow, { backgroundColor: colors.surface, borderColor: colors.border, marginBottom: 12 }]}>
-              <Feather name="check-circle" size={13} color={colors.mutedForeground} />
-              <Text style={[styles.noteText, { color: colors.mutedForeground }]}>
-                {alreadyActiveCount} {alreadyActiveCount === 1 ? 'applicant already had' : 'applicants already had'} an active entry.
-              </Text>
-            </View>
+            <Text style={[styles.noteText, { color: colors.mutedForeground, textAlign: 'center', marginBottom: 12 }]}>
+              {alreadyActiveCount} {alreadyActiveCount === 1 ? 'applicant already had' : 'applicants already had'} an active entry.
+            </Text>
           )}
 
           <View style={[styles.statsBox, { backgroundColor: colors.surface, borderColor: colors.border }]}>
@@ -99,12 +88,9 @@ export function ApplicationSuccessModal({
             </View>
           </View>
 
-          <View style={[styles.noteRow, { backgroundColor: colors.surface, borderColor: colors.border, marginBottom: 20 }]}>
-            <Feather name="info" size={13} color={colors.mutedForeground} style={{ marginTop: 1 }} />
-            <Text style={[styles.noteText, { color: colors.mutedForeground }]}>
-              Saved for tracking only. Submit your actual bid via your broker or bank ASBA.
-            </Text>
-          </View>
+          <Text style={[styles.noteText, { color: colors.mutedForeground, textAlign: 'center', marginBottom: 18 }]}>
+            Saved for tracking only. Submit your actual bid via your broker or bank ASBA.
+          </Text>
 
           <TouchableOpacity
             activeOpacity={0.85}
@@ -140,26 +126,14 @@ const styles = StyleSheet.create({
     shadowRadius: 20,
     elevation: 10,
   },
-  iconHalo: {
-    width: 72,
-    height: 72,
-    borderRadius: 36,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 16,
-  },
   iconCircle: {
-    width: 50,
-    height: 50,
-    borderRadius: 25,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     backgroundColor: '#10B981',
     alignItems: 'center',
     justifyContent: 'center',
-    shadowColor: '#10B981',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.35,
-    shadowRadius: 8,
-    elevation: 4,
+    marginBottom: 14,
   },
   title: {
     fontSize: 20,

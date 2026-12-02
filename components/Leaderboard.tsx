@@ -6,6 +6,7 @@ import {
   View,
 } from 'react-native';
 import { Feather } from '@expo/vector-icons';
+import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter } from 'expo-router';
 import { useColors } from '@/hooks/useColors';
 import { useColorScheme } from '@/hooks/use-color-scheme';
@@ -47,23 +48,38 @@ function computeRankings(applications: ApplicationWithDetails[]): LeaderEntry[] 
 function RankBadge({ rank, isDark, colors }: { rank: number; isDark: boolean; colors: ReturnType<typeof useColors> }) {
   if (rank === 1) {
     return (
-      <View style={[badge.wrap, { backgroundColor: '#F59E0B' }]}>
-        <Text style={[badge.text, { color: '#FFFFFF' }]}>1</Text>
-      </View>
+      <LinearGradient
+        colors={['#FEF08A', '#FACC15', '#CA8A04']}
+        start={{ x: 0.1, y: 0.1 }}
+        end={{ x: 0.9, y: 0.9 }}
+        style={[badge.wrap, { borderWidth: 1, borderColor: 'rgba(250, 204, 21, 0.7)' }]}
+      >
+        <Text style={[badge.text, { color: '#78350F' }]}>1</Text>
+      </LinearGradient>
     );
   }
   if (rank === 2) {
     return (
-      <View style={[badge.wrap, { backgroundColor: '#64748B' }]}>
-        <Text style={[badge.text, { color: '#FFFFFF' }]}>2</Text>
-      </View>
+      <LinearGradient
+        colors={['#F8FAFC', '#CBD5E1', '#94A3B8']}
+        start={{ x: 0.1, y: 0.1 }}
+        end={{ x: 0.9, y: 0.9 }}
+        style={[badge.wrap, { borderWidth: 1, borderColor: 'rgba(203, 213, 225, 0.8)' }]}
+      >
+        <Text style={[badge.text, { color: '#334155' }]}>2</Text>
+      </LinearGradient>
     );
   }
   if (rank === 3) {
     return (
-      <View style={[badge.wrap, { backgroundColor: '#D97706' }]}>
-        <Text style={[badge.text, { color: '#FFFFFF' }]}>3</Text>
-      </View>
+      <LinearGradient
+        colors={['#FFEDD5', '#FDBA74', '#EA580C']}
+        start={{ x: 0.1, y: 0.1 }}
+        end={{ x: 0.9, y: 0.9 }}
+        style={[badge.wrap, { borderWidth: 1, borderColor: 'rgba(251, 146, 60, 0.7)' }]}
+      >
+        <Text style={[badge.text, { color: '#7C2D12' }]}>3</Text>
+      </LinearGradient>
     );
   }
   return (
@@ -159,7 +175,7 @@ export function Leaderboard({ applications, searchQuery = '' }: Props) {
           style={[
             styles.viewMoreBtn,
             {
-              backgroundColor: isDark ? colors.surfaceElevated : '#FFFFFF',
+              backgroundColor: colors.surface,
               borderColor: colors.border,
             },
           ]}
@@ -207,7 +223,7 @@ const styles = StyleSheet.create({
     marginHorizontal: 16,
     marginTop: 0,
     marginBottom: 20,
-    borderRadius: 24,
+    borderRadius: 16,
     borderWidth: 1,
     paddingTop: 18,
     paddingBottom: 12,
@@ -226,7 +242,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    paddingHorizontal: 12,
+    paddingHorizontal: 10,
     paddingVertical: 5,
     borderRadius: 9999,
     borderWidth: 1,

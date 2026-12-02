@@ -189,7 +189,7 @@ export function BanksOverviewCard({
 
 const styles = StyleSheet.create({
   cardContainer: {
-    borderRadius: 24,
+    borderRadius: 16,
     borderWidth: 1,
     padding: 16,
     marginHorizontal: 16,

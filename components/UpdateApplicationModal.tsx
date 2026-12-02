@@ -321,13 +321,8 @@ export function UpdateApplicationModal({ application: app, onClose }: Props) {
           {/* Centered Card Dialog Box (Plain View so touch gestures pass directly to ScrollView) */}
           <View style={[styles.modalCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
             {/* Header: Title on left, Close Cross Icon on top right */}
-            <View style={[styles.modalHeader, isNarrow && { paddingHorizontal: 14 }, { borderBottomColor: colors.border, backgroundColor: colors.surface }]}>
-              <View style={{ flex: 1, marginRight: 8 }}>
-                <Text style={[styles.modalTitle, { color: colors.foreground }]}>Update Application</Text>
-                <Text style={[styles.modalSubtitle, { color: colors.mutedForeground }]} numberOfLines={1}>
-                  Modify bidding status & allotment outcome
-                </Text>
-              </View>
+            <View style={[styles.modalHeader, isNarrow && { paddingHorizontal: 14 }, { borderBottomColor: colors.border }]}>
+              <Text style={[styles.modalTitle, { color: colors.foreground, flex: 1, marginRight: 8 }]}>Update Application</Text>
               <TouchableOpacity onPress={onClose} style={styles.closeBtn} hitSlop={8}>
                 <Feather name="x" size={20} color={colors.mutedForeground} />
               </TouchableOpacity>
@@ -342,37 +337,35 @@ export function UpdateApplicationModal({ application: app, onClose }: Props) {
                 nestedScrollEnabled={true}
                 showsVerticalScrollIndicator={true}
               >
-                {/* Info card with Company Logo Avatar */}
-                <View style={[styles.infoCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-                  <View style={styles.infoRow}>
-                    <View style={[styles.modalLogoWrap, { borderColor: isDark ? '#334155' : '#E2E8F0', backgroundColor: '#FFFFFF' }]}>
-                      {logoUrl && !logoError ? (
-                        <Image
-                          source={{ uri: logoUrl }}
-                          style={styles.modalLogoImage}
-                          resizeMode="contain"
-                          onError={() => setLogoError(true)}
-                        />
-                      ) : (
-                        <LinearGradient
-                          colors={avatarGradient}
-                          start={{ x: 0, y: 0 }}
-                          end={{ x: 1, y: 1 }}
-                          style={styles.modalAvatar}
-                        >
-                          <Text style={styles.modalAvatarText}>{initials}</Text>
-                        </LinearGradient>
-                      )}
-                    </View>
-
-                    <View style={{ flex: 1 }}>
-                      <Text style={[styles.ipoName, { color: colors.foreground }]}>{app.ipo_name}</Text>
-                      <Text style={[styles.metaLine, { color: colors.mutedForeground }]}>
-                        {app.user_name} · {app.user_broker} · {app.user_bank_name}{app.category && app.category !== 'RETAIL' ? ` · ${app.category}` : ''}
-                      </Text>
-                    </View>
-                    <StatusBadge status={app.status} />
+                {/* Application Summary Row */}
+                <View style={[styles.infoRow, { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border, paddingBottom: 14, marginBottom: 14 }]}>
+                  <View style={[styles.modalLogoWrap, { borderColor: isDark ? '#334155' : '#E2E8F0', backgroundColor: '#FFFFFF' }]}>
+                    {logoUrl && !logoError ? (
+                      <Image
+                        source={{ uri: logoUrl }}
+                        style={styles.modalLogoImage}
+                        resizeMode="contain"
+                        onError={() => setLogoError(true)}
+                      />
+                    ) : (
+                      <LinearGradient
+                        colors={avatarGradient}
+                        start={{ x: 0, y: 0 }}
+                        end={{ x: 1, y: 1 }}
+                        style={styles.modalAvatar}
+                      >
+                        <Text style={styles.modalAvatarText}>{initials}</Text>
+                      </LinearGradient>
+                    )}
                   </View>
+
+                  <View style={{ flex: 1 }}>
+                    <Text style={[styles.ipoName, { color: colors.foreground }]}>{app.ipo_name}</Text>
+                    <Text style={[styles.metaLine, { color: colors.mutedForeground }]}>
+                      {app.user_name} · {app.user_broker} · {app.user_bank_name}{app.category && app.category !== 'RETAIL' ? ` · ${app.category}` : ''}
+                    </Text>
+                  </View>
+                  <StatusBadge status={app.status} />
                 </View>
 
                 {/* Status buttons: hide completely for sold status */}
@@ -539,7 +532,7 @@ export function UpdateApplicationModal({ application: app, onClose }: Props) {
                         />
                         {isPartial ? (
                           <Text style={{ fontSize: 12, color: colors.primary, marginTop: 4, fontFamily: 'GoogleSansFlex_600SemiBold' }}>
-                            💡 Partial Sell: {soldQtyNum} shares sold, {remainingQty} shares kept in Holdings.
+                            Partial sell: {soldQtyNum} shares sold, {remainingQty} shares kept in Holdings.
                           </Text>
                         ) : null}
                       </View>

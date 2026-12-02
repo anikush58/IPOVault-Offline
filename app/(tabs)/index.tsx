@@ -51,6 +51,9 @@ import { useEntitlements } from '@/hooks/useEntitlements';
 import { useProGate } from '@/hooks/useProGate';
 import { ProGateSheet } from '@/components/gates/ProGateSheet';
 
+// Temporarily hidden from Dashboard layout without removing the card or /portfolio-report route
+const SHOW_PORTFOLIO_DETAILS_CARD = false;
+
 const AVATAR_PALETTES: [string, string][] = [
   ['#8B5CF6', '#6D28D9'], // Purple
   ['#10B981', '#047857'], // Emerald
@@ -115,9 +118,6 @@ function DashboardScreenContent() {
 
   const { applications, ipos, users, isLoading, isRestoring, refresh } = useDB();
   const { user: authUser } = useAuth();
-  const { width: windowWidth } = useWindowDimensions();
-  const isNarrow = windowWidth < 360;
-  const cellOffset = isNarrow ? -4 : (windowWidth < 390 ? -8 : -15);
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const { unreadCount } = useNotifications();
@@ -263,6 +263,11 @@ function DashboardScreenContent() {
   inFlightIpoHubRef.current = promise;
   return promise;
   }, [db]);
+
+  // Hydrate Dashboard IPO Hub items immediately on mount/reload before focus timers settle
+  useEffect(() => {
+    loadIpoHubData().catch(() => {});
+  }, [loadIpoHubData]);
 
   // Screen Focus Auto-Refresh: Defer until transition settles + apply 15s cooldown so rapid tab switches never lag
   // (Broker holding LTP and Auto-sale are strictly manual triggers via Pull-to-Refresh or Refresh Quotes button)
@@ -649,7 +654,6 @@ function DashboardScreenContent() {
 
         <View style={styles.header}>
           <View style={{ flex: 1, justifyContent: 'center' }}>
-            <Text style={[styles.headerEyebrow, { color: colors.primary }]}>IPOVAULT</Text>
             <Text style={[styles.headerTitle, { color: colors.foreground }]}>Dashboard</Text>
           </View>
 
@@ -730,7 +734,7 @@ function DashboardScreenContent() {
           />
         }
         contentContainerStyle={{
-          paddingTop: topPad + 68,
+          paddingTop: topPad + 56,
           paddingBottom: insets.bottom + 90,
         }}
       >
@@ -790,68 +794,52 @@ function DashboardScreenContent() {
 
           {/* Left-Aligned Hero Text Content */}
           <View style={styles.heroContentLeft}>
-            <View style={styles.eyebrowRow}>
-              <Text style={[styles.heroEyebrow, { color: colors.mutedForeground }]}>
-                NET PROFIT
-              </Text>
-              <View style={[styles.eyebrowDot, { backgroundColor: totalNetProfit >= 0 ? (isDark ? '#34D399' : '#10B981') : colors.destructive }]} />
-            </View>
+            <Text style={[styles.heroEyebrow, { color: colors.mutedForeground }]}>
+              NET PROFIT
+            </Text>
 
             <Animated.View style={{ transform: [{ scale: amountScaleAnim }] }}>
-              <BlurView
-                intensity={Platform.OS === 'web' ? 0 : 35}
-                tint={isDark ? 'dark' : 'light'}
-                style={[
-                  styles.glassValueCard,
-                  {
-                    backgroundColor: isDark ? 'rgba(255, 255, 255, 0.05)' : 'rgba(255, 255, 255, 0.55)',
-                    borderColor: isDark ? 'rgba(255, 255, 255, 0.1)' : 'rgba(255, 255, 255, 0.7)',
-                  },
-                ]}
-              >
-                <Text style={[styles.heroValue, { color: totalNetProfit >= 0 ? (isDark ? '#34D399' : '#10B981') : colors.destructive }]}>
-                  {formatCurrency(totalNetProfit).replace(/,/g, '')}
-                </Text>
-              </BlurView>
+              <Text style={[styles.heroValue, { color: totalNetProfit >= 0 ? (isDark ? '#34D399' : '#10B981') : colors.destructive }]}>
+                {formatCurrency(totalNetProfit).replace(/,/g, '')}
+              </Text>
             </Animated.View>
 
             <View style={styles.heroBadgeRow}>
-              <View
+              <Feather
+                name={monthPercentage >= 0 ? 'arrow-up' : 'arrow-down'}
+                size={13}
+                color={monthPercentage >= 0 ? (isDark ? '#34D399' : '#15803D') : (isDark ? '#F87171' : '#B91C1C')}
+              />
+              <Text
                 style={[
-                  styles.heroBadge,
-                  {
-                    backgroundColor: monthPercentage >= 0
-                      ? (isDark ? 'rgba(16, 185, 129, 0.09)' : 'rgba(220, 252, 231, 0.5)')
-                      : (isDark ? 'rgba(239, 68, 68, 0.09)' : 'rgba(254, 226, 226, 0.5)'),
-                  },
+                  styles.heroBadgeText,
+                  { color: monthPercentage >= 0 ? (isDark ? '#34D399' : '#15803D') : (isDark ? '#F87171' : '#B91C1C') },
                 ]}
               >
-                <Feather
-                  name={monthPercentage >= 0 ? 'arrow-up' : 'arrow-down'}
-                  size={12}
-                  color={monthPercentage >= 0 ? (isDark ? '#34D399' : '#15803D') : (isDark ? '#F87171' : '#B91C1C')}
-                />
-                <Text
-                  style={[
-                    styles.heroBadgeText,
-                    { color: monthPercentage >= 0 ? (isDark ? '#34D399' : '#15803D') : (isDark ? '#F87171' : '#B91C1C') },
-                  ]}
-                >
-                  {Math.abs(monthPercentage)}%
-                </Text>
-              </View>
+                {Math.abs(monthPercentage)}%
+              </Text>
               <Text style={[styles.heroSubtitle, { color: colors.mutedForeground }]}>
                 vs last month
               </Text>
             </View>
+
+            <TouchableOpacity
+              onPress={() => router.push('/portfolio-report')}
+              activeOpacity={0.85}
+              style={[
+                styles.viewFullReportBtn,
+                isDark && { borderWidth: 1, borderColor: 'rgba(255, 255, 255, 0.2)' },
+              ]}
+            >
+              <Text style={styles.viewFullReportText}>View Full Report</Text>
+            </TouchableOpacity>
           </View>
         </Animated.View>
 
-        {/* ── Portfolio Details Card ── */}
+        {/* ── Portfolio Details Card (hidden on Dashboard, kept intact) ── */}
+        {SHOW_PORTFOLIO_DETAILS_CARD && (
         <Animated.View style={{ opacity: fadeAnim, transform: [{ translateY: translateYAnim }] }}>
-          <BlurView
-            intensity={Platform.OS === 'web' ? 0 : 50}
-            tint={isDark ? 'dark' : 'light'}
+          <View
             style={[
               styles.portfolioCard,
               { backgroundColor: colors.card, borderColor: colors.border },
@@ -867,7 +855,7 @@ function DashboardScreenContent() {
                 style={[
                   styles.viewReportBtn,
                   {
-                    backgroundColor: isDark ? colors.surfaceElevated : '#FFFFFF',
+                    backgroundColor: colors.surface,
                     borderColor: colors.border,
                   },
                 ]}
@@ -881,22 +869,8 @@ function DashboardScreenContent() {
 
             {/* 3 Columns Row with Dividers */}
             <View style={styles.portfolioMetricsRow}>
-              {/* Column 1: Gross Profit (shifted left responsively) */}
-              <View style={[styles.portfolioCell, { marginLeft: cellOffset }]}>
-                <View
-                  style={[
-                    styles.portfolioIconWrap,
-                    {
-                      backgroundColor: isDark ? 'rgba(16, 185, 129, 0.12)' : 'rgba(16, 185, 129, 0.10)',
-                    },
-                  ]}
-                >
-                  <Feather
-                    name="trending-up"
-                    size={18}
-                    color={isDark ? '#34D399' : '#059669'}
-                  />
-                </View>
+              {/* Column 1: Gross Profit */}
+              <View style={styles.portfolioCell}>
                 <Text
                   style={[styles.portfolioVal, { color: colors.foreground }]}
                   numberOfLines={1}
@@ -915,20 +889,6 @@ function DashboardScreenContent() {
 
               {/* Column 2: Holding Profit */}
               <View style={styles.portfolioCell}>
-                <View
-                  style={[
-                    styles.portfolioIconWrap,
-                    {
-                      backgroundColor: isDark ? 'rgba(99, 102, 241, 0.12)' : 'rgba(99, 102, 241, 0.10)',
-                    },
-                  ]}
-                >
-                  <Feather
-                    name="briefcase"
-                    size={18}
-                    color={isDark ? '#818CF8' : '#4F46E5'}
-                  />
-                </View>
                 <Text
                   style={[styles.portfolioVal, { color: colors.foreground }]}
                   numberOfLines={1}
@@ -945,22 +905,8 @@ function DashboardScreenContent() {
 
               <View style={[styles.portfolioDivider, { backgroundColor: colors.border }]} />
 
-              {/* Column 3: Charges (shifted right responsively) */}
-              <View style={[styles.portfolioCell, { marginRight: cellOffset }]}>
-                <View
-                  style={[
-                    styles.portfolioIconWrap,
-                    {
-                      backgroundColor: isDark ? 'rgba(245, 158, 11, 0.12)' : 'rgba(245, 158, 11, 0.10)',
-                    },
-                  ]}
-                >
-                  <Feather
-                    name="percent"
-                    size={18}
-                    color={isDark ? '#FBBF24' : '#D97706'}
-                  />
-                </View>
+              {/* Column 3: Charges */}
+              <View style={styles.portfolioCell}>
                 <Text
                   style={[styles.portfolioVal, { color: colors.foreground }]}
                   numberOfLines={1}
@@ -975,8 +921,9 @@ function DashboardScreenContent() {
                 </Text>
               </View>
             </View>
-          </BlurView>
+          </View>
         </Animated.View>
+        )}
 
         {/* ── Quick Actions Section ── */}
         <AnimatedEntrance delay={100} distance={12}>
@@ -1080,14 +1027,14 @@ function DashboardScreenContent() {
                         width: 20,
                         height: 20,
                         borderRadius: 10,
-                        backgroundColor: isDark ? '#2E1065' : '#F3E8FF',
+                        backgroundColor: colors.surface,
                         borderWidth: 1.5,
-                        borderColor: isDark ? '#0B0F19' : '#F8F8FA',
+                        borderColor: colors.border,
                         alignItems: 'center',
                         justifyContent: 'center',
                       }}
                     >
-                      <Feather name="lock" size={10} color="#8B5CF6" />
+                      <Feather name="lock" size={10} color={colors.mutedForeground} />
                     </View>
                   )}
                 </View>
@@ -1129,9 +1076,9 @@ function DashboardScreenContent() {
                     Interactive equity curve & monthly ROI analysis
                   </Text>
                 </View>
-                <View style={[styles.lockedBadge, { backgroundColor: isDark ? '#2E1065' : '#F3E8FF' }]}>
-                  <Feather name="lock" size={11} color="#8B5CF6" style={{ marginRight: 4 }} />
-                  <Text style={[styles.lockedBadgeText, { color: '#8B5CF6' }]}>PRO</Text>
+                <View style={[styles.lockedBadge, { backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border }]}>
+                  <Feather name="lock" size={11} color={colors.mutedForeground} style={{ marginRight: 4 }} />
+                  <Text style={[styles.lockedBadgeText, { color: colors.mutedForeground }]}>PRO</Text>
                 </View>
               </View>
             </TouchableOpacity>
@@ -1160,9 +1107,9 @@ function DashboardScreenContent() {
                     Allotment success rates & profit share per PAN
                   </Text>
                 </View>
-                <View style={[styles.lockedBadge, { backgroundColor: isDark ? '#2E1065' : '#F3E8FF' }]}>
-                  <Feather name="lock" size={11} color="#8B5CF6" style={{ marginRight: 4 }} />
-                  <Text style={[styles.lockedBadgeText, { color: '#8B5CF6' }]}>PRO</Text>
+                <View style={[styles.lockedBadge, { backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border }]}>
+                  <Feather name="lock" size={11} color={colors.mutedForeground} style={{ marginRight: 4 }} />
+                  <Text style={[styles.lockedBadgeText, { color: colors.mutedForeground }]}>PRO</Text>
                 </View>
               </View>
             </TouchableOpacity>
@@ -1307,11 +1254,12 @@ const styles = StyleSheet.create({
 
   // Net Profit Hero Section
   heroSection: {
-    paddingVertical: 39,
+    paddingTop: 16,
+    paddingBottom: 32,
     position: 'relative',
-    minHeight: 217,
+    minHeight: 196,
     width: '100%',
-    justifyContent: 'center',
+    justifyContent: 'flex-start',
     overflow: 'hidden',
   },
   graphicsRow: {
@@ -1345,63 +1293,53 @@ const styles = StyleSheet.create({
     paddingRight: 20,
     zIndex: 2,
   },
-  eyebrowRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    marginBottom: 6,
-  },
   heroEyebrow: {
     fontSize: 11,
     fontFamily: 'GoogleSansFlex_700Bold',
     letterSpacing: 1.2,
     textTransform: 'uppercase',
-  },
-  eyebrowDot: {
-    width: 5,
-    height: 5,
-    borderRadius: 2.5,
-  },
-  glassValueCard: {
-    borderRadius: 18,
-    borderWidth: 1,
-    paddingHorizontal: 16,
-    paddingVertical: 6,
-    marginVertical: 4,
-    overflow: 'hidden',
+    marginBottom: 4,
   },
   heroValue: {
     fontSize: 38,
     fontFamily: 'SpaceGrotesk_700Bold',
     letterSpacing: -1.2,
     lineHeight: 44,
+    marginBottom: 4,
   },
   heroBadgeRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-  },
-  heroBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 20,
+    gap: 5,
+    marginTop: 2,
   },
   heroBadgeText: {
-    fontSize: 12,
+    fontSize: 12.5,
     fontFamily: 'GoogleSansFlex_700Bold',
   },
   heroSubtitle: {
-    fontSize: 13,
+    fontSize: 12.5,
     fontFamily: 'GoogleSansFlex_500Medium',
+  },
+  viewFullReportBtn: {
+    marginTop: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#000000',
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 9999,
+  },
+  viewFullReportText: {
+    color: '#FFFFFF',
+    fontSize: 10,
+    fontFamily: 'GoogleSansFlex_600SemiBold',
   },
 
   // Quick Actions Section
   quickActionsSection: {
     marginBottom: 20,
-    marginTop: 4,
+    marginTop: 8,
   },
   quickActionsEyebrow: {
     fontSize: 10,
@@ -1439,7 +1377,7 @@ const styles = StyleSheet.create({
   portfolioCard: {
     marginHorizontal: 16,
     marginBottom: 20,
-    borderRadius: 24,
+    borderRadius: 16,
     borderWidth: 1,
     paddingHorizontal: 18,
     paddingTop: 18,

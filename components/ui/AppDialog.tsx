@@ -128,10 +128,12 @@ export function AppDialog({
             },
           ]}
         >
-          {/* Icon Badge */}
-          <View style={[styles.iconWrap, isNarrow && styles.iconWrapNarrow, { backgroundColor: iconConfig.bg }]}>
-            <Feather name={iconConfig.name as any} size={isNarrow ? 22 : 26} color={iconConfig.color} />
-          </View>
+          {/* Icon Badge (only on success / error alerts, not routine confirmations) */}
+          {(type === 'success' || type === 'error') && (
+            <View style={[styles.iconWrap, isNarrow && styles.iconWrapNarrow, { backgroundColor: iconConfig.bg }]}>
+              <Feather name={iconConfig.name as any} size={isNarrow ? 20 : 22} color={iconConfig.color} />
+            </View>
+          )}
 
           {/* Title & Body */}
           <Text

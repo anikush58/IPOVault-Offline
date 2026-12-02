@@ -14,8 +14,15 @@ import type { SQLiteDatabase } from 'expo-sqlite';
 import { firestore } from '../auth/firebaseConfig';
 import { safeAsyncStorage } from '@/utils/safeAsyncStorage';
 import { safeRunAsync, safeGetFirstAsync, runWithTransaction, isClosedResourceError, markDatabaseOpen } from '@/utils/sqliteDebug';
-import { saveBase64ToLocalImage } from '@/utils/imageUtils';
+import { saveBase64ToLocalImage, ensureBase64DataUrl } from '@/utils/imageUtils';
 import { concurrencyTelemetry } from '@/utils/concurrencyTelemetry';
+import {
+  ALL_SYNC_CATEGORIES,
+  getCloudSyncPreferences,
+  isCollectionSyncEnabled,
+  markPendingSyncComplete,
+  type SelectableSyncCategory,
+} from './cloudSyncPreferences';
 
 export const LAST_FIRESTORE_SYNC_KEY = 'ipovault_last_firestore_sync_ts';
 export const FIRESTORE_MIGRATED_KEY_PREFIX = 'ipovault_migrated_to_firestore_';
@@ -59,6 +66,7 @@ export interface SyncResult {
   applicationCount?: number;
   bankCount?: number;
   allotmentCount?: number;
+  skippedByPreference?: boolean;
   error?: string;
 }
 
@@ -133,6 +141,7 @@ export interface DeltaSyncResult {
   changesApplied?: number;
   stage1DurationMs?: number;
   totalDurationMs?: number;
+  skippedByPreference?: boolean;
   error?: string;
 }
 
@@ -440,6 +449,15 @@ export async function syncUserDataToFirestore(
     return { success: false, error: 'User is not authenticated.' };
   }
 
+  const syncPrefs = await getCloudSyncPreferences(uid);
+  if (!syncPrefs.cloudSyncEnabled) {
+    return {
+      success: false,
+      skippedByPreference: true,
+      error: 'Cloud sync is currently turned off.',
+    };
+  }
+
   if (activeSyncsByUid.has(uid) || isSyncInProgress) {
     return { success: false, error: 'A cloud synchronization is already in progress for this account.' };
   }
@@ -449,46 +467,61 @@ export async function syncUserDataToFirestore(
   const syncProbe = concurrencyTelemetry.startExecuting('SYNC_TASK', 'firestore.syncUserData');
   try {
     const nowIso = new Date().toISOString();
-    const userCount = exportData.users?.length || 0;
-    const ipoCount = exportData.ipos?.length || 0;
-    const applicationCount = exportData.applications?.length || 0;
-    const bankCount = exportData.banks?.length || 0;
-    const allotmentCount = exportData.allotments?.length || 0;
+    const syncUsers = syncPrefs.categories.profiles ? (exportData.users || []) : [];
+    const syncIpos = syncPrefs.categories.applications ? (exportData.ipos || []) : [];
+    const syncApps = syncPrefs.categories.applications ? (exportData.applications || []) : [];
+    const syncAllots = syncPrefs.categories.applications ? (exportData.allotments || []) : [];
+    const syncBanks = syncPrefs.categories.bankAccounts ? (exportData.banks || []) : [];
+    const syncDeletedBanks = syncPrefs.categories.bankAccounts ? (exportData.deleted_banks || []) : [];
 
-    // 1. Write lightweight sync metadata & bootstrap summary
+    const userCount = syncUsers.length;
+    const ipoCount = syncIpos.length;
+    const applicationCount = syncApps.length;
+    const bankCount = syncBanks.length;
+    const allotmentCount = syncAllots.length;
+
+    // 1. Write lightweight sync metadata & bootstrap summary (merge so disabled categories preserve existing counts)
     const metaRef = doc(firestore, `users/${uid}/metadata/sync_state`);
-    const metadata: CloudSyncMetadata = {
+    const metaPatch: Record<string, any> = {
       last_synced_at: nowIso,
       version: exportData.version || 1,
-      userCount,
-      ipoCount,
-      applicationCount,
-      bankCount,
-      allotmentCount,
+      owner_id: uid,
+      updated_at: serverTimestamp(),
     };
-    await setDoc(metaRef, {
-      ...metadata,
-      owner_id: uid,
-      updated_at: serverTimestamp(),
-    });
+    const snapshotCountsPatch: Record<string, number> = {};
+    if (syncPrefs.categories.profiles) {
+      metaPatch.userCount = userCount;
+      snapshotCountsPatch.users = userCount;
+    }
+    if (syncPrefs.categories.applications) {
+      metaPatch.ipoCount = ipoCount;
+      metaPatch.applicationCount = applicationCount;
+      metaPatch.allotmentCount = allotmentCount;
+      snapshotCountsPatch.ipos = ipoCount;
+      snapshotCountsPatch.applications = applicationCount;
+      snapshotCountsPatch.allotments = allotmentCount;
+    }
+    if (syncPrefs.categories.bankAccounts) {
+      metaPatch.bankCount = bankCount;
+      snapshotCountsPatch.banks = bankCount;
+    }
 
-    // Write optional lightweight snapshot header (~200 bytes)
+    await setDoc(metaRef, metaPatch, { merge: true });
+
     const snapshotRef = doc(firestore, `users/${uid}/metadata/snapshot`);
-    await setDoc(snapshotRef, {
-      version: exportData.version || 1,
-      owner_id: uid,
-      synced_at: nowIso,
-      updated_at: serverTimestamp(),
-      counts: {
-        users: userCount,
-        ipos: ipoCount,
-        applications: applicationCount,
-        banks: bankCount,
-        allotments: allotmentCount,
+    await setDoc(
+      snapshotRef,
+      {
+        version: exportData.version || 1,
+        owner_id: uid,
+        synced_at: nowIso,
+        updated_at: serverTimestamp(),
+        counts: snapshotCountsPatch,
       },
-    });
+      { merge: true }
+    );
 
-    // 2. Batch write all entity records into subcollections
+    // 2. Batch write enabled entity records into subcollections
     const MAX_OPS_PER_BATCH = 450;
     const batches = [writeBatch(firestore)];
     let opCount = 0;
@@ -505,7 +538,7 @@ export async function syncUserDataToFirestore(
     };
 
     // Subcollection: profiles (/users/{uid}/profiles/{id})
-    for (const u of exportData.users || []) {
+    for (const u of syncUsers) {
       if (!u?.id) continue;
       const dRef = doc(firestore, `users/${uid}/profiles/${u.id}`);
       addBatchOp(() =>
@@ -518,7 +551,7 @@ export async function syncUserDataToFirestore(
     }
 
     // Subcollection: ipos (/users/{uid}/ipos/{id})
-    for (const ipo of exportData.ipos || []) {
+    for (const ipo of syncIpos) {
       if (!ipo?.id) continue;
       const dRef = doc(firestore, `users/${uid}/ipos/${ipo.id}`);
       addBatchOp(() =>
@@ -531,7 +564,7 @@ export async function syncUserDataToFirestore(
     }
 
     // Subcollection: applications (/users/{uid}/applications/{id})
-    for (const app of exportData.applications || []) {
+    for (const app of syncApps) {
       if (!app?.id) continue;
       const dRef = doc(firestore, `users/${uid}/applications/${app.id}`);
       addBatchOp(() =>
@@ -544,7 +577,7 @@ export async function syncUserDataToFirestore(
     }
 
     // Subcollection: bankAccounts (/users/{uid}/bankAccounts/{id})
-    for (const b of exportData.banks || []) {
+    for (const b of syncBanks) {
       if (!b?.id) continue;
       const dRef = doc(firestore, `users/${uid}/bankAccounts/${b.id}`);
       addBatchOp(() =>
@@ -557,7 +590,7 @@ export async function syncUserDataToFirestore(
     }
 
     // Subcollection: bankAccounts tombstones (/users/{uid}/bankAccounts/{id})
-    for (const b of exportData.deleted_banks || []) {
+    for (const b of syncDeletedBanks) {
       if (!b?.id) continue;
       const dRef = doc(firestore, `users/${uid}/bankAccounts/${b.id}`);
       addBatchOp(() =>
@@ -570,7 +603,7 @@ export async function syncUserDataToFirestore(
     }
 
     // Subcollection: allotments (/users/{uid}/allotments/{id})
-    for (const alt of exportData.allotments || []) {
+    for (const alt of syncAllots) {
       if (!alt?.id) continue;
       const dRef = doc(firestore, `users/${uid}/allotments/${alt.id}`);
       addBatchOp(() =>
@@ -1469,6 +1502,16 @@ export async function syncDeltaFromFirestore(
 ): Promise<DeltaSyncResult> {
   if (!uid) return { success: false, error: 'User is not authenticated.' };
 
+  const syncPrefs = await getCloudSyncPreferences(uid);
+  if (!syncPrefs.cloudSyncEnabled) {
+    return {
+      success: true,
+      upToDate: true,
+      changesApplied: 0,
+      skippedByPreference: true,
+    };
+  }
+
   if (activeSyncsByUid.has(uid) || isSyncInProgress) {
     if (isDev) console.log(`[firestoreSyncService] Sync already active for user ${uid}, skipping duplicate execution.`);
     return { success: true, upToDate: true, changesApplied: 0 };
@@ -1522,22 +1565,28 @@ export async function syncDeltaFromFirestore(
 
       const stage1DurationMs = Date.now() - totalStartTime;
 
+      const filteredStage1Data: CriticalUserData = {
+        users: syncPrefs.categories.profiles ? stage1Res.data.users : [],
+        ipos: syncPrefs.categories.applications ? stage1Res.data.ipos : [],
+        applications: syncPrefs.categories.applications ? stage1Res.data.applications : [],
+      };
+
       // Ingest Stage 1 Atomically into SQLite
       if (stagedCallbacks.onCriticalDataReady) {
-        await stagedCallbacks.onCriticalDataReady(stage1Res.data);
+        await stagedCallbacks.onCriticalDataReady(filteredStage1Data);
       } else if (stagedCallbacks.importJSONFallback) {
         await stagedCallbacks.importJSONFallback({
-          users: stage1Res.data.users,
-          ipos: stage1Res.data.ipos,
-          applications: stage1Res.data.applications,
+          users: filteredStage1Data.users,
+          ipos: filteredStage1Data.ipos,
+          applications: filteredStage1Data.applications,
         });
       } else {
         await applyCriticalDeltaToSQLite(
           db,
           {
-            profiles: stage1Res.data.users,
-            ipos: stage1Res.data.ipos,
-            applications: stage1Res.data.applications,
+            profiles: filteredStage1Data.users,
+            ipos: filteredStage1Data.ipos,
+            applications: filteredStage1Data.applications,
           },
           uid
         );
@@ -1551,19 +1600,23 @@ export async function syncDeltaFromFirestore(
       // Continue Stage 2 (Secondary Data) in the background
       const stage2Res = await stage2FetchPromise;
       if (stage2Res.success && stage2Res.data) {
+        const filteredStage2Data: SecondaryUserData = {
+          banks: syncPrefs.categories.bankAccounts ? stage2Res.data.banks : [],
+          allotments: syncPrefs.categories.applications ? stage2Res.data.allotments : [],
+        };
         if (stagedCallbacks.onSecondaryDataReady) {
-          await stagedCallbacks.onSecondaryDataReady(stage2Res.data);
+          await stagedCallbacks.onSecondaryDataReady(filteredStage2Data);
         } else if (stagedCallbacks.importJSONFallback) {
           await stagedCallbacks.importJSONFallback({
-            banks: stage2Res.data.banks,
-            allotments: stage2Res.data.allotments,
+            banks: filteredStage2Data.banks,
+            allotments: filteredStage2Data.allotments,
           });
         } else {
           await applySecondaryDeltaToSQLite(
             db,
             {
-              bankAccounts: stage2Res.data.banks,
-              allotments: stage2Res.data.allotments,
+              bankAccounts: filteredStage2Data.banks,
+              allotments: filteredStage2Data.allotments,
             },
             uid
           );
@@ -1571,7 +1624,7 @@ export async function syncDeltaFromFirestore(
       }
 
       // Continue Stage 3 (Image persistence) asynchronously in background
-      persistImagesInBackground(db, stage1Res.data.ipos, stage1Res.data.users).then((count) => {
+      persistImagesInBackground(db, filteredStage1Data.ipos, filteredStage1Data.users).then((count) => {
         stagedCallbacks.onImageCachingComplete?.(count);
       });
 
@@ -1607,7 +1660,14 @@ export async function syncDeltaFromFirestore(
       if (isDev) console.log(`[firestoreSyncService] Cloud metadata missing, falling back to full restore for user ${uid}.`);
       const fullRestore = await fetchUserDataFromFirestore(uid);
       if (fullRestore.success && fullRestore.data && stagedCallbacks.importJSONFallback) {
-        await stagedCallbacks.importJSONFallback(fullRestore.data);
+        await stagedCallbacks.importJSONFallback({
+          ...fullRestore.data,
+          users: syncPrefs.categories.profiles ? fullRestore.data.users : [],
+          ipos: syncPrefs.categories.applications ? fullRestore.data.ipos : [],
+          applications: syncPrefs.categories.applications ? fullRestore.data.applications : [],
+          allotments: syncPrefs.categories.applications ? fullRestore.data.allotments : [],
+          banks: syncPrefs.categories.bankAccounts ? fullRestore.data.banks : [],
+        });
       }
       const syncTs = fullRestore.restoredAt || new Date().toISOString();
       await setLocalSyncCursor(uid, syncTs);
@@ -1645,26 +1705,32 @@ export async function syncDeltaFromFirestore(
       return { success: false, error: stage1DeltaRes.error || 'Failed to fetch critical delta changes.' };
     }
 
+    const filteredCriticalDelta: CriticalDeltaChanges = {
+      profiles: syncPrefs.categories.profiles ? stage1DeltaRes.changes.profiles : [],
+      ipos: syncPrefs.categories.applications ? stage1DeltaRes.changes.ipos : [],
+      applications: syncPrefs.categories.applications ? stage1DeltaRes.changes.applications : [],
+    };
+
     const stage1Changed =
-      stage1DeltaRes.changes.profiles.length +
-      stage1DeltaRes.changes.ipos.length +
-      stage1DeltaRes.changes.applications.length;
+      filteredCriticalDelta.profiles.length +
+      filteredCriticalDelta.ipos.length +
+      filteredCriticalDelta.applications.length;
 
     if (stage1Changed > 0) {
       if (stagedCallbacks.onCriticalDataReady) {
         await stagedCallbacks.onCriticalDataReady({
-          users: stage1DeltaRes.changes.profiles,
-          ipos: stage1DeltaRes.changes.ipos,
-          applications: stage1DeltaRes.changes.applications,
+          users: filteredCriticalDelta.profiles,
+          ipos: filteredCriticalDelta.ipos,
+          applications: filteredCriticalDelta.applications,
         });
       } else if (stagedCallbacks.importJSONFallback) {
         await stagedCallbacks.importJSONFallback({
-          users: stage1DeltaRes.changes.profiles,
-          ipos: stage1DeltaRes.changes.ipos,
-          applications: stage1DeltaRes.changes.applications,
+          users: filteredCriticalDelta.profiles,
+          ipos: filteredCriticalDelta.ipos,
+          applications: filteredCriticalDelta.applications,
         });
       } else {
-        await applyCriticalDeltaToSQLite(db, stage1DeltaRes.changes, uid);
+        await applyCriticalDeltaToSQLite(db, filteredCriticalDelta, uid);
       }
     }
 
@@ -1677,30 +1743,34 @@ export async function syncDeltaFromFirestore(
     const stage2DeltaRes = await stage2DeltaPromise;
     let stage2Changed = 0;
     if (stage2DeltaRes.success && stage2DeltaRes.changes) {
+      const filteredSecondaryDelta: SecondaryDeltaChanges = {
+        bankAccounts: syncPrefs.categories.bankAccounts ? stage2DeltaRes.changes.bankAccounts : [],
+        allotments: syncPrefs.categories.applications ? stage2DeltaRes.changes.allotments : [],
+      };
       stage2Changed =
-        stage2DeltaRes.changes.bankAccounts.length +
-        stage2DeltaRes.changes.allotments.length;
+        filteredSecondaryDelta.bankAccounts.length +
+        filteredSecondaryDelta.allotments.length;
 
       if (stage2Changed > 0) {
         if (stagedCallbacks.onSecondaryDataReady) {
           await stagedCallbacks.onSecondaryDataReady({
-            banks: stage2DeltaRes.changes.bankAccounts,
-            allotments: stage2DeltaRes.changes.allotments,
+            banks: filteredSecondaryDelta.bankAccounts,
+            allotments: filteredSecondaryDelta.allotments,
           });
         } else if (stagedCallbacks.importJSONFallback) {
           await stagedCallbacks.importJSONFallback({
-            banks: stage2DeltaRes.changes.bankAccounts,
-            allotments: stage2DeltaRes.changes.allotments,
+            banks: filteredSecondaryDelta.bankAccounts,
+            allotments: filteredSecondaryDelta.allotments,
           });
         } else {
-          await applySecondaryDeltaToSQLite(db, stage2DeltaRes.changes, uid);
+          await applySecondaryDeltaToSQLite(db, filteredSecondaryDelta, uid);
         }
       }
     }
 
     // Process Stage 3 image persistence for updated records
     if (stage1Changed > 0) {
-      persistImagesInBackground(db, stage1DeltaRes.changes.ipos, stage1DeltaRes.changes.profiles).then((count) => {
+      persistImagesInBackground(db, filteredCriticalDelta.ipos, filteredCriticalDelta.profiles).then((count) => {
         stagedCallbacks.onImageCachingComplete?.(count);
       });
     }
@@ -1748,6 +1818,7 @@ export async function syncApplicationsBatch(
 ): Promise<void> {
   if (!uid || !apps || apps.length === 0) return;
   if (isSuppressingCloudSync()) return;
+  if (!(await isCollectionSyncEnabled(uid, 'applications'))) return;
 
   try {
     const nowIso = new Date().toISOString();
@@ -1803,6 +1874,7 @@ export async function syncSingleDocUpsert(
 ): Promise<void> {
   if (!uid || !docId) return;
   if (isSuppressingCloudSync()) return;
+  if (!(await isCollectionSyncEnabled(uid, collectionName))) return;
 
   try {
     const targetColl =
@@ -1854,6 +1926,7 @@ export async function syncSingleDocDelete(
 ): Promise<void> {
   if (!uid || !docId) return;
   if (isSuppressingCloudSync()) return;
+  if (!(await isCollectionSyncEnabled(uid, collectionName))) return;
 
   try {
     const targetColl =
@@ -1923,6 +1996,8 @@ export function scheduleDebouncedFirestoreSync(
   autoSyncDebounceTimer = setTimeout(async () => {
     try {
       if (!scheduledUid || isSuppressingCloudSync() || isCloudSyncBusy()) return;
+      const prefs = await getCloudSyncPreferences(scheduledUid);
+      if (!prefs.cloudSyncEnabled) return;
       const jsonStr = await exportJSONFn();
       if (!jsonStr) return;
       const data = JSON.parse(jsonStr) as IPOVaultExportData;
@@ -1931,5 +2006,240 @@ export function scheduleDebouncedFirestoreSync(
       if (isDev) console.warn('[firestoreSyncService] Debounced sync error:', err);
     }
   }, delayMs);
+}
+
+export interface CatchUpSyncResult {
+  success: boolean;
+  syncedCount: number;
+  syncedAt?: string;
+  error?: string;
+}
+
+/**
+ * Automatically uploads any local records created, updated, or deleted since a category or
+ * master cloud sync was last turned off, without altering previously synced cloud records.
+ */
+export async function syncPendingSelectiveChangesToFirestore(
+  uid: string,
+  db: SQLiteDatabase,
+): Promise<CatchUpSyncResult> {
+  if (!uid || !db) {
+    return { success: false, syncedCount: 0, error: 'Missing user or database.' };
+  }
+
+  const prefs = await getCloudSyncPreferences(uid);
+  if (!prefs.cloudSyncEnabled) {
+    return { success: false, syncedCount: 0, error: 'Cloud sync is paused.' };
+  }
+
+  const pendingCategories: SelectableSyncCategory[] = ALL_SYNC_CATEGORIES.filter(
+    (cat) => prefs.categories[cat] && Boolean(prefs.pendingSyncSince[cat])
+  );
+
+  if (pendingCategories.length === 0) {
+    return { success: true, syncedCount: 0 };
+  }
+
+  try {
+    markDatabaseOpen(db);
+    const nowIso = new Date().toISOString();
+    const MAX_OPS_PER_BATCH = 450;
+    const batches = [writeBatch(firestore)];
+    let batchIdx = 0;
+    let opCount = 0;
+    let totalDocs = 0;
+
+    const addOp = (fn: () => void) => {
+      if (opCount >= MAX_OPS_PER_BATCH) {
+        batches.push(writeBatch(firestore));
+        batchIdx++;
+        opCount = 0;
+      }
+      fn();
+      opCount++;
+      totalDocs++;
+    };
+
+    const tsFilter = '(updated_at >= ? OR created_at >= ? OR (deleted_at IS NOT NULL AND deleted_at >= ?))';
+
+    if (prefs.categories.profiles && prefs.pendingSyncSince.profiles) {
+      const since = prefs.pendingSyncSince.profiles;
+      const rows = await db.getAllAsync<any>(
+        `SELECT * FROM users_table WHERE (owner_id = ? OR owner_id IS NULL OR owner_id = '') AND ${tsFilter}`,
+        [uid, since, since, since]
+      );
+      for (const row of rows || []) {
+        if (!row?.id) continue;
+        const dRef = doc(firestore, `users/${uid}/profiles/${row.id}`);
+        if (row.deleted_at) {
+          addOp(() =>
+            batches[batchIdx].set(
+              dRef,
+              { id: row.id, owner_id: uid, updated_at: row.updated_at || nowIso, deleted_at: row.deleted_at },
+              { merge: true }
+            )
+          );
+        } else {
+          let avatarUrl = row.avatar_url || '';
+          if (avatarUrl && !avatarUrl.startsWith('data:') && !avatarUrl.startsWith('http')) {
+            try {
+              const converted = await ensureBase64DataUrl(avatarUrl);
+              if (converted) avatarUrl = converted;
+            } catch {}
+          }
+          addOp(() =>
+            batches[batchIdx].set(
+              dRef,
+              {
+                ...row,
+                avatar_url: avatarUrl,
+                avatarUrl,
+                owner_id: uid,
+                updated_at: row.updated_at || nowIso,
+                deleted_at: null,
+              },
+              { merge: true }
+            )
+          );
+        }
+      }
+    }
+
+    if (prefs.categories.applications && prefs.pendingSyncSince.applications) {
+      const since = prefs.pendingSyncSince.applications;
+      const rows = await db.getAllAsync<any>(
+        `SELECT * FROM ipo_listings WHERE (owner_id = ? OR owner_id IS NULL OR owner_id = '') AND ${tsFilter}`,
+        [uid, since, since, since]
+      );
+      for (const row of rows || []) {
+        if (!row?.id) continue;
+        const dRef = doc(firestore, `users/${uid}/ipos/${row.id}`);
+        if (row.deleted_at) {
+          addOp(() =>
+            batches[batchIdx].set(
+              dRef,
+              { id: row.id, owner_id: uid, updated_at: row.updated_at || nowIso, deleted_at: row.deleted_at },
+              { merge: true }
+            )
+          );
+        } else {
+          addOp(() =>
+            batches[batchIdx].set(
+              dRef,
+              { ...row, owner_id: uid, updated_at: row.updated_at || nowIso, deleted_at: null },
+              { merge: true }
+            )
+          );
+        }
+      }
+    }
+
+    if (prefs.categories.applications && prefs.pendingSyncSince.applications) {
+      const since = prefs.pendingSyncSince.applications;
+      const appRows = await db.getAllAsync<any>(
+        `SELECT * FROM ipo_applications WHERE (owner_id = ? OR owner_id IS NULL OR owner_id = '') AND ${tsFilter}`,
+        [uid, since, since, since]
+      );
+      for (const row of appRows || []) {
+        if (!row?.id) continue;
+        const dRef = doc(firestore, `users/${uid}/applications/${row.id}`);
+        if (row.deleted_at) {
+          addOp(() =>
+            batches[batchIdx].set(
+              dRef,
+              { id: row.id, owner_id: uid, updated_at: row.updated_at || nowIso, deleted_at: row.deleted_at },
+              { merge: true }
+            )
+          );
+        } else {
+          addOp(() =>
+            batches[batchIdx].set(
+              dRef,
+              { ...row, category: row.category || 'RETAIL', owner_id: uid, updated_at: row.updated_at || nowIso, deleted_at: null },
+              { merge: true }
+            )
+          );
+        }
+      }
+
+      const allotRows = await db.getAllAsync<any>(
+        `SELECT alt.* FROM ipo_allotments alt
+         JOIN ipo_applications a ON alt.application_id = a.id
+         WHERE (a.owner_id = ? OR a.owner_id IS NULL OR a.owner_id = '')
+           AND (alt.updated_at >= ? OR alt.created_at >= ? OR alt.checked_at >= ?)`,
+        [uid, since, since, since]
+      );
+      for (const alt of allotRows || []) {
+        if (!alt?.id) continue;
+        const dRef = doc(firestore, `users/${uid}/allotments/${alt.id}`);
+        addOp(() =>
+          batches[batchIdx].set(
+            dRef,
+            { ...alt, owner_id: uid, updated_at: alt.updated_at || nowIso, deleted_at: null },
+            { merge: true }
+          )
+        );
+      }
+    }
+
+    if (prefs.categories.bankAccounts && prefs.pendingSyncSince.bankAccounts) {
+      const since = prefs.pendingSyncSince.bankAccounts;
+      const bankRows = await db.getAllAsync<any>(
+        `SELECT * FROM bank_accounts WHERE (owner_id = ? OR owner_id IS NULL OR owner_id = '') AND ${tsFilter}`,
+        [uid, since, since, since]
+      );
+      for (const row of bankRows || []) {
+        if (!row?.id) continue;
+        const dRef = doc(firestore, `users/${uid}/bankAccounts/${row.id}`);
+        if (row.deleted_at) {
+          addOp(() =>
+            batches[batchIdx].set(
+              dRef,
+              { id: row.id, owner_id: uid, updated_at: row.updated_at || nowIso, deleted_at: row.deleted_at },
+              { merge: true }
+            )
+          );
+        } else {
+          addOp(() =>
+            batches[batchIdx].set(
+              dRef,
+              { ...row, upi_app: row.upi_app || '', owner_id: uid, updated_at: row.updated_at || nowIso, deleted_at: null },
+              { merge: true }
+            )
+          );
+        }
+      }
+    }
+
+    if (totalDocs > 0) {
+      const metaRef = doc(firestore, `users/${uid}/metadata/sync_state`);
+      addOp(() =>
+        batches[batchIdx].set(
+          metaRef,
+          { last_synced_at: nowIso, owner_id: uid, updated_at: serverTimestamp() },
+          { merge: true }
+        )
+      );
+      for (const b of batches) {
+        await b.commit();
+      }
+      await setLocalSyncCursor(uid, nowIso);
+      await safeAsyncStorage.setItem(LAST_FIRESTORE_SYNC_KEY, nowIso);
+    }
+
+    await markPendingSyncComplete(uid, pendingCategories);
+    return {
+      success: true,
+      syncedCount: totalDocs > 0 ? totalDocs - 1 : 0, // exclude metadata op
+      syncedAt: totalDocs > 0 ? nowIso : undefined,
+    };
+  } catch (err: any) {
+    if (isDev) console.warn('[firestoreSyncService] syncPendingSelectiveChangesToFirestore error:', err);
+    return {
+      success: false,
+      syncedCount: 0,
+      error: err?.message || 'Failed to sync recent changes.',
+    };
+  }
 }
 

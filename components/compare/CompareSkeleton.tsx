@@ -53,7 +53,7 @@ const styles = StyleSheet.create({
   },
   colCard: {
     flex: 1,
-    borderRadius: 18,
+    borderRadius: 16,
     borderWidth: 1,
     padding: 16,
     alignItems: 'center',

@@ -91,7 +91,7 @@ export const ProFeatureBanner: React.FC<ProFeatureBannerProps> = ({
 const styles = StyleSheet.create({
   bannerCard: {
     borderWidth: 1,
-    borderRadius: 14,
+    borderRadius: 16,
     padding: 12,
     marginHorizontal: 16,
     marginVertical: 10,

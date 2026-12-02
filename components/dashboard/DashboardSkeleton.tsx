@@ -27,7 +27,8 @@ export function DashboardSkeleton() {
           </View>
         </View>
 
-        {/* ── Portfolio Details Card Skeleton ── */}
+        {/* ── Portfolio Details Card Skeleton (hidden to match Dashboard) ── */}
+        {false && (
         <View style={[styles.detailsCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
           <View style={styles.gridRow}>
             <View style={styles.gridCol}>
@@ -51,6 +52,7 @@ export function DashboardSkeleton() {
             </View>
           </View>
         </View>
+        )}
 
         {/* ── Section Header Skeleton ── */}
         <View style={styles.sectionHeader}>
@@ -86,7 +88,7 @@ const styles = StyleSheet.create({
     gap: 16,
   },
   heroCard: {
-    borderRadius: 20,
+    borderRadius: 16,
     borderWidth: 1,
     padding: 20,
   },
@@ -101,7 +103,7 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   detailsCard: {
-    borderRadius: 20,
+    borderRadius: 16,
     borderWidth: 1,
     padding: 18,
   },

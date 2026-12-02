@@ -64,7 +64,6 @@ export const CompareHeader = React.memo(function CompareHeader({ title = 'IPO Co
         />
 
         <View style={styles.titleWrap}>
-          <Text style={[styles.eyebrow, { color: colors.primary }]}>SIDE-BY-SIDE ANALYTICS</Text>
           <View style={styles.titleRow}>
             <Text style={[styles.headerTitle, { color: colors.foreground }]}>{title}</Text>
             <View style={[styles.countBadge, { backgroundColor: colors.primary + '18' }]}>

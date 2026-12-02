@@ -887,7 +887,7 @@ export function formatIpoHubStatusLabel(
   nowMs: number = Date.now(),
 ): string {
   if (!lastCheckedAt || lastCheckedAt <= 0) {
-    return 'Cached offline';
+    return '';
   }
   const diffMs = Math.max(0, nowMs - lastCheckedAt);
   if (lastOutcome === 'not_modified' && diffMs < 60 * 1000) {

@@ -16,11 +16,17 @@ import {
 import { Feather } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { BlurView } from 'expo-blur';
+import * as FileSystem from 'expo-file-system/legacy';
+import * as Sharing from 'expo-sharing';
+import * as Haptics from 'expo-haptics';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { useColors } from '@/hooks/useColors';
 import { useTheme } from '@/context/ThemeContext';
+import { useDialog } from '@/context/DialogContext';
 import { useAppExperience } from '@/context/AppExperienceContext';
+import { useProGate } from '@/hooks/useProGate';
+import { ProGateSheet } from '@/components/gates/ProGateSheet';
 
 import { Icon } from '@/components/ui/Icon';
 import { IconButton } from '@/components/ui/IconButton';
@@ -30,6 +36,7 @@ import { AnalyticsSkeleton } from '@/components/analytics/AnalyticsSkeleton';
 import { Tabs } from '@/components/ui/Tabs';
 import { calculateAppTaxAndNet, calcBuyValue } from '@/utils/calculations';
 import { formatCurrency, getResolvedLogoUrl } from '@/utils/formatters';
+import { generatePortfolioReportHtml } from '@/utils/exportUtils';
 import { useDB } from '@/context/DBContext';
 
 type TabType = 'profits' | 'holding' | 'charges';
@@ -140,11 +147,14 @@ function PortfolioReportScreenContent() {
   const { resolvedScheme } = useTheme();
   const isDark = resolvedScheme === 'dark';
   const { applications, users, ipos, isLoading, refresh } = useDB();
+  const { showError } = useDialog();
+  const { isGateVisible, gatedFeature, closeGate, onRewardedSuccess, requireExportAccess } = useProGate();
 
   const [activeTab, setActiveTab] = useState<TabType>('profits');
   const [showSearch, setShowSearch] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedPeriod, setSelectedPeriod] = useState<string>('All Time');
+  const [exportingPdf, setExportingPdf] = useState(false);
 
   // Filter state
   const [filterUserIds, setFilterUserIds] = useState<string[]>([]);
@@ -413,6 +423,87 @@ function PortfolioReportScreenContent() {
     outputRange: [0, 0, 1],
   });
 
+  const reportExportApps = useMemo(() => {
+    const now = new Date();
+    const currentMonth = now.getMonth();
+    const currentYear = now.getFullYear();
+    const lastMonthIndex = currentMonth === 0 ? 11 : currentMonth - 1;
+    const lastMonthYear = currentMonth === 0 ? currentYear - 1 : currentYear;
+
+    let list = baseFilteredApps.filter((a) => {
+      if (a.status !== 'Sold' && a.status !== 'Holding') return false;
+      if (selectedPeriod !== 'All Time') {
+        const dateStr = a.sale_date || (a as any).updated_at || (a as any).created_at;
+        const appDate = parseAppDate(dateStr);
+        if (appDate) {
+          if (selectedPeriod === 'This Month') {
+            if (appDate.getMonth() !== currentMonth || appDate.getFullYear() !== currentYear) return false;
+          } else if (selectedPeriod === 'Last Month') {
+            if (appDate.getMonth() !== lastMonthIndex || appDate.getFullYear() !== lastMonthYear) return false;
+          } else if (selectedPeriod === 'This Year') {
+            if (appDate.getFullYear() !== currentYear) return false;
+          }
+        }
+      }
+      return true;
+    });
+
+    if (searchQuery.trim()) {
+      const q = searchQuery.toLowerCase();
+      list = list.filter(
+        (a) =>
+          a.user_name.toLowerCase().includes(q) ||
+          (a.user_broker ?? '').toLowerCase().includes(q) ||
+          (a.ipo_name ?? '').toLowerCase().includes(q)
+      );
+    }
+    return list;
+  }, [baseFilteredApps, selectedPeriod, searchQuery]);
+
+  const handleExportPdf = () => {
+    try {
+      Haptics.selectionAsync();
+    } catch {}
+
+    requireExportAccess(async () => {
+      setExportingPdf(true);
+      try {
+        // eslint-disable-next-line @typescript-eslint/no-var-requires
+        const Print = require('expo-print');
+        const html = generatePortfolioReportHtml({
+          periodLabel: selectedPeriod,
+          filterLabel: filterChipLabel || undefined,
+          totals,
+          applications: reportExportApps,
+        });
+
+        if (Platform.OS === 'web') {
+          await Print.printAsync({ html });
+          return;
+        }
+
+        const { uri } = await Print.printToFileAsync({ html });
+        const dateStr = new Date().toISOString().slice(0, 10);
+        const namedUri = `${FileSystem.cacheDirectory}ipovault_portfolio_report_${dateStr}.pdf`;
+        await FileSystem.copyAsync({ from: uri, to: namedUri });
+
+        const canShare = await Sharing.isAvailableAsync();
+        if (canShare) {
+          await Sharing.shareAsync(namedUri, {
+            mimeType: 'application/pdf',
+            UTI: '.pdf',
+            dialogTitle: 'Export Portfolio Report PDF',
+          });
+        }
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      } catch (e: any) {
+        showError('PDF Export Failed', e?.message ?? 'Could not generate portfolio PDF right now.');
+      } finally {
+        setExportingPdf(false);
+      }
+    });
+  };
+
   const topPad = Platform.OS === 'web' ? 20 : insets.top;
 
   return (
@@ -423,7 +514,6 @@ function PortfolioReportScreenContent() {
           <IconButton name="chevron-left" variant="surface" size="md" onPress={() => router.back()} />
           
           <View style={styles.headerCenter} pointerEvents="none">
-            <Text style={[styles.headerEyebrow, { color: colors.primary }]}>REPORTS</Text>
             <Text style={[styles.headerTitle, { color: colors.foreground }]}>Portfolio Report</Text>
           </View>
 
@@ -532,6 +622,8 @@ function PortfolioReportScreenContent() {
                 isVsLastMonthUp={isVsLastMonthUp}
                 selectedPeriod={selectedPeriod}
                 onPeriodChange={setSelectedPeriod}
+                onExportPdf={handleExportPdf}
+                exportingPdf={exportingPdf}
               />
             </View>
           </View>
@@ -596,50 +688,29 @@ function PortfolioReportScreenContent() {
                       style={[styles.subtitleText, { color: isDark ? '#94A3B8' : '#64748B' }]}
                       numberOfLines={1}
                     >
-                      {item.user_name} • {item.user_broker || 'No Broker'} • {item.quantity} Qty
+                      {item.user_name} • {issueTypeLabel} • {item.quantity} Qty
                     </Text>
                   </View>
                 </View>
 
-                {/* Right Badges */}
+                {/* Right Status Badge */}
                 <View style={styles.badgesRow}>
-                  {/* Issue Type Pill */}
-                  <View
-                    style={[
-                      styles.issueTypePill,
-                      {
-                        backgroundColor: isSme ? '#EC4899' : '#4F46E5',
-                        borderColor: isSme ? '#EC4899' : '#4F46E5',
-                      },
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        styles.issueTypeText,
-                        { color: '#FFFFFF' },
-                      ]}
-                    >
-                      {issueTypeLabel}
-                    </Text>
-                  </View>
-
-                  {/* Status Pill */}
                   <View
                     style={[
                       styles.statusPill,
                       item.status === 'Sold'
                         ? {
-                            backgroundColor: '#10B981',
-                            borderColor: '#10B981',
+                            backgroundColor: isDark ? 'rgba(16, 185, 129, 0.16)' : '#ECFDF5',
+                            borderColor: isDark ? 'rgba(52, 211, 153, 0.35)' : '#A7F3D0',
                           }
                         : item.status === 'Holding'
                         ? {
-                            backgroundColor: '#8B5CF6',
-                            borderColor: '#8B5CF6',
+                            backgroundColor: isDark ? 'rgba(99, 102, 241, 0.16)' : '#EEF2FF',
+                            borderColor: isDark ? 'rgba(129, 140, 248, 0.35)' : '#C7D2FE',
                           }
                         : {
-                            backgroundColor: '#F59E0B',
-                            borderColor: '#F59E0B',
+                            backgroundColor: isDark ? 'rgba(245, 158, 11, 0.16)' : '#FFFBEB',
+                            borderColor: isDark ? 'rgba(251, 191, 36, 0.35)' : '#FDE68A',
                           },
                     ]}
                   >
@@ -647,7 +718,12 @@ function PortfolioReportScreenContent() {
                       style={[
                         styles.statusText,
                         {
-                          color: '#FFFFFF',
+                          color:
+                            item.status === 'Sold'
+                              ? (isDark ? '#34D399' : '#059669')
+                              : item.status === 'Holding'
+                              ? (isDark ? '#818CF8' : '#4F46E5')
+                              : (isDark ? '#FBBF24' : '#B45309'),
                         },
                       ]}
                     >
@@ -657,13 +733,12 @@ function PortfolioReportScreenContent() {
                 </View>
               </View>
 
-              {/* Inner Data Card (Matching IPOCard innerDataCard) */}
+              {/* Metrics Grid */}
               <View
                 style={[
                   styles.innerDataCard,
                   {
-                    backgroundColor: colors.cardAlt,
-                    borderColor: colors.border,
+                    borderTopColor: colors.border,
                   },
                 ]}
               >
@@ -671,7 +746,7 @@ function PortfolioReportScreenContent() {
                 <View style={styles.dataRow}>
                   <View style={styles.dataColLeft}>
                     <Text style={[styles.dataLabel, { color: isDark ? '#94A3B8' : '#64748B' }]}>
-                      {activeTab === 'holding' ? 'ISSUE PRICE' : 'BUY PRICE'}
+                      {activeTab === 'holding' ? 'Issue Price' : 'Buy Price'}
                     </Text>
                     <Text style={[styles.dataVal, { color: colors.foreground }]} numberOfLines={1}>
                       {formatCurrency(item.buy_price || 0)}
@@ -680,7 +755,7 @@ function PortfolioReportScreenContent() {
 
                   <View style={styles.dataColCenter}>
                     <Text style={[styles.dataLabel, { color: isDark ? '#94A3B8' : '#64748B' }]}>
-                      {activeTab === 'holding' ? 'CURRENT PRICE' : 'SELL PRICE'}
+                      {activeTab === 'holding' ? 'Current Price' : 'Sell Price'}
                     </Text>
                     <Text
                       style={[
@@ -704,7 +779,7 @@ function PortfolioReportScreenContent() {
 
                   <View style={styles.dataColRight}>
                     <Text style={[styles.dataLabel, { color: isDark ? '#94A3B8' : '#64748B' }]}>
-                      INVESTED
+                      Invested
                     </Text>
                     <Text style={[styles.dataVal, { color: colors.foreground }]} numberOfLines={1}>
                       {formatCurrency(buyVal)}
@@ -726,7 +801,7 @@ function PortfolioReportScreenContent() {
                     <>
                       <View style={styles.dataColLeft}>
                         <Text style={[styles.dataLabel, { color: isDark ? '#94A3B8' : '#64748B' }]}>
-                          TAX (STCG)
+                          Tax (STCG)
                         </Text>
                         <Text style={[styles.dataVal, { color: '#EF4444' }]} numberOfLines={1}>
                           {formatCurrency(tax)}
@@ -735,7 +810,7 @@ function PortfolioReportScreenContent() {
 
                       <View style={styles.dataColCenter}>
                         <Text style={[styles.dataLabel, { color: isDark ? '#94A3B8' : '#64748B' }]}>
-                          USER CUT
+                          User Cut
                         </Text>
                         <Text style={[styles.dataVal, { color: '#EF4444' }]} numberOfLines={1}>
                           {formatCurrency(userCut)}
@@ -744,7 +819,7 @@ function PortfolioReportScreenContent() {
 
                       <View style={styles.dataColRight}>
                         <Text style={[styles.dataLabel, { color: isDark ? '#94A3B8' : '#64748B' }]}>
-                          TOTAL CHARGES
+                          Total Charges
                         </Text>
                         <Text style={[styles.dataValHighlight, { color: '#EF4444' }]} numberOfLines={1}>
                           {formatCurrency(totalCharges)}
@@ -755,7 +830,7 @@ function PortfolioReportScreenContent() {
                     <>
                       <View style={styles.dataColLeft}>
                         <Text style={[styles.dataLabel, { color: isDark ? '#94A3B8' : '#64748B' }]}>
-                          GROSS P&L
+                          Gross P&amp;L
                         </Text>
                         <Text
                           style={[
@@ -770,7 +845,7 @@ function PortfolioReportScreenContent() {
 
                       <View style={styles.dataColCenter}>
                         <Text style={[styles.dataLabel, { color: isDark ? '#94A3B8' : '#64748B' }]}>
-                          EST. CHARGES
+                          Est. Charges
                         </Text>
                         <Text style={[styles.dataVal, { color: colors.negative }]} numberOfLines={1}>
                           {formatCurrency(totalCharges)}
@@ -779,7 +854,7 @@ function PortfolioReportScreenContent() {
 
                       <View style={styles.dataColRight}>
                         <Text style={[styles.dataLabel, { color: isDark ? '#94A3B8' : '#64748B' }]}>
-                          NET P&L (EST)
+                          Net P&amp;L (Est)
                         </Text>
                         <Text
                           style={[
@@ -796,7 +871,7 @@ function PortfolioReportScreenContent() {
                     <>
                       <View style={styles.dataColLeft}>
                         <Text style={[styles.dataLabel, { color: isDark ? '#94A3B8' : '#64748B' }]}>
-                          GROSS P&L
+                          Gross P&amp;L
                         </Text>
                         <Text
                           style={[
@@ -811,7 +886,7 @@ function PortfolioReportScreenContent() {
 
                       <View style={styles.dataColCenter}>
                         <Text style={[styles.dataLabel, { color: isDark ? '#94A3B8' : '#64748B' }]}>
-                          CHARGES
+                          Charges
                         </Text>
                         <Text style={[styles.dataVal, { color: colors.negative }]} numberOfLines={1}>
                           -{formatCurrency(totalCharges)}
@@ -820,7 +895,7 @@ function PortfolioReportScreenContent() {
 
                       <View style={styles.dataColRight}>
                         <Text style={[styles.dataLabel, { color: isDark ? '#94A3B8' : '#64748B' }]}>
-                          NET REALIZED
+                          Net Realized
                         </Text>
                         <Text
                           style={[
@@ -840,18 +915,16 @@ function PortfolioReportScreenContent() {
           );
         }}
         ListEmptyComponent={() => (
-          <View style={styles.emptyContainer}>
-            <View style={[styles.emptyCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
-              <Feather name="inbox" size={32} color={colors.mutedForeground} />
-              <Text style={[styles.emptyTitle, { color: colors.foreground }]}>No Records Found</Text>
-              <Text style={[styles.emptyText, { color: colors.mutedForeground }]}>
-                {activeTab === 'profits'
-                  ? 'No sold applications recorded yet.'
-                  : activeTab === 'holding'
-                  ? 'No active holdings found.'
-                  : 'No tax or fee charges recorded.'}
-              </Text>
-            </View>
+          <View style={styles.emptyPlain}>
+            <Feather name="inbox" size={32} color={colors.mutedForeground} />
+            <Text style={[styles.emptyTitle, { color: colors.foreground }]}>No Records Found</Text>
+            <Text style={[styles.emptyText, { color: colors.mutedForeground }]}>
+              {activeTab === 'profits'
+                ? 'No sold applications recorded yet.'
+                : activeTab === 'holding'
+                ? 'No active holdings found.'
+                : 'No tax or fee charges recorded.'}
+            </Text>
           </View>
         )}
       />
@@ -873,6 +946,13 @@ function PortfolioReportScreenContent() {
           setFilterIpoNames(ipoList);
         }}
         onClose={() => setShowFilter(false)}
+      />
+
+      <ProGateSheet
+        visible={isGateVisible}
+        feature={gatedFeature}
+        onClose={closeGate}
+        onRewardedSuccess={onRewardedSuccess}
       />
     </View>
   );
@@ -953,15 +1033,13 @@ const styles = StyleSheet.create({
   chipTabContainer: { paddingHorizontal: 16, paddingTop: 8, paddingBottom: 12, zIndex: 10 },
   emptyContainer: { paddingHorizontal: 16, paddingTop: 14 },
 
-  // Outer Card matching IPOCard style
+  // Card layout
   reportCard: {
-    borderRadius: 22,
+    borderRadius: 16,
     borderWidth: 1,
-    paddingTop: 12,
-    paddingBottom: 5,
-    paddingLeft: 5,
-    paddingRight: 5,
-    gap: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 14,
+    gap: 12,
     marginHorizontal: 16,
     marginBottom: 12,
   },
@@ -971,7 +1049,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 7,
     gap: 8,
   },
   headerLeftWrap: {
@@ -1044,12 +1121,10 @@ const styles = StyleSheet.create({
     fontFamily: 'GoogleSansFlex_700Bold',
   },
 
-  // Inner White/Dark Data Card
+  // Metrics section
   innerDataCard: {
-    borderRadius: 16,
-    borderWidth: 1,
-    paddingHorizontal: 12,
-    paddingVertical: 12,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    paddingTop: 12,
     gap: 10,
   },
   dataRow: {
@@ -1070,10 +1145,8 @@ const styles = StyleSheet.create({
     alignItems: 'flex-end',
   },
   dataLabel: {
-    fontSize: 9.5,
-    fontFamily: 'GoogleSansFlex_700Bold',
-    letterSpacing: 0.5,
-    textTransform: 'uppercase',
+    fontSize: 10.5,
+    fontFamily: 'GoogleSansFlex_500Medium',
   },
   dataVal: {
     fontSize: 13,
@@ -1090,7 +1163,7 @@ const styles = StyleSheet.create({
     width: '100%',
   },
 
-  emptyCard: { borderRadius: 24, borderWidth: 1, alignItems: 'center', paddingVertical: 32, gap: 6 },
+  emptyPlain: { alignItems: 'center', paddingVertical: 48, paddingHorizontal: 24, gap: 6 },
   emptyTitle: { fontSize: 15, fontFamily: 'GoogleSansFlex_700Bold' },
   emptyText: { fontSize: 13, fontFamily: 'GoogleSansFlex_400Regular', textAlign: 'center' },
 });

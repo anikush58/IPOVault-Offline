@@ -630,7 +630,6 @@ export default function IPOCalendarScreen() {
 
                   {/* Status Badge */}
                   <View style={[styles.statusBadge, { backgroundColor: statusInfo.bg }]}>
-                    <View style={[styles.statusDot, { backgroundColor: statusInfo.dot }]} />
                     <Text style={[styles.statusBadgeText, { color: statusInfo.text }]}>
                       {statusInfo.label}
                     </Text>
@@ -685,7 +684,6 @@ export default function IPOCalendarScreen() {
                     {/* Bottom: Status Badge directly BELOW IPO Name */}
                     <View style={{ alignSelf: 'flex-start', marginTop: 4 }}>
                       <View style={[styles.statusBadge, { backgroundColor: statusInfo.bg }]}>
-                        <View style={[styles.statusDot, { backgroundColor: statusInfo.dot }]} />
                         <Text style={[styles.statusBadgeText, { color: statusInfo.text }]}>
                           {statusInfo.label}
                         </Text>

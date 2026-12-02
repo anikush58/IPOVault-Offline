@@ -670,7 +670,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     padding: 16,
-    borderRadius: 20,
+    borderRadius: 16,
     borderWidth: 1,
     gap: 14,
     marginBottom: 16,
@@ -703,7 +703,7 @@ const styles = StyleSheet.create({
   googleBadgeText: { fontSize: 10.5, fontFamily: 'GoogleSansFlex_600SemiBold' },
 
   menuCard: {
-    borderRadius: 20,
+    borderRadius: 16,
     borderWidth: 1,
     overflow: 'hidden',
   },

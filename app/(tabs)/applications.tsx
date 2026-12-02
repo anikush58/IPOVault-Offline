@@ -61,7 +61,6 @@ function ApplicationsScreenContent() {
   const isDark = resolvedScheme === 'dark';
   const router = useRouter();
   const { applications, isLoading, refresh, updateBulkApplications, updateApplication } = useDB();
-  const { isPro, usage } = useEntitlements();
   const { isGateVisible, gatedFeature, closeGate, onRewardedSuccess } = useProGate();
   const insets = useSafeAreaInsets();
   const topPad = Platform.OS === 'web' ? 67 : insets.top;
@@ -457,7 +456,9 @@ function ApplicationsScreenContent() {
                   <View
                     style={[
                       styles.countBadgePill,
-                      { backgroundColor: '#EF4444' },
+                      {
+                        backgroundColor: '#EF4444',
+                      },
                     ]}
                   >
                     <Text
@@ -517,15 +518,11 @@ function ApplicationsScreenContent() {
           {FeatureFlags.ENABLE_AUTO_ALLOTMENT && (
             <TouchableOpacity
               onPress={() => router.push('/allotment-checker')}
-              style={[styles.checkAllotmentBtn, { borderColor: colors.primary }]}
+              activeOpacity={0.85}
+              style={[styles.checkAllotmentBtn, { backgroundColor: colors.primary, borderColor: colors.primary }]}
             >
-              <LinearGradient
-                colors={[colors.primary, colors.primaryLight]}
-                start={{ x: 0, y: 0 }}
-                end={{ x: 1, y: 0 }}
-                style={StyleSheet.absoluteFill}
-              />
-              <Text style={[styles.checkAllotmentBtnText, { color: colors.primaryForeground }]}>🔍 Check Allotment</Text>
+              <Icon name="search" size={15} color={colors.primaryForeground} strokeWidth={2} />
+              <Text style={[styles.checkAllotmentBtnText, { color: colors.primaryForeground }]}>Check Allotment</Text>
             </TouchableOpacity>
           )}
         </View>
@@ -592,30 +589,7 @@ function ApplicationsScreenContent() {
 
         <View style={styles.header}>
           <View style={{ flex: 1, justifyContent: 'center' }}>
-            <Text style={[styles.headerEyebrow, { color: colors.primary }]}>IPO</Text>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-              <Text style={[styles.headerTitle, { color: colors.foreground }]}>Applications</Text>
-              {!isPro && (
-                <View
-                  style={[
-                    styles.usageBadge,
-                    {
-                      backgroundColor: isDark ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.05)',
-                      borderColor: usage.applications.isAtLimit ? '#EF4444' : colors.border,
-                    },
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.usageBadgeText,
-                      { color: usage.applications.isAtLimit ? '#EF4444' : colors.mutedForeground },
-                    ]}
-                  >
-                    {usage.applications.current} / {usage.applications.max} Tracked
-                  </Text>
-                </View>
-              )}
-            </View>
+            <Text style={[styles.headerTitle, { color: colors.foreground }]}>Applications</Text>
           </View>
           <View style={styles.headerActions}>
             <IconButton
@@ -784,7 +758,6 @@ function ApplicationsScreenContent() {
           {/* Top Info Row */}
           <View style={styles.floatingBulkHeaderRow}>
             <View style={[styles.selectedBadgePill, { backgroundColor: isDark ? 'rgba(255,255,255,0.1)' : '#F1F5F9' }]}>
-              <View style={styles.selectedDot} />
               <Text style={[styles.selectedCountText, { color: isDark ? '#FFFFFF' : '#0F172A' }]}>
                 {selectedAppIds.length} Selected
               </Text>
@@ -1106,7 +1079,7 @@ const styles = StyleSheet.create({
     height: 30,
     minHeight: 30,
     maxHeight: 30,
-    paddingHorizontal: 2,
+    paddingHorizontal: 4,
     borderRadius: 15,
     alignItems: 'center',
     justifyContent: 'center',
@@ -1123,20 +1096,23 @@ const styles = StyleSheet.create({
     fontSize: 10.5,
     letterSpacing: 0,
     textAlign: 'center',
+    flexShrink: 1,
   },
   tabContentRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 2.5,
+    maxWidth: '100%',
   },
   countBadgePill: {
     minWidth: 15,
     height: 15,
-    paddingHorizontal: 2.5,
+    paddingHorizontal: 3.5,
     borderRadius: 7.5,
     alignItems: 'center',
     justifyContent: 'center',
+    flexShrink: 0,
   },
   countTextPill: {
     fontSize: 8.5,
@@ -1235,24 +1211,15 @@ const styles = StyleSheet.create({
     marginBottom: 4,
     height: 42,
     borderRadius: 12,
-    overflow: 'hidden',
     borderWidth: 1,
+    flexDirection: 'row',
+    gap: 7,
     alignItems: 'center',
     justifyContent: 'center',
   },
   checkAllotmentBtnText: {
     color: '#FFFFFF',
-    fontSize: 13,
-    fontFamily: 'GoogleSansFlex_700Bold',
-  },
-  usageBadge: {
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderRadius: 8,
-    borderWidth: StyleSheet.hairlineWidth,
-  },
-  usageBadgeText: {
-    fontSize: 11,
+    fontSize: 13.5,
     fontFamily: 'GoogleSansFlex_600SemiBold',
   },
 });

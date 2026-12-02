@@ -261,7 +261,6 @@ export default function HelpCenterScreen() {
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
       <ScreenHeader
-        eyebrow="SETTINGS"
         title="Help Center"
         centerTitle
         showBack
@@ -281,10 +280,6 @@ export default function HelpCenterScreen() {
           paddingBottom: insets.bottom + 40,
         }}
       >
-        <Text style={[styles.screenSubtitle, { color: colors.mutedForeground }]}>
-          Find answers and learn more about IPOVault
-        </Text>
-
         {/* Search Bar */}
         <View style={[styles.searchBox, { backgroundColor: colors.card, borderColor: colors.border }]}>
           <Icon name="search" size={16} color={colors.mutedForeground} />
@@ -446,7 +441,6 @@ export default function HelpCenterScreen() {
 
             <View style={styles.modalHeader}>
               <View style={{ flex: 1, gap: 2 }}>
-                <Text style={[styles.modalHeaderEyebrow, { color: colors.primary }]}>GUIDE</Text>
                 <Text style={[styles.modalHeaderTitle, { color: colors.foreground }]}>
                   {selectedArticle?.title}
                 </Text>
@@ -467,22 +461,9 @@ export default function HelpCenterScreen() {
               contentContainerStyle={{ padding: 18, gap: 14 }}
             >
               {selectedArticle?.infoNote ? (
-                <View
-                  style={[
-                    styles.infoBanner,
-                    {
-                      backgroundColor: isDark ? 'rgba(255, 255, 255, 0.05)' : 'rgba(17, 24, 39, 0.04)',
-                      borderColor: isDark ? 'rgba(255, 255, 255, 0.12)' : 'rgba(17, 24, 39, 0.08)',
-                    },
-                  ]}
-                >
-                  <View style={[styles.bannerIconBadge, { backgroundColor: settingIconBg }]}>
-                    <Icon name="info" size={14} color={settingIconColor} />
-                  </View>
-                  <Text style={[styles.infoBannerText, { color: colors.foreground }]}>
-                    {selectedArticle.infoNote}
-                  </Text>
-                </View>
+                <Text style={[styles.infoBannerText, { color: colors.mutedForeground }]}>
+                  {selectedArticle.infoNote}
+                </Text>
               ) : null}
 
               {selectedArticle?.steps && selectedArticle.steps.length > 0 ? (
@@ -508,26 +489,10 @@ export default function HelpCenterScreen() {
               ) : null}
 
               {selectedArticle?.tipNote ? (
-                <View
-                  style={[
-                    styles.tipBanner,
-                    {
-                      backgroundColor: isDark ? 'rgba(255, 255, 255, 0.05)' : 'rgba(17, 24, 39, 0.04)',
-                      borderColor: isDark ? 'rgba(255, 255, 255, 0.12)' : 'rgba(17, 24, 39, 0.08)',
-                    },
-                  ]}
-                >
-                  <View style={[styles.bannerIconBadge, { backgroundColor: settingIconBg }]}>
-                    <Icon name="zap" size={14} color={settingIconColor} />
-                  </View>
-                  <View style={{ flex: 1, gap: 2 }}>
-                    <Text style={[styles.tipBannerTitle, { color: colors.foreground }]}>
-                      Tip
-                    </Text>
-                    <Text style={[styles.tipBannerText, { color: colors.mutedForeground }]}>
-                      {selectedArticle.tipNote}
-                    </Text>
-                  </View>
+                <View style={{ borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border, paddingTop: 12 }}>
+                  <Text style={[styles.tipBannerText, { color: colors.mutedForeground }]}>
+                    {selectedArticle.tipNote}
+                  </Text>
                 </View>
               ) : null}
 
@@ -604,7 +569,7 @@ const styles = StyleSheet.create({
     paddingLeft: 4,
   },
   cardGroup: {
-    borderRadius: 20,
+    borderRadius: 16,
     borderWidth: 1,
     overflow: 'hidden',
   },

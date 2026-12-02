@@ -521,6 +521,47 @@ const NewIpoCardItem = React.memo(
       ? (allottedCount > 0 ? '#10B981' : colors.foreground)
       : colors.foreground;
 
+    const isAllotmentAwaited = statusBadge.text === 'Allotment Awaited';
+    const statusPillLabel = isItemClosingToday
+      ? 'Closing Today'
+      : isOpen
+      ? 'Live Now'
+      : isUpcoming
+      ? 'Upcoming'
+      : isAllotmentOut
+      ? 'Allotment Out'
+      : isAllotmentAwaited
+      ? 'Allotment Awaited'
+      : isListed
+      ? 'Listed'
+      : 'Closed';
+    const statusPillBg = isItemClosingToday
+      ? '#F59E0B'
+      : isOpen
+      ? '#10B981'
+      : isUpcoming
+      ? '#3B82F6'
+      : isAllotmentOut
+      ? '#06B6D4'
+      : isAllotmentAwaited
+      ? '#F97316'
+      : isListed
+      ? '#8B5CF6'
+      : '#64748B';
+    const statusPillIcon = isItemClosingToday
+      ? 'clock'
+      : isOpen
+      ? 'zap'
+      : isUpcoming
+      ? 'calendar'
+      : isAllotmentOut
+      ? 'check-circle'
+      : isAllotmentAwaited
+      ? 'clock'
+      : isListed
+      ? 'award'
+      : 'lock';
+
     return (
       <TouchableOpacity
         activeOpacity={0.88}
@@ -563,19 +604,19 @@ const NewIpoCardItem = React.memo(
               <Text style={[styles.companyTitle, { color: colors.foreground }]} numberOfLines={1} ellipsizeMode="tail">
                 {companyName}
               </Text>
-              <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                <Text style={{ fontSize: 13, fontFamily: 'GoogleSansFlex_400Regular', color: isDark ? '#94A3B8' : '#64748B' }}>
+              <View style={styles.bidPriceRow}>
+                <Text style={[styles.bidPriceLabel, { color: isDark ? '#94A3B8' : '#64748B' }]}>
                   Bid Price:{' '}
                 </Text>
-                <Text style={{ fontSize: 13, fontFamily: 'GoogleSansFlex_700Bold', color: colors.foreground }}>
+                <Text style={[styles.bidPriceVal, { color: colors.foreground }]}>
                   {priceBandText}
                 </Text>
               </View>
             </View>
           </View>
 
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-            {/* Segment Badge (SME vs Mainboard) */}
+          <View style={styles.badgesRow}>
+            {/* Segment Pill (Mainboard / SME) */}
             <View
               style={[
                 styles.segmentBadge,
@@ -585,12 +626,7 @@ const NewIpoCardItem = React.memo(
                 },
               ]}
             >
-              <Text
-                style={[
-                  styles.segmentBadgeText,
-                  { color: '#FFFFFF' },
-                ]}
-              >
+              <Text style={styles.segmentBadgeText}>
                 {isSme ? 'SME' : 'Mainboard'}
               </Text>
             </View>
@@ -599,102 +635,21 @@ const NewIpoCardItem = React.memo(
             <View
               style={[
                 styles.statusPillNew,
-                isItemClosingToday
-                  ? {
-                      backgroundColor: '#F59E0B',
-                      borderColor: '#F59E0B',
-                    }
-                  : isOpen
-                  ? {
-                      backgroundColor: '#10B981',
-                      borderColor: '#10B981',
-                    }
-                  : isUpcoming
-                  ? {
-                      backgroundColor: '#3B82F6',
-                      borderColor: '#3B82F6',
-                    }
-                  : isAllotmentOut
-                  ? {
-                      backgroundColor: '#06B6D4',
-                      borderColor: '#06B6D4',
-                    }
-                  : isListed
-                  ? {
-                      backgroundColor: '#8B5CF6',
-                      borderColor: '#8B5CF6',
-                    }
-                  : {
-                      backgroundColor: '#64748B',
-                      borderColor: '#64748B',
-                    },
+                {
+                  backgroundColor: statusPillBg,
+                  borderColor: statusPillBg,
+                },
               ]}
             >
-              {isItemClosingToday && (
-                <Icon
-                  name="clock"
-                  size={12}
-                  color="#FFFFFF"
-                  style={{ marginRight: 2 }}
-                />
-              )}
-              {isOpen && (
-                <Icon
-                  name="zap"
-                  size={12}
-                  color="#FFFFFF"
-                  style={{ marginRight: 2 }}
-                />
-              )}
-              {isUpcoming && (
-                <Icon
-                  name="calendar"
-                  size={12}
-                  color="#FFFFFF"
-                  style={{ marginRight: 2 }}
-                />
-              )}
-              {isAllotmentOut && (
-                <Icon
-                  name="check-circle"
-                  size={12}
-                  color="#FFFFFF"
-                  style={{ marginRight: 2 }}
-                />
-              )}
-              {isListed && (
-                <Icon
-                  name="award"
-                  size={12}
-                  color="#FFFFFF"
-                  style={{ marginRight: 2 }}
-                />
-              )}
-              <Text
-                style={[
-                  styles.statusTextNew,
-                  {
-                    color: '#FFFFFF',
-                  },
-                ]}
-              >
-                {isItemClosingToday
-                  ? 'Closing Today'
-                  : isOpen
-                  ? 'Live Now'
-                  : isUpcoming
-                  ? 'Upcoming'
-                  : isAllotmentOut
-                  ? 'Allotment Out'
-                  : isListed
-                  ? 'Listed'
-                  : 'Closed'}
+              <Icon name={statusPillIcon as any} size={11} color="#FFFFFF" />
+              <Text style={styles.statusTextNew}>
+                {statusPillLabel}
               </Text>
             </View>
           </View>
         </View>
 
-        {/* Inner White Data Box */}
+        {/* Inner Data Card */}
         <View
           style={[
             styles.innerDataCardBox,
@@ -969,8 +924,8 @@ export default function NewIposScreen() {
   const inFlightQueryRef = useRef<string | null>(null);
 
   const syncStatusLabel = useMemo(
-    () => formatIpoHubStatusLabel(lastCheckedAt, lastSyncOutcome),
-    [lastCheckedAt, lastSyncOutcome],
+    () => (lastCheckedAt > 0 ? formatIpoHubStatusLabel(lastCheckedAt) : ''),
+    [lastCheckedAt],
   );
 
   // Extracted SQLite Cache Hydration (Offline-first / Frame 1 Instant Render)
@@ -1487,23 +1442,28 @@ export default function NewIposScreen() {
 
         {/* App Bar Header */}
         <View style={styles.header}>
-          <View style={{ flex: 1, justifyContent: 'center' }}>
-            <View style={styles.headerEyebrowRow}>
-              <Text style={[styles.headerEyebrow, { color: colors.primary }]}>
-                PRIMARY MARKET
-              </Text>
-              {!!syncStatusLabel && (
-                <Text
-                  style={[styles.headerStatusLabel, { color: colors.mutedForeground }]}
-                  numberOfLines={1}
-                >
-                  · {syncStatusLabel}
-                </Text>
-              )}
-            </View>
+          <View style={styles.headerTitleRow}>
             <Text style={[styles.headerTitle, { color: colors.foreground }]}>
               IPO Hub
             </Text>
+            {!!syncStatusLabel && (
+              <View
+                style={[
+                  styles.statusChip,
+                  {
+                    backgroundColor: isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(15, 23, 42, 0.05)',
+                    borderColor: colors.border,
+                  },
+                ]}
+              >
+                <Text
+                  style={[styles.statusChipText, { color: colors.mutedForeground }]}
+                  numberOfLines={1}
+                >
+                  {syncStatusLabel}
+                </Text>
+              </View>
+            )}
           </View>
 
           <View style={styles.headerRightActions}>
@@ -1592,7 +1552,7 @@ export default function NewIposScreen() {
 
       {/* Main Catalog Feed List with Horizontal Swiping between Tabs */}
       {loading && rawIpos.length === 0 ? (
-        <View style={{ flex: 1, paddingHorizontal: 16 }}>
+        <View style={{ flex: 1, paddingTop: listTopPad }}>
           <IPOSkeletonList count={5} />
         </View>
       ) : error && rawIpos.length === 0 ? (
@@ -1732,9 +1692,6 @@ export default function NewIposScreen() {
                       </View>
                     )}
                   </View>
-                  <Text style={[styles.modalSubtitle, { color: colors.mutedForeground }]}>
-                    Refine IPO listings & display order
-                  </Text>
                 </View>
               </View>
 
@@ -1971,15 +1928,32 @@ const styles = StyleSheet.create({
     letterSpacing: 1.2,
     textTransform: 'uppercase',
   },
-  headerStatusLabel: {
+  headerTitleRow: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginRight: 8,
+  },
+  statusChip: {
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 9999,
+    borderWidth: 1,
+    flexShrink: 1,
+    justifyContent: 'center',
+  },
+  statusChipText: {
     fontSize: 11,
     fontFamily: 'GoogleSansFlex_500Medium',
+    lineHeight: 14,
   },
   headerTitle: {
     fontSize: 30,
     fontFamily: 'GoogleSansFlex_700Bold',
     letterSpacing: -0.8,
     lineHeight: 34,
+    flexShrink: 0,
   },
   searchWrap: {
     paddingHorizontal: 16,
@@ -2101,11 +2075,10 @@ const styles = StyleSheet.create({
   itemCard: {
     marginHorizontal: 16,
     marginBottom: 14,
-    borderRadius: 22,
+    borderRadius: 16,
     borderWidth: 1,
     paddingTop: 14,
-    paddingLeft: 5,
-    paddingRight: 5,
+    paddingHorizontal: 5,
     paddingBottom: 5,
   },
   cardHeaderRow: {
@@ -2152,37 +2125,57 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
   },
   companyTitle: {
-    fontSize: 17,
+    fontSize: 16.5,
     fontFamily: 'GoogleSansFlex_700Bold',
     letterSpacing: -0.2,
     marginBottom: 2,
   },
+  bidPriceRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  bidPriceLabel: {
+    fontSize: 12.5,
+    fontFamily: 'GoogleSansFlex_400Regular',
+  },
+  bidPriceVal: {
+    fontSize: 12.5,
+    fontFamily: 'GoogleSansFlex_700Bold',
+  },
+  badgesRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
   segmentBadge: {
-    borderRadius: 5,
+    borderRadius: 6,
     borderWidth: 1,
-    paddingHorizontal: 6,
-    paddingVertical: 1.5,
+    paddingHorizontal: 7,
+    paddingVertical: 3.5,
     alignItems: 'center',
     justifyContent: 'center',
   },
   segmentBadgeText: {
-    fontSize: 9.5,
+    color: '#FFFFFF',
+    fontSize: 10,
     fontFamily: 'GoogleSansFlex_700Bold',
   },
   statusPillNew: {
     flexDirection: 'row',
     alignItems: 'center',
-    borderRadius: 5,
+    gap: 4,
+    borderRadius: 6,
     borderWidth: 1,
-    paddingHorizontal: 6,
-    paddingVertical: 1.5,
+    paddingHorizontal: 7.5,
+    paddingVertical: 3.5,
   },
   statusTextNew: {
-    fontSize: 9.5,
+    color: '#FFFFFF',
+    fontSize: 10,
     fontFamily: 'GoogleSansFlex_700Bold',
   },
   innerDataCardBox: {
-    borderRadius: 16,
+    borderRadius: 11,
     borderWidth: 1,
     paddingVertical: 13,
     paddingHorizontal: 14,

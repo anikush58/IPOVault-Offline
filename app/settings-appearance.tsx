@@ -4,25 +4,27 @@ import {
   ScrollView,
   StyleSheet,
   Text,
-  TouchableOpacity,
   View,
 } from 'react-native';
 import { Icon } from '@/components/ui/Icon';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useColors } from '@/hooks/useColors';
+import { useTheme } from '@/context/ThemeContext';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
 
 export default function SettingsAppearanceScreen() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
+  const { resolvedScheme } = useTheme();
+  const isDark = resolvedScheme === 'dark';
   const topPad = Platform.OS === 'web' ? 20 : insets.top;
 
-  const activeColor = '#3B82F6';
+  const iconBg = isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(17, 24, 39, 0.06)';
+  const iconColor = isDark ? '#FFFFFF' : '#111827';
 
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
       <ScreenHeader
-        eyebrow="SETTINGS"
         title="Appearance"
         centerTitle
         showBack
@@ -37,33 +39,16 @@ export default function SettingsAppearanceScreen() {
           paddingBottom: insets.bottom + 40,
         }}
       >
-        <Text style={[styles.screenSubtitle, { color: colors.mutedForeground }]}>
-          Choose how IPOVault looks on your device
-        </Text>
-
-        {/* Theme Selection */}
-        <View style={styles.themeCardsRow}>
-          {/* Light Theme Card */}
-          <View
-            style={[
-              styles.themeCard,
-              {
-                backgroundColor: colors.card,
-                borderColor: activeColor,
-              },
-              styles.themeCardActive,
-            ]}
-          >
-            <View style={[styles.themeIconWrap, { backgroundColor: '#FEF3C7' }]}>
-              <Icon name="sun" size={22} color="#F59E0B" />
+        <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
+          <View style={styles.row}>
+            <View style={[styles.iconWrap, { backgroundColor: iconBg }]}>
+              <Icon name="sun" size={18} color={iconColor} />
             </View>
-            <Text style={[styles.themeTitle, { color: colors.foreground }]}>Light Mode</Text>
-            <Text style={[styles.themeSub, { color: colors.mutedForeground }]}>Clean, crisp and bright</Text>
-            <View style={styles.checkSlot}>
-              <View style={[styles.checkBadge, { backgroundColor: activeColor }]}>
-                <Icon name="check" size={11} color="#FFFFFF" strokeWidth={2.5} />
-              </View>
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.rowTitle, { color: colors.foreground }]}>Light Mode</Text>
+              <Text style={[styles.rowSub, { color: colors.mutedForeground }]}>Default app theme</Text>
             </View>
+            <Icon name="check" size={17} color={colors.primary} strokeWidth={2.5} />
           </View>
         </View>
       </ScrollView>
@@ -73,95 +58,33 @@ export default function SettingsAppearanceScreen() {
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
-  header: {
+  card: {
+    borderRadius: 16,
+    borderWidth: 1,
+    overflow: 'hidden',
+  },
+  row: {
+    flexDirection: 'row',
+    alignItems: 'center',
     paddingHorizontal: 16,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
+    paddingVertical: 14,
+    gap: 12,
   },
-  headerCenter: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  headerEyebrow: {
-    fontSize: 10,
-    fontFamily: 'GoogleSansFlex_700Bold',
-    letterSpacing: 1.2,
-    textTransform: 'uppercase',
-    textAlign: 'center',
-    marginBottom: 1,
-  },
-  headerTitle: {
-    fontSize: 18,
-    fontFamily: 'GoogleSansFlex_700Bold',
-    letterSpacing: -0.3,
-    textAlign: 'center',
-  },
-  screenSubtitle: {
-    fontSize: 13,
-    fontFamily: 'GoogleSansFlex_400Regular',
-    marginBottom: 16,
-    paddingHorizontal: 4,
-  },
-
-  themeCardsRow: {
-    flexDirection: 'row',
-    gap: 10,
-  },
-  themeCard: {
-    flex: 1,
-    minHeight: 156,
-    borderRadius: 20,
-    borderWidth: 1.5,
-    paddingTop: 16,
-    paddingBottom: 14,
-    paddingHorizontal: 8,
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  themeCardActive: {
-    borderWidth: 2,
-  },
-  themeIconWrap: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
+  iconWrap: {
+    width: 38,
+    height: 38,
+    borderRadius: 12,
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: 8,
   },
-  themeTitle: {
+  rowTitle: {
     fontSize: 14.5,
-    fontFamily: 'GoogleSansFlex_700Bold',
-    letterSpacing: -0.2,
-    marginBottom: 2,
-    textAlign: 'center',
+    fontFamily: 'GoogleSansFlex_600SemiBold',
+    letterSpacing: -0.1,
   },
-  themeSub: {
-    fontSize: 10.5,
+  rowSub: {
+    fontSize: 12,
     fontFamily: 'GoogleSansFlex_400Regular',
-    textAlign: 'center',
-    lineHeight: 14,
-  },
-  checkSlot: {
-    height: 22,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginTop: 8,
-  },
-  checkBadge: {
-    width: 20,
-    height: 20,
-    borderRadius: 10,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  checkPlaceholder: {
-    width: 18,
-    height: 18,
-    borderRadius: 9,
-    borderWidth: 1.5,
-    opacity: 0.35,
+    marginTop: 1,
   },
 });

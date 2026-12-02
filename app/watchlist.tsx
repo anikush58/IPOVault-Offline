@@ -116,14 +116,6 @@ export default function WatchlistScreen() {
         title="Watchlist"
         showBack
         centerTitle
-        rightElement={
-          <IconButton
-            name="bookmark"
-            variant="surface"
-            size="md"
-            disabled
-          />
-        }
       />
 
       {loading ? (
@@ -153,36 +145,9 @@ export default function WatchlistScreen() {
           }
           ListHeaderComponent={
             watchlist.length > 0 ? (
-              <View style={[styles.summaryCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
-                <View style={styles.summaryTop}>
-                  <View style={[styles.bookmarkCircle, { backgroundColor: colors.primary + '18' }]}>
-                    <Feather name="bookmark" size={20} color={colors.primary} />
-                  </View>
-                  <View style={{ flex: 1 }}>
-                    <Text style={[styles.summaryTitle, { color: colors.foreground }]}>
-                      {watchlist.length} Saved {watchlist.length === 1 ? 'Opportunity' : 'Opportunities'}
-                    </Text>
-                    <Text style={[styles.summarySub, { color: colors.mutedForeground }]}>
-                      Track opening dates, prices & live subscription signals.
-                    </Text>
-                  </View>
-                </View>
-
-                <View style={[styles.summaryStatsRow, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-                  <View style={styles.statCell}>
-                    <Text style={[styles.statLabel, { color: colors.mutedForeground }]}>OPEN FOR BIDS</Text>
-                    <Text style={[styles.statVal, { color: isDark ? '#34D399' : '#059669' }]}>
-                      {metrics.openCount} IPOs
-                    </Text>
-                  </View>
-                  <View style={styles.statCell}>
-                    <Text style={[styles.statLabel, { color: colors.mutedForeground }]}>UPCOMING</Text>
-                    <Text style={[styles.statVal, { color: isDark ? '#60A5FA' : '#2563EB' }]}>
-                      {metrics.upcomingCount} IPOs
-                    </Text>
-                  </View>
-                </View>
-              </View>
+              <Text style={[styles.summaryStripText, { color: colors.mutedForeground }]}>
+                {watchlist.length} saved · {metrics.openCount} open · {metrics.upcomingCount} upcoming
+              </Text>
             ) : null
           }
           ListEmptyComponent={
@@ -238,54 +203,10 @@ const styles = StyleSheet.create({
     paddingVertical: 16,
     paddingBottom: 40,
   },
-  summaryCard: {
-    marginHorizontal: 16,
-    marginBottom: 16,
-    borderWidth: 1,
-    borderRadius: 18,
-    padding: 16,
-    gap: 14,
-  },
-  summaryTop: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-  },
-  bookmarkCircle: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  summaryTitle: {
-    fontSize: 16,
-    fontFamily: 'GoogleSansFlex_700Bold',
-  },
-  summarySub: {
-    fontSize: 12,
-    fontFamily: 'GoogleSansFlex_400Regular',
-    marginTop: 2,
-  },
-  summaryStatsRow: {
-    flexDirection: 'row',
-    borderWidth: 1,
-    borderRadius: 12,
-    paddingVertical: 10,
-    paddingHorizontal: 12,
-  },
-  statCell: {
-    flex: 1,
-    alignItems: 'center',
-  },
-  statLabel: {
-    fontSize: 8,
-    fontFamily: 'GoogleSansFlex_700Bold',
-    letterSpacing: 0.5,
-  },
-  statVal: {
-    fontSize: 14,
-    fontFamily: 'GoogleSansFlex_700Bold',
-    marginTop: 2,
+  summaryStripText: {
+    fontSize: 12.5,
+    fontFamily: 'GoogleSansFlex_500Medium',
+    paddingHorizontal: 18,
+    marginBottom: 10,
   },
 });

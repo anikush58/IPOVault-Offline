@@ -68,12 +68,12 @@ const styles = StyleSheet.create({
   },
   metricCard: {
     width: '48%',
-    borderRadius: 18,
+    borderRadius: 16,
     borderWidth: 1,
     padding: 16,
   },
   chartCard: {
-    borderRadius: 20,
+    borderRadius: 16,
     borderWidth: 1,
     padding: 18,
   },
@@ -90,7 +90,7 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   breakdownCard: {
-    borderRadius: 20,
+    borderRadius: 16,
     borderWidth: 1,
     padding: 18,
     gap: 12,

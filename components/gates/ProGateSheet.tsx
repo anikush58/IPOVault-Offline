@@ -118,31 +118,7 @@ export const ProGateSheet: React.FC<ProGateSheetProps> = ({
       showCloseButton
     >
       <View style={styles.contentContainer}>
-        {/* Minimal Fintech Header */}
-        <View style={styles.iconRow}>
-          <View
-            style={[
-              styles.iconCircle,
-              {
-                backgroundColor: isDark ? 'rgba(255, 255, 255, 0.06)' : '#F1F5F9',
-                borderColor: colors.border,
-              },
-            ]}
-          >
-            <Feather name="shield" size={22} color={colors.foreground} />
-          </View>
-          <View
-            style={[
-              styles.proBadge,
-              {
-                backgroundColor: isDark ? 'rgba(255, 255, 255, 0.06)' : '#F8FAFC',
-                borderColor: colors.border,
-              },
-            ]}
-          >
-            <Text style={[styles.proBadgeText, { color: colors.mutedForeground }]}>IPOVAULT PRO</Text>
-          </View>
-        </View>
+        <Text style={[styles.proEyebrowText, { color: colors.mutedForeground }]}>IPOVAULT PRO</Text>
 
         {/* Title & Description */}
         <Text style={[styles.title, { color: colors.foreground }]}>{meta.title}</Text>
@@ -223,29 +199,11 @@ const styles = StyleSheet.create({
     paddingBottom: 28,
     alignItems: 'center',
   },
-  iconRow: {
-    alignItems: 'center',
-    marginBottom: 14,
-  },
-  iconCircle: {
-    width: 50,
-    height: 50,
-    borderRadius: 14,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 10,
-  },
-  proBadge: {
-    paddingHorizontal: 10,
-    paddingVertical: 3,
-    borderRadius: 6,
-    borderWidth: 1,
-  },
-  proBadgeText: {
-    fontSize: 10,
+  proEyebrowText: {
+    fontSize: 10.5,
     fontFamily: 'GoogleSansFlex_700Bold',
-    letterSpacing: 0.8,
+    letterSpacing: 1,
+    marginBottom: 8,
   },
   title: {
     fontSize: 20,

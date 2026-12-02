@@ -43,7 +43,7 @@ function SectionCard({ title, icon, children }: { title: string; icon: string; c
   );
 }
 const sc = StyleSheet.create({
-  card: { marginHorizontal: 16, marginBottom: 14, borderRadius: 20, borderWidth: 1, padding: 20 },
+  card: { marginHorizontal: 16, marginBottom: 14, borderRadius: 16, borderWidth: 1, padding: 20 },
   header: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 16 },
   iconWrap: { width: 36, height: 36, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
   title: { fontSize: 16, fontFamily: 'GoogleSansFlex_700Bold', letterSpacing: -0.2 },
@@ -183,7 +183,6 @@ function FormsScreenContent() {
       {/* Top Floating Blurred Header */}
       <ScreenHeader
         title="IPO Hub"
-        eyebrow="IPO MARKET"
         rightElement={
           <IconButton
             name="plus"
@@ -249,11 +248,11 @@ function FormsScreenContent() {
                     style={[styles.selector, { borderColor: selectedUserIds.size > 0 ? colors.primary : colors.border, backgroundColor: colors.surface }]}
                   >
                     <View style={styles.selectorInner}>
-                      {selectedUserIds.size > 0 ? (
-                        <View style={[styles.bankDot, { backgroundColor: colors.primary }]} />
-                      ) : (
-                        <Feather name="users" size={13} color={colors.mutedForeground} />
-                      )}
+                      <Feather
+                        name="users"
+                        size={13}
+                        color={selectedUserIds.size > 0 ? colors.primary : colors.mutedForeground}
+                      />
                       <Text style={[styles.selectorText, { color: selectedUserIds.size > 0 ? colors.foreground : colors.mutedForeground }]} numberOfLines={1}>
                         {filteredUsers.length === 0 && bulkIPOId
                           ? 'All applied'
@@ -279,11 +278,11 @@ function FormsScreenContent() {
                     style={[styles.selector, { borderColor: selectedBank ? colors.primary : colors.border, backgroundColor: colors.surface }]}
                   >
                     <View style={styles.selectorInner}>
-                      {selectedBank ? (
-                        <View style={[styles.bankDot, { backgroundColor: colors.primary }]} />
-                      ) : (
-                        <Feather name="credit-card" size={13} color={colors.mutedForeground} />
-                      )}
+                      <Feather
+                        name="credit-card"
+                        size={13}
+                        color={selectedBank ? colors.primary : colors.mutedForeground}
+                      />
                       <Text style={[styles.selectorText, { color: selectedBank ? colors.foreground : colors.mutedForeground }]} numberOfLines={1}>
                         {selectedBank ? selectedBank.bank_name : 'Select bank…'}
                       </Text>
@@ -300,11 +299,11 @@ function FormsScreenContent() {
                     style={[styles.selector, { borderColor: bulkUPIApp ? colors.primary : colors.border, backgroundColor: colors.surface }]}
                   >
                     <View style={styles.selectorInner}>
-                      {bulkUPIApp ? (
-                        <View style={[styles.bankDot, { backgroundColor: colors.primary }]} />
-                      ) : (
-                        <Feather name="smartphone" size={13} color={colors.mutedForeground} />
-                      )}
+                      <Feather
+                        name="smartphone"
+                        size={13}
+                        color={bulkUPIApp ? colors.primary : colors.mutedForeground}
+                      />
                       <Text style={[styles.selectorText, { color: bulkUPIApp ? colors.foreground : colors.mutedForeground }]} numberOfLines={1}>
                         {bulkUPIApp ? bulkUPIApp : 'Select UPI…'}
                       </Text>
@@ -314,9 +313,9 @@ function FormsScreenContent() {
                 </View>
               </View>
 
-              {/* Balance impact card */}
+              {/* Balance impact summary */}
               {selectedBank && (
-                <View style={[styles.balanceCard, { backgroundColor: colors.surface, borderColor: colors.border, marginBottom: 16 }]}>
+                <View style={[styles.balanceCard, { borderTopColor: colors.border, marginBottom: 16 }]}>
                   <View style={styles.balanceRow}>
                     <Text style={[styles.balanceKey, { color: colors.mutedForeground }]}>Bank Balance</Text>
                     <Text style={[styles.balanceVal, { color: colors.foreground }]}>{formatCurrency(selectedBank.balance)}</Text>
@@ -343,7 +342,7 @@ function FormsScreenContent() {
                       fontFamily: 'GoogleSansFlex_700Bold',
                     }]}>
                       {formatCurrency(Math.max(0, balanceAfter))}
-                      {balanceAfter < 0 && ' ⚠'}
+                      {balanceAfter < 0 ? ' (Insufficient)' : ''}
                     </Text>
                   </View>
                 </View>
@@ -673,7 +672,7 @@ const styles = StyleSheet.create({
   // Collapsible Cards
   collapsibleCard: {
     marginHorizontal: 16,
-    borderRadius: 18,
+    borderRadius: 16,
     borderWidth: 1,
     overflow: 'hidden',
   },
@@ -724,14 +723,12 @@ const styles = StyleSheet.create({
   selector: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', borderWidth: 1.5, borderRadius: 14, paddingHorizontal: 14, paddingVertical: 13 },
   selectorInner: { flexDirection: 'row', alignItems: 'center', gap: 6, flex: 1, marginRight: 4 },
   selectorText: { fontSize: 13, fontFamily: 'GoogleSansFlex_400Regular', flex: 1 },
-  bankDot: { width: 8, height: 8, borderRadius: 4 },
 
   // Balance impact
   balanceCard: {
-    borderRadius: 14,
-    borderWidth: 1,
-    padding: 14,
-    marginTop: 10,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    paddingTop: 14,
+    marginTop: 6,
     marginBottom: 6,
     gap: 9,
   },

@@ -135,8 +135,9 @@ export function ScoopedBottomSheet({
         <KeyboardAvoidingView
           behavior={Platform.OS === 'ios' ? 'padding' : undefined}
           style={styles.keyboardAvoid}
+          pointerEvents="box-none"
         >
-          <Pressable
+          <View
             onLayout={(e) => {
               const { width, height: h } = e.nativeEvent.layout;
               if (width > 0 && h > 0) {
@@ -151,7 +152,6 @@ export function ScoopedBottomSheet({
                 : { height: resolvedTargetHeight, maxHeight: resolvedTargetHeight, paddingBottom: bottomPad },
               style,
             ]}
-            onPress={() => {}}
           >
             {/* Solid Opaque Base Background (guarantees sheet body is NEVER transparent even if SVG lags or during UI thread congestion) */}
             <View
@@ -206,7 +206,7 @@ export function ScoopedBottomSheet({
             <View style={[styles.contentContainer, isAuto ? { flex: 0, flexShrink: 1 } : null]}>
               {children}
             </View>
-          </Pressable>
+          </View>
         </KeyboardAvoidingView>
 
         {overlay}

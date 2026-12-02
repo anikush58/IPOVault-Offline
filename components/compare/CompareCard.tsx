@@ -75,7 +75,7 @@ export const CompareCard = React.memo(function CompareCard({ ipo, onRemove, widt
 const styles = StyleSheet.create({
   card: {
     padding: 12,
-    borderRadius: 14,
+    borderRadius: 16,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',

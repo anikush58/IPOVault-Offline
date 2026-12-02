@@ -122,7 +122,7 @@ const styles = StyleSheet.create({
   card: {
     width: 170,
     padding: 12,
-    borderRadius: 14,
+    borderRadius: 16,
     borderWidth: 1,
   },
   badge: {

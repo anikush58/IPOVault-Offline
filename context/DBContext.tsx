@@ -15,11 +15,13 @@ import { ensureBase64DataUrl, extractBase64Payload, saveBase64ToLocalImage } fro
 import { getEffectiveAvatarUrl, prefetchUserAvatars } from '@/utils/avatarUtils';
 import { getRegistrarConfig } from '@/services/allotment/registrarConfig';
 import { startPerfTimer } from '@/utils/performanceMetrics';
+import { generatePortfolioWorkbookBase64 } from '@/utils/exportUtils';
 import {
   cancelDebouncedFirestoreSync,
   syncUserDataToFirestore,
   fetchUserDataFromFirestore,
   syncDeltaFromFirestore,
+  syncPendingSelectiveChangesToFirestore,
   syncApplicationsBatch,
   syncSingleDocUpsert,
   syncSingleDocDelete,
@@ -29,7 +31,9 @@ import {
   IPOVaultExportData,
   CriticalUserData,
   SecondaryUserData,
+  CatchUpSyncResult,
 } from '@/services/cloud/firestoreSyncService';
+import { getCloudSyncPreferences } from '@/services/cloud/cloudSyncPreferences';
 
 
 import { useAuth } from '@/context/AuthContext';
@@ -189,6 +193,7 @@ export type DBContextType = {
   cloudSyncError: string | null;
   retryCloudSync: () => Promise<boolean>;
   restoreCloudData: (targetUid?: string) => Promise<boolean>;
+  syncPendingSelectiveChanges: (targetUid?: string) => Promise<CatchUpSyncResult>;
   awaitCriticalCloudRestore: (targetUid?: string, maxWaitMs?: number) => Promise<boolean>;
   refresh: () => Promise<void>;
   refreshCritical: () => Promise<void>;
@@ -285,6 +290,7 @@ export type DBContextType = {
   loadSampleData: () => Promise<void>;
   clearAllData: (targetUid?: string, options?: { skipCloudFlush?: boolean; skipRefresh?: boolean }) => Promise<void>;
   exportCSV: () => Promise<Record<string, string>>;
+  exportXLSX: () => Promise<string>;
   importCSV: (csv: string) => Promise<ImportResult>;
   exportJSON: () => Promise<string>;
   importJSON: (data: string | IPOVaultExportData, options?: { suppressLegacySync?: boolean; skipRefresh?: boolean }) => Promise<ImportResult>;
@@ -323,7 +329,7 @@ function DBProviderInner({ children }: { children: React.ReactNode }) {
       markDatabaseOpen(db);
     }
   }, [db]);
-  const { user: authUser } = useAuth();
+  const { user: authUser, isLoading: isAuthLoading } = useAuth();
   const [users, setUsers] = useState<User[]>([]);
   const [ipos, setIPOs] = useState<IPOListing[]>([]);
   const [applications, setApplications] = useState<ApplicationWithDetails[]>([]);
@@ -560,6 +566,11 @@ function DBProviderInner({ children }: { children: React.ReactNode }) {
       appRowsPromise,
     ]);
 
+    const latestUid = authUserRef.current?.uid || authUserRef.current?.id || expectedUidRef.current || null;
+    if (currentUid !== latestUid) {
+      return;
+    }
+
     setUsers(userRows || []);
     if (userRows && userRows.length > 0) {
       prefetchUserAvatars(userRows);
@@ -733,6 +744,11 @@ function DBProviderInner({ children }: { children: React.ReactNode }) {
         throw err;
       }),
     ]);
+
+    const latestUid = authUserRef.current?.uid || authUserRef.current?.id || expectedUidRef.current || null;
+    if (currentUid !== latestUid) {
+      return;
+    }
     const filteredBankRows = deletingBankIdsRef.current.size > 0
       ? (bankRows || []).filter((b) => !deletingBankIdsRef.current.has(b.id))
       : (bankRows || []);
@@ -760,6 +776,7 @@ function DBProviderInner({ children }: { children: React.ReactNode }) {
 
 
   const inFlightRefreshRef = React.useRef<Promise<void> | null>(null);
+  const inFlightRefreshUidRef = React.useRef<string | null | undefined>(undefined);
 
   const reconcileAllotmentStatuses = useCallback(async () => {
     // One-time self-healing reconciliation: Synchronize ipo_applications status with ipo_allotments table & repair legacy null bank IDs
@@ -978,8 +995,16 @@ function DBProviderInner({ children }: { children: React.ReactNode }) {
   }, [db]);
 
   const refresh = useCallback(async () => {
+    const requestedUid =
+      authUserRef.current?.uid || authUserRef.current?.id || expectedUidRef.current || null;
+
     if (inFlightRefreshRef.current) {
-      return inFlightRefreshRef.current;
+      if (inFlightRefreshUidRef.current === requestedUid) {
+        return inFlightRefreshRef.current;
+      }
+      // Wait for an earlier refresh (e.g. pre-auth guest UID) to finish, then re-run for requestedUid
+      await inFlightRefreshRef.current.catch(() => {});
+      return refreshRef.current();
     }
 
     const promise = (async () => {
@@ -993,9 +1018,11 @@ function DBProviderInner({ children }: { children: React.ReactNode }) {
         }
       } finally {
         inFlightRefreshRef.current = null;
+        inFlightRefreshUidRef.current = undefined;
       }
     })();
 
+    inFlightRefreshUidRef.current = requestedUid;
     inFlightRefreshRef.current = promise;
     return promise;
   }, [refreshCritical, refreshSecondary]);
@@ -1010,6 +1037,12 @@ function DBProviderInner({ children }: { children: React.ReactNode }) {
   }, [reconcileAllotmentStatuses]);
 
   useEffect(() => {
+    // Wait until Firebase Auth finishes restoring persisted user on startup/reload
+    // so we query SQLite directly with the active owner_id instead of flashing empty guest rows.
+    if (isAuthLoading) {
+      return;
+    }
+
     let isMounted = true;
     const timeout = setTimeout(() => {
       if (isMounted) setIsLoading(false);
@@ -1036,7 +1069,7 @@ function DBProviderInner({ children }: { children: React.ReactNode }) {
       isMounted = false;
       clearTimeout(timeout);
     };
-  }, [refresh, isDev, db]);
+  }, [refresh, isDev, db, isAuthLoading]);
 
   useEffect(() => {
     cancelDebouncedFirestoreSync();
@@ -1222,12 +1255,23 @@ function DBProviderInner({ children }: { children: React.ReactNode }) {
     const repo = new IPORepository(db);
     await repo.toggleFavorite(id, isFavorite);
     await refresh();
+    const currentUid = authUser?.uid || authUser?.id || null;
+    if (currentUid) {
+      syncSingleDocUpsert(currentUid, 'ipos', id, {
+        is_favorite: isFavorite ? 1 : 0,
+        updated_at: new Date().toISOString(),
+      }).catch(() => {});
+    }
   };
 
   const deleteIPO = async (id: string) => {
     const repo = new IPORepository(db);
     await repo.delete(id);
     await refresh();
+    const currentUid = authUser?.uid || authUser?.id || null;
+    if (currentUid) {
+      syncSingleDocDelete(currentUid, 'ipos', id).catch(() => {});
+    }
     try {
       const { cancelIPONotifications } = require('@/services/notifications/notificationEngine');
       await cancelIPONotifications(id);
@@ -3498,6 +3542,15 @@ function DBProviderInner({ children }: { children: React.ReactNode }) {
     };
   };
 
+  const exportXLSX = async (): Promise<string> => {
+    return generatePortfolioWorkbookBase64({
+      users,
+      ipos,
+      applications,
+      bankAccounts,
+    });
+  };
+
   const exportCSV = async (): Promise<Record<string, string>> => {
     const userMap = new Map(users.map((u) => [u.id, u]));
     const ipoMap = new Map(ipos.map((i) => [i.id, i]));
@@ -4101,6 +4154,19 @@ function DBProviderInner({ children }: { children: React.ReactNode }) {
           if (isDev) console.warn('[DBContext] Unassigned local data claiming warning:', claimErr);
         }
 
+        // 1b. Respect master cloud sync preference before cloud push/pull
+        const syncPrefs = await getCloudSyncPreferences(targetUid);
+        if (!syncPrefs.cloudSyncEnabled) {
+          await refreshRef.current().catch(() => {});
+          setCloudSyncStatus('idle');
+          setCloudSyncError(null);
+          stage1Tracker.resolve(true);
+          return true;
+        }
+
+        // 1c. Flush any local changes made while sync or categories were turned off
+        await syncPendingSelectiveChangesToFirestore(targetUid, db).catch(() => {});
+
         // 2. Run staged cloud delta/full restore
         const deltaRes = await syncDeltaFromFirestore(targetUid, db, {
           onCriticalDataReady: async (criticalData) => {
@@ -4204,6 +4270,17 @@ function DBProviderInner({ children }: { children: React.ReactNode }) {
     return performAutomaticCloudSync(uid, true);
   }, [authUser?.uid, performAutomaticCloudSync]);
 
+  const syncPendingSelectiveChanges = useCallback(
+    async (targetUid?: string): Promise<CatchUpSyncResult> => {
+      const uid = targetUid || authUser?.uid;
+      if (!uid || !db) {
+        return { success: false, syncedCount: 0, error: 'Not signed in.' };
+      }
+      return syncPendingSelectiveChangesToFirestore(uid, db);
+    },
+    [authUser?.uid, db]
+  );
+
   const restoreCloudData = useCallback(
     async (targetUid?: string): Promise<boolean> => {
       const uid = targetUid || authUser?.uid;
@@ -4253,6 +4330,7 @@ function DBProviderInner({ children }: { children: React.ReactNode }) {
       cloudSyncError,
       retryCloudSync,
       restoreCloudData,
+      syncPendingSelectiveChanges,
       awaitCriticalCloudRestore,
       refresh,
       refreshCritical,
@@ -4286,6 +4364,7 @@ function DBProviderInner({ children }: { children: React.ReactNode }) {
       loadSampleData,
       clearAllData,
       exportCSV,
+      exportXLSX,
       importCSV,
       exportJSON,
       importJSON,
@@ -4304,6 +4383,7 @@ function DBProviderInner({ children }: { children: React.ReactNode }) {
       cloudSyncError,
       retryCloudSync,
       restoreCloudData,
+      syncPendingSelectiveChanges,
       awaitCriticalCloudRestore,
       refresh,
       refreshCritical,
@@ -4337,6 +4417,7 @@ function DBProviderInner({ children }: { children: React.ReactNode }) {
       loadSampleData,
       clearAllData,
       exportCSV,
+      exportXLSX,
       importCSV,
       exportJSON,
       importJSON,

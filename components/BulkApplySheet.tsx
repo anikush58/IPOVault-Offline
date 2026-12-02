@@ -620,16 +620,7 @@ export function BulkApplySheet({ visible, onClose }: Props) {
                     style={[styles.pickerRow, { borderBottomColor: colors.border, backgroundColor: bulkIPOId === ipo.id ? (isDark ? colors.surfaceElevated : '#F1F5F9') : 'transparent' }]}
                   >
                     <View style={{ flex: 1 }}>
-                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                        <Text style={[styles.pickerRowName, { color: colors.foreground }]}>{ipo.ipo_name}</Text>
-                        {ipo.isBackend && (
-                          <View style={{ backgroundColor: colors.primary + '18', paddingHorizontal: 6, paddingVertical: 1.5, borderRadius: 6 }}>
-                            <Text style={{ fontSize: 9, fontFamily: 'GoogleSansFlex_700Bold', color: colors.primary }}>
-                              IPO Hub
-                            </Text>
-                          </View>
-                        )}
-                      </View>
+                      <Text style={[styles.pickerRowName, { color: colors.foreground }]}>{ipo.ipo_name}</Text>
                       <Text style={{ fontSize: 12, color: colors.mutedForeground, marginTop: 2 }}>
                         {formatCurrency(ipo.buy_price)} × {ipo.quantity * (ipo.issue_type === 'SME' ? 2 : 1)} {ipo.issue_type === 'SME' ? '(2 Lots)' : '(1 Lot)'} = {formatCurrency(ipo.buy_price * ipo.quantity * (ipo.issue_type === 'SME' ? 2 : 1))}
                       </Text>
@@ -727,14 +718,7 @@ export function BulkApplySheet({ visible, onClose }: Props) {
     >
         {/* Sheet Header */}
         <View style={[styles.header, { borderBottomColor: colors.border }]}>
-          <View style={styles.headerTitleGroup}>
-            <View style={{ flex: 1 }}>
-              <Text style={[styles.sheetTitle, { color: colors.foreground }]}>Bulk Apply</Text>
-              <Text style={[styles.sheetSubtitle, { color: colors.mutedForeground }]} numberOfLines={1}>
-                Apply across multiple investor profiles
-              </Text>
-            </View>
-          </View>
+          <Text style={[styles.sheetTitle, { color: colors.foreground }]}>Bulk Apply</Text>
         </View>
 
         <View style={{ flexShrink: 1, flexGrow: 0, minHeight: 0 }}>
@@ -1255,7 +1239,7 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   lotCard: {
-    borderRadius: 14,
+    borderRadius: 16,
     borderWidth: 1,
     padding: 12,
     gap: 10,

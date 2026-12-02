@@ -627,7 +627,7 @@ const styles = StyleSheet.create({
   outerWrapper: {
     marginHorizontal: 16,
     marginBottom: 12,
-    borderRadius: 18,
+    borderRadius: 16,
     overflow: 'hidden',
     position: 'relative',
   },
@@ -640,7 +640,7 @@ const styles = StyleSheet.create({
     justifyContent: 'flex-start',
     paddingLeft: 20,
     gap: 8,
-    borderRadius: 18,
+    borderRadius: 16,
   },
   swipeBgLeft: {
     ...StyleSheet.absoluteFillObject,
@@ -649,7 +649,7 @@ const styles = StyleSheet.create({
     justifyContent: 'flex-end',
     paddingRight: 20,
     gap: 8,
-    borderRadius: 18,
+    borderRadius: 16,
   },
   swipeText: {
     color: '#FFFFFF',
@@ -660,7 +660,7 @@ const styles = StyleSheet.create({
 
   // Outer Card
   cardContainer: {
-    borderRadius: 18,
+    borderRadius: 16,
     borderWidth: 1,
     paddingTop: 12,
     paddingHorizontal: 6,
@@ -781,7 +781,7 @@ const styles = StyleSheet.create({
 
   // Inner Data Card
   innerDataCard: {
-    borderRadius: 12,
+    borderRadius: 10,
     borderWidth: 1,
     paddingVertical: 10,
     paddingHorizontal: 12,

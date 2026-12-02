@@ -246,15 +246,6 @@ export default function UsersScreen() {
             style={styles.headerCenterPro}
             pointerEvents="none"
           >
-            <Text
-              style={[
-                styles.headerEyebrow,
-                { color: colors.primary },
-                styles.headerEyebrowPro,
-              ]}
-            >
-              INVESTOR PROFILES
-            </Text>
             <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
               <Text
                 style={[

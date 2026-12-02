@@ -116,12 +116,7 @@ export const ManualAddIPOFlowModal = React.memo(function ManualAddIPOFlowModal({
         <View style={[styles.modalContent, { backgroundColor: colors.card, borderColor: colors.border }]}>
           {/* Header */}
           <View style={[styles.header, { borderBottomColor: colors.border }]}>
-            <View style={{ flex: 1, marginRight: 8 }}>
-              <Text style={[styles.title, { color: colors.foreground }]}>Check Existing IPO</Text>
-              <Text style={[styles.subtitle, { color: colors.mutedForeground }]} numberOfLines={1}>
-                Step 1 of 2 · Search database before adding
-              </Text>
-            </View>
+            <Text style={[styles.title, { color: colors.foreground, flex: 1, marginRight: 8 }]}>Check Existing IPO</Text>
             <TouchableOpacity onPress={onClose} style={[styles.closeBtn, { backgroundColor: colors.surface }]} hitSlop={8}>
               <Icon name="x" size={18} color={colors.foreground} />
             </TouchableOpacity>
@@ -167,9 +162,7 @@ export const ManualAddIPOFlowModal = React.memo(function ManualAddIPOFlowModal({
             </View>
           ) : hasSearched && query.trim() ? (
             <View style={styles.emptyWrap}>
-              <View style={[styles.emptyIcon, { backgroundColor: colors.primary + '14' }]}>
-                <Icon name="search" size={24} color={colors.primary} />
-              </View>
+              <Icon name="search" size={24} color={colors.mutedForeground} style={{ marginBottom: 4 }} />
               <Text style={[styles.emptyTitle, { color: colors.foreground }]}>IPO Not Found</Text>
               <Text style={[styles.emptySub, { color: colors.mutedForeground }]}>
                 No IPO matches &quot;{query.trim()}&quot;. You can manually create it.

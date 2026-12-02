@@ -29,6 +29,7 @@ import { useDB } from '@/context/DBContext';
 import { IOSToggle } from '@/components/ui/IOSToggle';
 import { AnimatedEntrance } from '@/components/ui/AnimatedEntrance';
 import { ScoopedBottomSheet } from '@/components/ui/ScoopedBottomSheet';
+import { FeedbackModal } from '@/components/ui/FeedbackModal';
 import { useAdContext } from '@/context/AdContext';
 import { useAppExperience } from '@/context/AppExperienceContext';
 import {
@@ -39,6 +40,11 @@ import {
   getNotificationPreferences,
   setNotificationPreference,
 } from '@/services/notifications/notificationEngine';
+import {
+  getCloudSyncPreferences,
+  subscribeCloudSyncPreferences,
+  type CloudSyncPreferences,
+} from '@/services/cloud/cloudSyncPreferences';
 import { isCustomAvatarUrl } from '@/utils/avatarUtils';
 
 export interface SettingRowProps {
@@ -118,7 +124,6 @@ export function SettingRow({
           </Text>
           {badge && (
             <View style={[styles.inlineBadge, { backgroundColor: badge.bg || (isDark ? 'rgba(255,255,255,0.08)' : '#F1F5F9') }]}>
-              {badge.dotColor && <View style={[styles.badgeDot, { backgroundColor: badge.dotColor }]} />}
               <Text style={[styles.badgeText, { color: badge.color || colors.primary }]}>{badge.text}</Text>
             </View>
           )}
@@ -148,7 +153,7 @@ export default function SettingsScreen() {
   const settingIconBg = isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(17, 24, 39, 0.06)';
 
   const { user: authUser, signOut, resetPassword, updateProfile, deleteAccount } = useAuth();
-  const { applications, users, bankAccounts, clearAllData } = useDB();
+  const { applications, users, bankAccounts, clearAllData, cloudSyncStatus } = useDB();
   const { showConfirm, showSuccess, showError } = useDialog();
 
   const [busy, setBusy] = useState(false);
@@ -159,6 +164,7 @@ export default function SettingsScreen() {
   const [showPrivacySheet, setShowPrivacySheet] = useState(false);
   const [showTermsSheet, setShowTermsSheet] = useState(false);
   const [showLicensesSheet, setShowLicensesSheet] = useState(false);
+  const [showFeedbackModal, setShowFeedbackModal] = useState(false);
 
   // App Experience & Entitlement
   const { isPro, isNonPro, isLaunchPromo, isLoading: isExperienceLoading } = useAppExperience();
@@ -183,6 +189,45 @@ export default function SettingsScreen() {
     });
     return () => unsub();
   }, []);
+
+  const [cloudSyncPrefs, setCloudSyncPrefs] = useState<CloudSyncPreferences | null>(null);
+  useEffect(() => {
+    let active = true;
+    const uid = authUser?.uid;
+    if (!uid) {
+      setCloudSyncPrefs(null);
+      return;
+    }
+    getCloudSyncPreferences(uid).then((prefs) => {
+      if (active) setCloudSyncPrefs(prefs);
+    });
+    const unsub = subscribeCloudSyncPreferences(uid, (prefs) => {
+      if (active) setCloudSyncPrefs(prefs);
+    });
+    return () => {
+      active = false;
+      unsub();
+    };
+  }, [authUser?.uid]);
+
+  const dataBackupBadge = (() => {
+    if (!authUser?.uid) {
+      return { text: 'Local Only', color: '#FFFFFF', bg: '#64748B' };
+    }
+    const anyCategoryOn = cloudSyncPrefs
+      ? Object.values(cloudSyncPrefs.categories).some(Boolean)
+      : true;
+    if ((cloudSyncPrefs && !cloudSyncPrefs.cloudSyncEnabled) || !anyCategoryOn) {
+      return { text: 'Sync Off', color: '#FFFFFF', bg: '#64748B' };
+    }
+    if (cloudSyncStatus === 'error') {
+      return { text: 'Sync Error', color: '#FFFFFF', bg: '#EF4444' };
+    }
+    if (cloudSyncStatus === 'syncing' || cloudSyncStatus === 'restoring') {
+      return { text: 'Syncing', color: '#FFFFFF', bg: '#3B82F6' };
+    }
+    return { text: 'Cloud Sync On', color: '#FFFFFF', bg: '#10B981' };
+  })();
 
   // Notification Toggle States
   const [ipoUpdates, setIpoUpdates] = useState(true);
@@ -274,6 +319,7 @@ export default function SettingsScreen() {
         setShowPrivacySheet((prev) => (prev ? false : prev));
         setShowTermsSheet((prev) => (prev ? false : prev));
         setShowLicensesSheet((prev) => (prev ? false : prev));
+        setShowFeedbackModal(false);
         setShowEditProfileModal(false);
       };
     }, [])
@@ -480,7 +526,6 @@ export default function SettingsScreen() {
 
         <View style={styles.header}>
           <View style={{ flex: 1, justifyContent: 'center' }}>
-            <Text style={[styles.headerEyebrow, { color: colors.primary }]}>PREFERENCES</Text>
             <Text style={[styles.headerTitle, { color: colors.foreground }]}>Settings</Text>
           </View>
         </View>
@@ -510,7 +555,7 @@ export default function SettingsScreen() {
               },
             ]}
           >
-            <View style={[styles.heroProfileTopRow, isNonPro && { marginBottom: 0 }]}>
+            <View style={[styles.heroProfileTopRow, { marginBottom: 0 }]}>
               <TouchableOpacity
                 activeOpacity={0.8}
                 onPress={() => setShowEditProfileModal(true)}
@@ -554,10 +599,8 @@ export default function SettingsScreen() {
                     },
                   ]}
                 >
-                  {isUserPro ? (
+                  {isUserPro && (
                     <Icon name="diamond" size={9} color="#FFFFFF" strokeWidth={2} fill="#FFFFFF" />
-                  ) : (
-                    <View style={[styles.statusDotGreen, { backgroundColor: '#FFFFFF' }]} />
                   )}
                   <Text
                     style={[
@@ -596,79 +639,17 @@ export default function SettingsScreen() {
               </View>
             </View>
 
-            {/* Compact KPI Cards (Pro mode only) */}
-            {!isNonPro && (
-              <View style={[styles.compactKpiGrid, { borderTopColor: colors.border }]}>
-                {/* Bids */}
-                <View
-                  style={[
-                    styles.compactKpiTile,
-                    {
-                      backgroundColor: isDark ? 'rgba(255, 255, 255, 0.04)' : '#F8FAFC',
-                      borderColor: colors.border,
-                    },
-                  ]}
-                >
-                  <View style={[styles.compactKpiIconWrap, { backgroundColor: isDark ? 'rgba(255, 255, 255, 0.08)' : '#EEF2F6' }]}>
-                    <Icon name="layers" size={12.5} color={colors.foreground} strokeWidth={1.8} />
-                  </View>
-                  <View style={styles.compactKpiTextWrap}>
-                    <Text style={[styles.compactKpiValue, { color: colors.foreground }]}>{applications.length}</Text>
-                    <Text style={[styles.compactKpiLabel, { color: colors.mutedForeground }]}>BIDS</Text>
-                  </View>
-                </View>
-
-                {/* Profiles */}
-                <View
-                  style={[
-                    styles.compactKpiTile,
-                    {
-                      backgroundColor: isDark ? 'rgba(255, 255, 255, 0.04)' : '#F8FAFC',
-                      borderColor: colors.border,
-                    },
-                  ]}
-                >
-                  <View style={[styles.compactKpiIconWrap, { backgroundColor: isDark ? 'rgba(255, 255, 255, 0.08)' : '#EEF2F6' }]}>
-                    <Icon name="users" size={12.5} color={colors.foreground} strokeWidth={1.8} />
-                  </View>
-                  <View style={styles.compactKpiTextWrap}>
-                    <Text style={[styles.compactKpiValue, { color: colors.foreground }]}>{users.length}</Text>
-                    <Text style={[styles.compactKpiLabel, { color: colors.mutedForeground }]}>PROFILES</Text>
-                  </View>
-                </View>
-
-                {/* Banks */}
-                <View
-                  style={[
-                    styles.compactKpiTile,
-                    {
-                      backgroundColor: isDark ? 'rgba(255, 255, 255, 0.04)' : '#F8FAFC',
-                      borderColor: colors.border,
-                    },
-                  ]}
-                >
-                  <View style={[styles.compactKpiIconWrap, { backgroundColor: isDark ? 'rgba(255, 255, 255, 0.08)' : '#EEF2F6' }]}>
-                    <Icon name="credit-card" size={12.5} color={colors.foreground} strokeWidth={1.8} />
-                  </View>
-                  <View style={styles.compactKpiTextWrap}>
-                    <Text style={[styles.compactKpiValue, { color: colors.foreground }]}>{bankAccounts.length}</Text>
-                    <Text style={[styles.compactKpiLabel, { color: colors.mutedForeground }]}>BANKS</Text>
-                  </View>
-                </View>
-              </View>
-            )}
-          </View>
-        </AnimatedEntrance>
-
-        {/* ── MEMBERSHIP (AUTHENTICATED ONLY) ── */}
-        {showProCard && (
-          <AnimatedEntrance delay={90} distance={12}>
-            <View style={styles.sectionWrap}>
-              <View style={styles.sectionHeaderRow}>
-                <Text style={[styles.sectionHeading, { color: colors.mutedForeground }]}>MEMBERSHIP</Text>
-              </View>
-
-              <View style={[styles.cardGroup, { backgroundColor: colors.card, borderColor: colors.border }]}>
+            {/* Membership Row inside Profile Card */}
+            {showProCard && (
+              <View
+                style={{
+                  borderTopWidth: StyleSheet.hairlineWidth,
+                  borderTopColor: colors.border,
+                  marginTop: 14,
+                  marginHorizontal: -16,
+                  marginBottom: -16,
+                }}
+              >
                 <SettingRow
                   icon="award"
                   iconColor={settingIconColor}
@@ -679,9 +660,9 @@ export default function SettingsScreen() {
                   onPress={() => navigateTo('/pro-details')}
                 />
               </View>
-            </View>
-          </AnimatedEntrance>
-        )}
+            )}
+          </View>
+        </AnimatedEntrance>
 
         {/* ── PREFERENCES ── */}
         <AnimatedEntrance delay={110} distance={12}>
@@ -715,14 +696,9 @@ export default function SettingsScreen() {
                 icon="cloud"
                 iconColor={settingIconColor}
                 iconBg={settingIconBg}
-                title="Data & Cloud Backup"
-                subtitle="Local SQLite and encrypted Firestore sync"
-                badge={{
-                  text: 'Encrypted',
-                  color: '#FFFFFF',
-                  bg: '#06B6D4',
-                  dotColor: '#FFFFFF',
-                }}
+                title="Data & Backup"
+                subtitle="Cloud sync, Excel & JSON backups"
+                badge={dataBackupBadge}
                 isLast
                 onPress={() => navigateTo('/settings-data-backup')}
               />
@@ -751,7 +727,7 @@ export default function SettingsScreen() {
                 iconBg={settingIconBg}
                 title="Send Feedback"
                 subtitle="Share ideas, bugs, or feature requests"
-                onPress={() => navigateTo('/settings-contact-support?openFeedback=true')}
+                onPress={() => setShowFeedbackModal(true)}
               />
               <SettingRow
                 icon="message-circle"
@@ -788,14 +764,6 @@ export default function SettingsScreen() {
                 title="Terms of Service"
                 subtitle="App usage rules & financial disclaimer"
                 onPress={() => setShowTermsSheet(true)}
-              />
-              <SettingRow
-                icon="code"
-                iconColor={settingIconColor}
-                iconBg={settingIconBg}
-                title="Open Source Licenses"
-                subtitle="Third-party packages & software credits"
-                onPress={() => setShowLicensesSheet(true)}
               />
               <SettingRow
                 icon="shield"
@@ -864,15 +832,8 @@ export default function SettingsScreen() {
         onClose={() => setShowEditProfileModal(false)}
         maxHeight="86%"
       >
-        <View style={[styles.sheetHeader, { borderBottomColor: colors.border }]}>
-          <View style={styles.sheetHeaderTitleGroup}>
-            <View style={{ flex: 1 }}>
-              <Text style={[styles.sheetTitle, { color: colors.foreground }]}>Edit Profile</Text>
-              <Text style={[styles.sheetSubtitle, { color: colors.mutedForeground }]}>
-                Personalize your avatar, name, and security
-              </Text>
-            </View>
-          </View>
+        <View style={styles.editSheetHeader}>
+          <Text style={[styles.sheetTitle, { color: colors.foreground }]}>Edit Profile</Text>
         </View>
 
         <ScrollView
@@ -881,117 +842,79 @@ export default function SettingsScreen() {
           contentContainerStyle={styles.editProfileSheetContent}
           keyboardShouldPersistTaps="handled"
         >
-          {/* 1. Hero Centered Avatar */}
+          {/* Avatar + Quick Photo Actions */}
           <View style={styles.editHeroAvatarSection}>
             <TouchableOpacity
               activeOpacity={0.85}
               onPress={handlePickAvatar}
-              style={[
-                styles.editAvatarOuterRing,
-                {
-                  borderColor: isDark ? 'rgba(99, 102, 241, 0.4)' : '#C7D2FE',
-                  backgroundColor: isDark ? 'rgba(99, 102, 241, 0.08)' : '#EEF2FF',
-                },
-              ]}
+              style={styles.editAvatarTouchable}
               accessibilityLabel="Change Profile Photo"
             >
               <View
                 style={[
                   styles.editAvatarMainCircle,
                   {
-                    backgroundColor: isDark ? 'rgba(99, 102, 241, 0.25)' : '#E0E7FF',
+                    backgroundColor: settingIconBg,
+                    borderColor: colors.border,
                   },
                 ]}
               >
                 {avatarUri && isCustomAvatarUrl(avatarUri) ? (
                   <Image source={{ uri: avatarUri }} style={styles.editAvatarLargeImage} resizeMode="cover" />
                 ) : (
-                  <Text style={[styles.editAvatarLargeInitial, { color: colors.primary }]}>{initial}</Text>
+                  <Text style={[styles.editAvatarLargeInitial, { color: colors.foreground }]}>{initial}</Text>
                 )}
               </View>
-            </TouchableOpacity>
-
-            {/* Quick Action Pill Buttons */}
-            <View style={styles.editAvatarPillRow}>
-              <TouchableOpacity
-                activeOpacity={0.8}
-                onPress={pickImage}
+              <View
                 style={[
-                  styles.editPillBtn,
+                  styles.editAvatarCameraPill,
                   {
-                    backgroundColor: isDark ? 'rgba(255, 255, 255, 0.08)' : '#F1F5F9',
-                    borderColor: colors.border,
+                    backgroundColor: colors.foreground,
+                    borderColor: colors.background,
                   },
                 ]}
               >
-                <Icon name="upload" size={12} color={colors.foreground} strokeWidth={2} />
-                <Text style={[styles.editPillBtnText, { color: colors.foreground }]}>
-                  {avatarUri ? 'Change Photo' : 'Upload Photo'}
+                <Icon name="camera" size={12} color={colors.background} strokeWidth={2} />
+              </View>
+            </TouchableOpacity>
+
+            <View style={styles.editAvatarLinkRow}>
+              <TouchableOpacity
+                activeOpacity={0.7}
+                onPress={pickImage}
+                hitSlop={6}
+              >
+                <Text style={[styles.editPhotoLinkText, { color: colors.primary }]}>
+                  {avatarUri && isCustomAvatarUrl(avatarUri) ? 'Change Photo' : 'Add Photo'}
                 </Text>
               </TouchableOpacity>
 
-              {avatarUri ? (
+              {avatarUri && isCustomAvatarUrl(avatarUri) ? (
                 <TouchableOpacity
-                  activeOpacity={0.8}
+                  activeOpacity={0.7}
                   onPress={async () => {
                     setAvatarUri(null);
                     await updateProfile(usernameStr || defaultDisplayName, null);
                     showSuccess('Photo Removed', 'Profile photo has been reset.');
                   }}
-                  style={[
-                    styles.editPillBtn,
-                    {
-                      backgroundColor: isDark ? 'rgba(239, 68, 68, 0.12)' : '#FEF2F2',
-                      borderColor: isDark ? 'rgba(239, 68, 68, 0.25)' : '#FEE2E2',
-                    },
-                  ]}
+                  hitSlop={6}
                 >
-                  <Icon name="trash-2" size={12} color="#EF4444" strokeWidth={2} />
-                  <Text style={[styles.editPillBtnText, { color: '#EF4444' }]}>Remove</Text>
+                  <Text style={[styles.editPhotoLinkText, { color: '#EF4444' }]}>Remove</Text>
                 </TouchableOpacity>
               ) : null}
             </View>
-
-            {/* Account Email Badge */}
-            {!!emailStr && (
-              <View
-                style={[
-                  styles.editEmailBadge,
-                  {
-                    backgroundColor: isDark ? 'rgba(255, 255, 255, 0.04)' : '#F8FAFC',
-                    borderColor: colors.border,
-                  },
-                ]}
-              >
-                <Icon name="shield" size={11} color="#10B981" strokeWidth={2} />
-                <Text style={[styles.editEmailBadgeText, { color: colors.mutedForeground }]} numberOfLines={1}>
-                  {emailStr}
-                </Text>
-              </View>
-            )}
           </View>
 
-          {/* 2. Display Name */}
-          <View style={styles.editSectionGroup}>
-            <Text style={[styles.editSectionTitle, { color: colors.mutedForeground }]}>DISPLAY NAME</Text>
-            <View style={[styles.editInputCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
-              <View
-                style={[
-                  styles.editInputContainer,
-                  {
-                    backgroundColor: isDark ? 'rgba(255, 255, 255, 0.04)' : '#F8FAFC',
-                    borderColor: colors.border,
-                  },
-                ]}
-              >
-                <View
-                  style={[
-                    styles.editInputIconWrap,
-                    { backgroundColor: settingIconBg },
-                  ]}
-                >
-                  <Icon name="user" size={14} color={settingIconColor} strokeWidth={1.8} />
-                </View>
+          {/* Profile Fields Group */}
+          <View
+            style={[
+              styles.editGroupedCard,
+              { backgroundColor: colors.surface, borderColor: colors.border },
+            ]}
+          >
+            <View style={styles.editFieldRow}>
+              <Text style={[styles.editFieldLabel, { color: colors.mutedForeground }]}>Display Name</Text>
+              <View style={styles.editFieldInputRow}>
                 <TextInput
                   style={[styles.editTextInput, { color: colors.foreground }]}
                   value={editNameInput}
@@ -1006,102 +929,77 @@ export default function SettingsScreen() {
                   <TouchableOpacity
                     onPress={() => setEditNameInput('')}
                     hitSlop={8}
-                    style={{ padding: 4 }}
+                    style={{ padding: 2 }}
                   >
-                    <Icon name="x-circle" size={15} color={colors.mutedForeground} strokeWidth={1.8} />
+                    <Icon name="x-circle" size={16} color={colors.mutedForeground} strokeWidth={1.8} />
                   </TouchableOpacity>
                 ) : null}
               </View>
-              <Text style={[styles.editInputHint, { color: colors.mutedForeground }]}>
-                This name is displayed across your IPO bids, allotment alerts, and reports.
-              </Text>
             </View>
+
+            {!!emailStr && (
+              <View style={[styles.editFieldRow, styles.editFieldDivider, { borderTopColor: colors.border }]}>
+                <Text style={[styles.editFieldLabel, { color: colors.mutedForeground }]}>Email</Text>
+                <Text style={[styles.editReadOnlyValue, { color: colors.mutedForeground }]} numberOfLines={1}>
+                  {emailStr}
+                </Text>
+              </View>
+            )}
           </View>
 
-          {/* 3. Change Password */}
-          <View style={styles.editSectionGroup}>
-            <Text style={[styles.editSectionTitle, { color: colors.mutedForeground }]}>SECURITY</Text>
-            <View style={[styles.editInputCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
+          {/* Account Actions Group */}
+          <View
+            style={[
+              styles.editGroupedCard,
+              { backgroundColor: colors.surface, borderColor: colors.border },
+            ]}
+          >
+            <TouchableOpacity
+              activeOpacity={0.7}
+              onPress={() => {
+                setShowEditProfileModal(false);
+                handleResetPassword();
+              }}
+              style={styles.editActionRow}
+            >
+              <View style={[styles.sheetRowIcon, { backgroundColor: settingIconBg }]}>
+                <Icon name="lock" size={16} color={settingIconColor} strokeWidth={1.8} />
+              </View>
+              <View style={styles.sheetRowText}>
+                <Text style={[styles.sheetRowTitle, { color: colors.foreground }]}>Change Password</Text>
+                <Text style={[styles.sheetRowDesc, { color: colors.mutedForeground }]} numberOfLines={1}>
+                  Send a reset link to your email
+                </Text>
+              </View>
+              <Icon name="chevron-right" size={16} color={colors.mutedForeground} />
+            </TouchableOpacity>
+
+            {!!authUser && (
               <TouchableOpacity
                 activeOpacity={0.7}
-                onPress={() => {
-                  setShowEditProfileModal(false);
-                  handleResetPassword();
-                }}
-                style={styles.changePasswordRow}
+                onPress={handleDeleteAccount}
+                disabled={busy}
+                style={[styles.editActionRow, styles.editFieldDivider, { borderTopColor: colors.border }]}
+                accessibilityLabel="Delete Account"
               >
                 <View
                   style={[
-                    styles.changePasswordIconWrap,
-                    { backgroundColor: settingIconBg },
+                    styles.sheetRowIcon,
+                    { backgroundColor: isDark ? 'rgba(239, 68, 68, 0.14)' : '#FEF2F2' },
                   ]}
                 >
-                  <Icon name="lock" size={17} color={settingIconColor} strokeWidth={1.8} />
+                  <Icon name="trash-2" size={16} color="#EF4444" strokeWidth={1.8} />
                 </View>
-                <View style={{ flex: 1, gap: 2 }}>
-                  <Text style={[styles.changePasswordTitle, { color: colors.foreground }]}>Change Password</Text>
-                  <Text style={[styles.changePasswordSub, { color: colors.mutedForeground }]} numberOfLines={1}>
-                    Send reset instructions to your verified email
+                <View style={styles.sheetRowText}>
+                  <Text style={[styles.sheetRowTitle, { color: '#EF4444' }]}>Delete Account</Text>
+                  <Text style={[styles.sheetRowDesc, { color: colors.mutedForeground }]} numberOfLines={1}>
+                    Permanently remove account and cloud data
                   </Text>
                 </View>
-                <View
-                  style={[
-                    styles.changePasswordActionBadge,
-                    { backgroundColor: '#F59E0B' },
-                  ]}
-                >
-                  <Text style={[styles.changePasswordActionText, { color: '#FFFFFF' }]}>Reset</Text>
-                </View>
+                <Icon name="chevron-right" size={16} color={colors.mutedForeground} />
               </TouchableOpacity>
-            </View>
+            )}
           </View>
-
-          {/* 4. Danger Zone (Delete Account) */}
-          {!!authUser && (
-            <View style={styles.editSectionGroup}>
-              <Text style={[styles.editSectionTitle, { color: '#EF4444' }]}>DANGER ZONE</Text>
-              <View
-                style={[
-                  styles.editInputCard,
-                  {
-                    backgroundColor: isDark ? 'rgba(239, 68, 68, 0.06)' : '#FEF2F2',
-                    borderColor: isDark ? 'rgba(239, 68, 68, 0.25)' : '#FEE2E2',
-                  },
-                ]}
-              >
-                <TouchableOpacity
-                  activeOpacity={0.7}
-                  onPress={handleDeleteAccount}
-                  disabled={busy}
-                  style={styles.changePasswordRow}
-                  accessibilityLabel="Delete Account"
-                >
-                  <View
-                    style={[
-                      styles.changePasswordIconWrap,
-                      { backgroundColor: isDark ? 'rgba(239, 68, 68, 0.18)' : '#FEE2E2' },
-                    ]}
-                  >
-                    <Icon name="trash-2" size={17} color="#EF4444" strokeWidth={1.8} />
-                  </View>
-                  <View style={{ flex: 1, gap: 2 }}>
-                    <Text style={[styles.changePasswordTitle, { color: '#EF4444' }]}>Delete Account</Text>
-                    <Text style={[styles.changePasswordSub, { color: colors.mutedForeground }]} numberOfLines={2}>
-                      Permanently delete account, cloud sync, and all records
-                    </Text>
-                  </View>
-                  <View
-                    style={[
-                      styles.changePasswordActionBadge,
-                      { backgroundColor: '#EF4444' },
-                    ]}
-                  >
-                    <Text style={[styles.changePasswordActionText, { color: '#FFFFFF' }]}>Delete</Text>
-                  </View>
-                </TouchableOpacity>
-              </View>
-            </View>
-          )}
         </ScrollView>
 
         {/* Footer CTA */}
@@ -1120,18 +1018,15 @@ export default function SettingsScreen() {
         onClose={() => setShowNotificationsSheet(false)}
         maxHeight="86%"
       >
-        <View style={[styles.sheetHeader, { borderBottomColor: colors.border }]}>
-          <View style={styles.sheetHeaderTitleGroup}>
-            <View style={{ flex: 1 }}>
-              <Text style={[styles.sheetTitle, { color: colors.foreground }]}>Notification Preferences</Text>
-              <Text style={[styles.sheetSubtitle, { color: colors.mutedForeground }]}>
-                Tailor realtime updates & alerts
-              </Text>
-            </View>
-          </View>
+        <View style={styles.editSheetHeader}>
+          <Text style={[styles.sheetTitle, { color: colors.foreground }]}>Notification Preferences</Text>
         </View>
 
-        <ScrollView style={styles.sheetScroll} showsVerticalScrollIndicator={false}>
+        <ScrollView
+          style={styles.sheetScroll}
+          contentContainerStyle={{ paddingBottom: 12 }}
+          showsVerticalScrollIndicator={false}
+        >
           <View style={[styles.sheetCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
             {/* IPO Updates */}
             <View style={[styles.sheetRow, { borderBottomColor: colors.border }]}>
@@ -1224,21 +1119,6 @@ export default function SettingsScreen() {
             </View>
           </View>
         </ScrollView>
-
-        <View style={[styles.sheetFooter, { borderTopColor: colors.border }]}>
-          <TouchableOpacity
-            style={[styles.solidCTA, { backgroundColor: colors.primary }]}
-            activeOpacity={0.85}
-            onPress={() => {
-              try {
-                Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-              } catch {}
-              setShowNotificationsSheet(false);
-            }}
-          >
-            <Text style={[styles.solidCTAText, { color: colors.primaryForeground }]}>Save Preferences</Text>
-          </TouchableOpacity>
-        </View>
       </ScoopedBottomSheet>
 
       {/* ── PRIVACY POLICY BOTTOM SHEET ── */}
@@ -1247,81 +1127,64 @@ export default function SettingsScreen() {
         onClose={() => setShowPrivacySheet(false)}
         maxHeight="86%"
       >
-        <View style={[styles.sheetHeader, { borderBottomColor: colors.border }]}>
-          <View style={styles.sheetHeaderTitleGroup}>
-            <View style={{ flex: 1 }}>
-              <Text style={[styles.sheetTitle, { color: colors.foreground }]}>Privacy Policy</Text>
-              <Text style={[styles.sheetSubtitle, { color: colors.mutedForeground }]}>
-                Effective November 2026 • How IPOVault protects your data
-              </Text>
-            </View>
-          </View>
+        <View style={styles.editSheetHeader}>
+          <Text style={[styles.sheetTitle, { color: colors.foreground }]}>Privacy Policy</Text>
         </View>
 
-        <ScrollView style={styles.sheetScroll} showsVerticalScrollIndicator={false}>
-          <View style={{ gap: 12, paddingBottom: 8 }}>
-            <View style={[styles.legalCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-              <Text style={[styles.legalCardTitle, { color: colors.foreground }]}>1. Local Storage & Automatic Cloud Sync</Text>
-              <Text style={[styles.legalCardText, { color: colors.mutedForeground }]}>
-                Your profiles, Demat details, bank balances, and IPO applications are stored locally on your device in SQLite for fast offline access. When you sign in with Email or Google, your portfolio automatically backs up over encrypted TLS to Firebase Cloud Firestore under your user ID so you can restore seamlessly across devices.
-              </Text>
-            </View>
-
-            <View style={[styles.legalCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-              <Text style={[styles.legalCardTitle, { color: colors.foreground }]}>2. Allotment Checks & Registrars</Text>
-              <Text style={[styles.legalCardText, { color: colors.mutedForeground }]}>
-                When checking IPO allotment, your selected PAN or application number is transmitted over HTTPS directly to fetch official status from SEBI-registered registrars (such as MUFG Intime, KFintech, Bigshare, Skyline, or Purva). IPOVault does not sell, rent, or monetize your personal or financial data.
-              </Text>
-            </View>
-
-            <View style={[styles.legalCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-              <Text style={[styles.legalCardTitle, { color: colors.foreground }]}>3. Advertising & Notifications</Text>
-              <Text style={[styles.legalCardText, { color: colors.mutedForeground }]}>
-                If free-tier ads are active via Google AdMob, consent is handled under Google UMP standards — and PANs, bank details, Demat IDs, or bid amounts are never shared with ad networks. Push notification tokens (when enabled) are used solely for IPO & allotment alerts.
-              </Text>
-            </View>
-
-            <View style={[styles.legalCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-              <Text style={[styles.legalCardTitle, { color: colors.foreground }]}>4. Export & Permanent Deletion</Text>
-              <Text style={[styles.legalCardText, { color: colors.mutedForeground }]}>
-                You can export your portfolio anytime from Data & Backup, or permanently delete your account and all cloud & local records from Account Settings. Contact privacy@ipovault.app for privacy questions.
-              </Text>
-            </View>
-
-            <TouchableOpacity
-              style={[
-                styles.legalCard,
-                {
-                  backgroundColor: colors.surface,
-                  borderColor: colors.border,
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                },
-              ]}
-              activeOpacity={0.75}
-              onPress={() => {
-                setShowPrivacySheet(false);
-                navigateTo('/privacy-policy');
-              }}
-            >
-              <Text style={[styles.legalCardTitle, { color: colors.primary, marginBottom: 0 }]}>
-                Read Full Privacy Policy
-              </Text>
-              <Icon name="chevron-right" size={16} color={colors.primary} />
-            </TouchableOpacity>
+        <ScrollView
+          style={styles.sheetScroll}
+          contentContainerStyle={{ paddingBottom: 16 }}
+          nestedScrollEnabled
+          showsVerticalScrollIndicator={false}
+        >
+          <View style={styles.legalSection}>
+            <Text style={[styles.legalCardTitle, { color: colors.foreground }]}>1. Local Storage & Automatic Cloud Sync</Text>
+            <Text style={[styles.legalCardText, { color: colors.mutedForeground }]}>
+              Your profiles, Demat details, bank balances, and IPO applications are stored locally on your device in SQLite for fast offline access. When you sign in with Email or Google, your portfolio automatically backs up over encrypted TLS to Firebase Cloud Firestore under your user ID so you can restore seamlessly across devices.
+            </Text>
           </View>
-        </ScrollView>
 
-        <View style={[styles.sheetFooter, { borderTopColor: colors.border }]}>
+          <View style={[styles.legalSection, { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border }]}>
+            <Text style={[styles.legalCardTitle, { color: colors.foreground }]}>2. Allotment Checks & Registrars</Text>
+            <Text style={[styles.legalCardText, { color: colors.mutedForeground }]}>
+              When checking IPO allotment, your selected PAN or application number is transmitted over HTTPS directly to fetch official status from SEBI-registered registrars (such as MUFG Intime, KFintech, Bigshare, Skyline, or Purva). IPOVault does not sell, rent, or monetize your personal or financial data.
+            </Text>
+          </View>
+
+          <View style={[styles.legalSection, { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border }]}>
+            <Text style={[styles.legalCardTitle, { color: colors.foreground }]}>3. Advertising & Notifications</Text>
+            <Text style={[styles.legalCardText, { color: colors.mutedForeground }]}>
+              If free-tier ads are active via Google AdMob, consent is handled under Google UMP standards — and PANs, bank details, Demat IDs, or bid amounts are never shared with ad networks. Push notification tokens (when enabled) are used solely for IPO & allotment alerts.
+            </Text>
+          </View>
+
+          <View style={[styles.legalSection, { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border }]}>
+            <Text style={[styles.legalCardTitle, { color: colors.foreground }]}>4. Export & Permanent Deletion</Text>
+            <Text style={[styles.legalCardText, { color: colors.mutedForeground }]}>
+              You can export your portfolio anytime from Data & Backup, or permanently delete your account and all cloud & local records from Account Settings. Contact privacy@ipovault.app for privacy questions.
+            </Text>
+          </View>
+
           <TouchableOpacity
-            style={[styles.solidCTA, { backgroundColor: colors.primary }]}
-            activeOpacity={0.85}
-            onPress={() => setShowPrivacySheet(false)}
+            style={[
+              styles.legalFullLinkRow,
+              {
+                backgroundColor: colors.surface,
+                borderColor: colors.border,
+              },
+            ]}
+            activeOpacity={0.75}
+            onPress={() => {
+              setShowPrivacySheet(false);
+              navigateTo('/privacy-policy');
+            }}
           >
-            <Text style={[styles.solidCTAText, { color: colors.primaryForeground }]}>Close</Text>
+            <Text style={[styles.legalCardTitle, { color: colors.primary }]}>
+              Read Full Privacy Policy
+            </Text>
+            <Icon name="chevron-right" size={16} color={colors.primary} />
           </TouchableOpacity>
-        </View>
+        </ScrollView>
       </ScoopedBottomSheet>
 
       {/* ── TERMS OF SERVICE BOTTOM SHEET ── */}
@@ -1330,58 +1193,44 @@ export default function SettingsScreen() {
         onClose={() => setShowTermsSheet(false)}
         maxHeight="86%"
       >
-        <View style={[styles.sheetHeader, { borderBottomColor: colors.border }]}>
-          <View style={styles.sheetHeaderTitleGroup}>
-            <View style={{ flex: 1 }}>
-              <Text style={[styles.sheetTitle, { color: colors.foreground }]}>Terms of Service</Text>
-              <Text style={[styles.sheetSubtitle, { color: colors.mutedForeground }]}>
-                Effective November 2026 • Usage guidelines & disclaimer
-              </Text>
-            </View>
-          </View>
+        <View style={styles.editSheetHeader}>
+          <Text style={[styles.sheetTitle, { color: colors.foreground }]}>Terms of Service</Text>
         </View>
 
-        <ScrollView style={styles.sheetScroll} showsVerticalScrollIndicator={false}>
-          <View style={{ gap: 12, paddingBottom: 8 }}>
-            <View style={[styles.legalCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-              <Text style={[styles.legalCardTitle, { color: colors.foreground }]}>1. Personal IPO Tracking Utility</Text>
-              <Text style={[styles.legalCardText, { color: colors.mutedForeground }]}>
-                IPOVault is a personal portfolio & application tracking utility. IPOVault is not a SEBI-registered investment advisor, broker, or registrar, and is not affiliated with SEBI, BSE, NSE, NPCI, or any IPO registrar.
-              </Text>
-            </View>
+        <ScrollView
+          style={styles.sheetScroll}
+          contentContainerStyle={{ paddingBottom: 16 }}
+          nestedScrollEnabled
+          showsVerticalScrollIndicator={false}
+        >
+          <View style={styles.legalSection}>
+            <Text style={[styles.legalCardTitle, { color: colors.foreground }]}>1. Personal IPO Tracking Utility</Text>
+            <Text style={[styles.legalCardText, { color: colors.mutedForeground }]}>
+              IPOVault is a personal portfolio & application tracking utility. IPOVault is not a SEBI-registered investment advisor, broker, or registrar, and is not affiliated with SEBI, BSE, NSE, NPCI, or any IPO registrar.
+            </Text>
+          </View>
 
-            <View style={[styles.legalCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-              <Text style={[styles.legalCardTitle, { color: colors.foreground }]}>2. Market Data & Financial Disclaimer</Text>
-              <Text style={[styles.legalCardText, { color: colors.mutedForeground }]}>
-                IPO schedules, GMP estimates, subscription metrics, and listing prices are aggregated for informational tracking only and may experience delays or inaccuracies. Nothing in the app constitutes financial advice. Always verify prospectus details, ASBA/UPI mandates, and official allotment statuses directly with your bank, broker, or registrar.
-              </Text>
-            </View>
+          <View style={[styles.legalSection, { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border }]}>
+            <Text style={[styles.legalCardTitle, { color: colors.foreground }]}>2. Market Data & Financial Disclaimer</Text>
+            <Text style={[styles.legalCardText, { color: colors.mutedForeground }]}>
+              IPO schedules, GMP estimates, subscription metrics, and listing prices are aggregated for informational tracking only and may experience delays or inaccuracies. Nothing in the app constitutes financial advice. Always verify prospectus details, ASBA/UPI mandates, and official allotment statuses directly with your bank, broker, or registrar.
+            </Text>
+          </View>
 
-            <View style={[styles.legalCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-              <Text style={[styles.legalCardTitle, { color: colors.foreground }]}>3. Early Access, Plans & Acceptable Use</Text>
-              <Text style={[styles.legalCardText, { color: colors.mutedForeground }]}>
-                Early Access benefits and feature limits may evolve as paid or ad-supported plans roll out in future releases; your saved portfolio records remain yours without lock-in. Automated scraping, abuse of registrar endpoints, or unauthorized reverse engineering is prohibited.
-              </Text>
-            </View>
+          <View style={[styles.legalSection, { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border }]}>
+            <Text style={[styles.legalCardTitle, { color: colors.foreground }]}>3. Early Access, Plans & Acceptable Use</Text>
+            <Text style={[styles.legalCardText, { color: colors.mutedForeground }]}>
+              Early Access benefits and feature limits may evolve as paid or ad-supported plans roll out in future releases; your saved portfolio records remain yours without lock-in. Automated scraping, abuse of registrar endpoints, or unauthorized reverse engineering is prohibited.
+            </Text>
+          </View>
 
-            <View style={[styles.legalCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-              <Text style={[styles.legalCardTitle, { color: colors.foreground }]}>4. Account Responsibility & Deletion</Text>
-              <Text style={[styles.legalCardText, { color: colors.mutedForeground }]}>
-                You are responsible for keeping your account credentials secure and verifying critical records. You may delete your account anytime in Account Settings or request support at support@ipovault.app.
-              </Text>
-            </View>
+          <View style={[styles.legalSection, { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border }]}>
+            <Text style={[styles.legalCardTitle, { color: colors.foreground }]}>4. Account Responsibility & Deletion</Text>
+            <Text style={[styles.legalCardText, { color: colors.mutedForeground }]}>
+              You are responsible for keeping your account credentials secure and verifying critical records. You may delete your account anytime in Account Settings or request support at support@ipovault.app.
+            </Text>
           </View>
         </ScrollView>
-
-        <View style={[styles.sheetFooter, { borderTopColor: colors.border }]}>
-          <TouchableOpacity
-            style={[styles.solidCTA, { backgroundColor: colors.primary }]}
-            activeOpacity={0.85}
-            onPress={() => setShowTermsSheet(false)}
-          >
-            <Text style={[styles.solidCTAText, { color: colors.primaryForeground }]}>Close</Text>
-          </TouchableOpacity>
-        </View>
       </ScoopedBottomSheet>
 
       {/* ── OPEN SOURCE LICENSES BOTTOM SHEET ── */}
@@ -1390,64 +1239,53 @@ export default function SettingsScreen() {
         onClose={() => setShowLicensesSheet(false)}
         maxHeight="86%"
       >
-        <View style={[styles.sheetHeader, { borderBottomColor: colors.border }]}>
-          <View style={styles.sheetHeaderTitleGroup}>
-            <View style={{ flex: 1 }}>
-              <Text style={[styles.sheetTitle, { color: colors.foreground }]}>Open Source Software</Text>
-              <Text style={[styles.sheetSubtitle, { color: colors.mutedForeground }]}>
-                Third-party packages & license attributions
-              </Text>
-            </View>
-          </View>
+        <View style={styles.editSheetHeader}>
+          <Text style={[styles.sheetTitle, { color: colors.foreground }]}>Open Source Software</Text>
         </View>
 
-        <ScrollView style={styles.sheetScroll} showsVerticalScrollIndicator={false}>
-          <View style={{ gap: 12, paddingBottom: 8 }}>
-            <View style={[styles.legalCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-              <Text style={[styles.legalCardTitle, { color: colors.foreground }]}>Core Runtime & Navigation (MIT)</Text>
-              <Text style={[styles.legalCardText, { color: colors.mutedForeground, lineHeight: 20 }]}>
-                React (19.1), React Native (0.81), Expo SDK (~54.0), Expo Router, React Navigation, and React Native Screens.
-              </Text>
-            </View>
+        <ScrollView
+          style={styles.sheetScroll}
+          contentContainerStyle={{ paddingBottom: 16 }}
+          nestedScrollEnabled
+          showsVerticalScrollIndicator={false}
+        >
+          <View style={styles.legalSection}>
+            <Text style={[styles.legalCardTitle, { color: colors.foreground }]}>Core Runtime & Navigation (MIT)</Text>
+            <Text style={[styles.legalCardText, { color: colors.mutedForeground, lineHeight: 20 }]}>
+              React (19.1), React Native (0.81), Expo SDK (~54.0), Expo Router, React Navigation, and React Native Screens.
+            </Text>
+          </View>
 
-            <View style={[styles.legalCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-              <Text style={[styles.legalCardTitle, { color: colors.foreground }]}>UI, Typography & Animation (MIT / OFL)</Text>
-              <Text style={[styles.legalCardText, { color: colors.mutedForeground, lineHeight: 20 }]}>
-                React Native Reanimated, React Native Gesture Handler, React Native SVG, Expo Blur, Expo Linear Gradient, Feather / Expo Vector Icons, and Google Sans Flex / Space Grotesk fonts.
-              </Text>
-            </View>
+          <View style={[styles.legalSection, { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border }]}>
+            <Text style={[styles.legalCardTitle, { color: colors.foreground }]}>UI, Typography & Animation (MIT / OFL)</Text>
+            <Text style={[styles.legalCardText, { color: colors.mutedForeground, lineHeight: 20 }]}>
+              React Native Reanimated, React Native Gesture Handler, React Native SVG, Expo Blur, Expo Linear Gradient, Feather / Expo Vector Icons, and Google Sans Flex / Space Grotesk fonts.
+            </Text>
+          </View>
 
-            <View style={[styles.legalCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-              <Text style={[styles.legalCardTitle, { color: colors.foreground }]}>Storage, Auth & Cloud (MIT / Apache 2.0)</Text>
-              <Text style={[styles.legalCardText, { color: colors.mutedForeground, lineHeight: 20 }]}>
-                Expo SQLite, AsyncStorage, TanStack React Query, NetInfo, Firebase JS SDK (Apache 2.0), and React Native Google Sign-In.
-              </Text>
-            </View>
+          <View style={[styles.legalSection, { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border }]}>
+            <Text style={[styles.legalCardTitle, { color: colors.foreground }]}>Storage, Auth & Cloud (MIT / Apache 2.0)</Text>
+            <Text style={[styles.legalCardText, { color: colors.mutedForeground, lineHeight: 20 }]}>
+              Expo SQLite, AsyncStorage, TanStack React Query, NetInfo, Firebase JS SDK (Apache 2.0), and React Native Google Sign-In.
+            </Text>
+          </View>
 
-            <View style={[styles.legalCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-              <Text style={[styles.legalCardTitle, { color: colors.foreground }]}>Notifications & Ad Compliance (MIT / Apache 2.0)</Text>
-              <Text style={[styles.legalCardText, { color: colors.mutedForeground, lineHeight: 20 }]}>
-                Expo Notifications, Expo File System, Expo Sharing, Expo Document Picker, and React Native Google Mobile Ads (Apache 2.0).{'\n\n'}
-                All open-source software is used in full compliance with its respective MIT, OFL-1.1, and Apache 2.0 license terms.
-              </Text>
-            </View>
+          <View style={[styles.legalSection, { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border }]}>
+            <Text style={[styles.legalCardTitle, { color: colors.foreground }]}>Notifications & Ad Compliance (MIT / Apache 2.0)</Text>
+            <Text style={[styles.legalCardText, { color: colors.mutedForeground, lineHeight: 20 }]}>
+              Expo Notifications, Expo File System, Expo Sharing, Expo Document Picker, and React Native Google Mobile Ads (Apache 2.0).{'\n\n'}
+              All open-source software is used in full compliance with its respective MIT, OFL-1.1, and Apache 2.0 license terms.
+            </Text>
           </View>
         </ScrollView>
-
-        <View style={[styles.sheetFooter, { borderTopColor: colors.border }]}>
-          <TouchableOpacity
-            style={[styles.solidCTA, { backgroundColor: colors.primary }]}
-            activeOpacity={0.85}
-            onPress={() => setShowLicensesSheet(false)}
-          >
-            <Text style={[styles.solidCTAText, { color: colors.primaryForeground }]}>Close</Text>
-          </TouchableOpacity>
-        </View>
       </ScoopedBottomSheet>
 
-
-
-
+      <FeedbackModal
+        visible={showFeedbackModal}
+        onClose={() => setShowFeedbackModal(false)}
+        title="Send Feedback"
+        subtitle="Share ideas, bugs, or feature requests:"
+      />
     </View>
   );
 }
@@ -1487,7 +1325,7 @@ const styles = StyleSheet.create({
 
   // ── Hero Profile Card (Matches App Card Architecture) ──
   heroProfileCard: {
-    borderRadius: 20,
+    borderRadius: 16,
     borderWidth: 1,
     padding: 16,
     marginBottom: 20,
@@ -1617,29 +1455,29 @@ const styles = StyleSheet.create({
   },
 
   // ── Edit Profile Sheet Styles ──
+  editSheetHeader: {
+    paddingHorizontal: 20,
+    paddingTop: 2,
+    paddingBottom: 10,
+  },
   editProfileSheetContent: {
     paddingHorizontal: 20,
-    paddingTop: 16,
-    paddingBottom: 18,
+    paddingTop: 8,
+    paddingBottom: 20,
+    gap: 16,
   },
   editHeroAvatarSection: {
     alignItems: 'center',
-    marginBottom: 22,
-    marginTop: 4,
+    paddingVertical: 4,
   },
-  editAvatarOuterRing: {
-    width: 92,
-    height: 92,
-    borderRadius: 46,
-    padding: 3,
-    borderWidth: 1.5,
-    alignItems: 'center',
-    justifyContent: 'center',
+  editAvatarTouchable: {
+    position: 'relative',
   },
   editAvatarMainCircle: {
-    width: '100%',
-    height: '100%',
-    borderRadius: 43,
+    width: 80,
+    height: 80,
+    borderRadius: 40,
+    borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
     overflow: 'hidden',
@@ -1649,174 +1487,72 @@ const styles = StyleSheet.create({
     height: '100%',
   },
   editAvatarLargeInitial: {
-    fontSize: 34,
+    fontSize: 30,
     fontFamily: 'GoogleSansFlex_700Bold',
   },
   editAvatarCameraPill: {
     position: 'absolute',
-    bottom: -2,
-    right: -2,
-    width: 30,
-    height: 30,
-    borderRadius: 15,
-    borderWidth: 2.5,
+    bottom: -1,
+    right: -1,
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    borderWidth: 2,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  editAvatarPillRow: {
+  editAvatarLinkRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
-    marginTop: 14,
+    justifyContent: 'center',
+    gap: 16,
+    marginTop: 10,
   },
-  editPillBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 14,
-    height: 32,
-    borderRadius: 16,
-    borderWidth: 1,
-  },
-  editPillBtnText: {
-    fontSize: 12,
+  editPhotoLinkText: {
+    fontSize: 13,
     fontFamily: 'GoogleSansFlex_600SemiBold',
   },
-  editEmailBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    marginTop: 12,
-    paddingHorizontal: 12,
-    paddingVertical: 5,
-    borderRadius: 18,
+  editGroupedCard: {
+    borderRadius: 16,
     borderWidth: 1,
+    overflow: 'hidden',
   },
-  editEmailBadgeText: {
-    fontSize: 12,
+  editFieldRow: {
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    gap: 4,
+  },
+  editFieldDivider: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
+  editFieldLabel: {
+    fontSize: 11.5,
     fontFamily: 'GoogleSansFlex_500Medium',
   },
-  editSectionGroup: {
-    marginBottom: 18,
-  },
-  editSectionTitle: {
-    fontSize: 11,
-    fontFamily: 'GoogleSansFlex_700Bold',
-    letterSpacing: 0.8,
-    marginBottom: 8,
-    paddingLeft: 2,
-    textTransform: 'uppercase',
-  },
-  editInputCard: {
-    borderRadius: 18,
-    borderWidth: 1,
-    padding: 14,
-    gap: 10,
-  },
-  editInputContainer: {
+  editFieldInputRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    height: 46,
-    borderRadius: 12,
-    borderWidth: 1,
-    paddingHorizontal: 10,
-    gap: 10,
-  },
-  editInputIconWrap: {
-    width: 28,
-    height: 28,
-    borderRadius: 8,
-    alignItems: 'center',
-    justifyContent: 'center',
+    gap: 8,
+    minHeight: 28,
   },
   editTextInput: {
     flex: 1,
-    fontSize: 14.5,
-    fontFamily: 'GoogleSansFlex_600SemiBold',
-  },
-  editInputHint: {
-    fontSize: 11.5,
-    fontFamily: 'GoogleSansFlex_400Regular',
-    lineHeight: 15,
-    paddingLeft: 2,
-  },
-  changePasswordRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-  },
-  changePasswordIconWrap: {
-    width: 40,
-    height: 40,
-    borderRadius: 12,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  changePasswordTitle: {
-    fontSize: 14.5,
-    fontFamily: 'GoogleSansFlex_700Bold',
-    letterSpacing: -0.1,
-  },
-  changePasswordSub: {
-    fontSize: 11.5,
-    fontFamily: 'GoogleSansFlex_400Regular',
-    marginTop: 1.5,
-  },
-  changePasswordActionBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 5,
-  },
-  changePasswordActionText: {
-    fontSize: 11.5,
-    fontFamily: 'GoogleSansFlex_700Bold',
-    color: '#FFFFFF',
-  },
-
-  // ── Compact KPI Grid ──
-  compactKpiGrid: {
-    flexDirection: 'row',
-    gap: 8,
-    marginTop: 6,
-    paddingTop: 12,
-    borderTopWidth: 1,
-  },
-  compactKpiTile: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingVertical: 9,
-    paddingHorizontal: 8,
-    borderRadius: 13,
-    borderWidth: 1,
-    gap: 7,
-  },
-  compactKpiIconWrap: {
-    width: 27,
-    height: 27,
-    borderRadius: 8.5,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  compactKpiTextWrap: {
-    flex: 1,
-    justifyContent: 'center',
-    gap: 0.5,
-  },
-  compactKpiValue: {
     fontSize: 15,
-    fontFamily: 'GoogleSansFlex_700Bold',
-    letterSpacing: -0.3,
-    lineHeight: 18,
+    fontFamily: 'GoogleSansFlex_600SemiBold',
+    paddingVertical: 2,
+    paddingHorizontal: 0,
   },
-  compactKpiLabel: {
-    fontSize: 9,
-    fontFamily: 'GoogleSansFlex_700Bold',
-    letterSpacing: 0.6,
-    lineHeight: 11,
+  editReadOnlyValue: {
+    fontSize: 14,
+    fontFamily: 'GoogleSansFlex_400Regular',
+    paddingVertical: 2,
+  },
+  editActionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 16,
+    paddingVertical: 13,
+    gap: 12,
   },
 
   // ── Sections & Clean Grouped Cards ──
@@ -1834,7 +1570,7 @@ const styles = StyleSheet.create({
     textTransform: 'uppercase',
   },
   cardGroup: {
-    borderRadius: 20,
+    borderRadius: 16,
     borderWidth: 1,
     overflow: 'hidden',
   },
@@ -1907,7 +1643,7 @@ const styles = StyleSheet.create({
   },
   segmentedControl: {
     flexDirection: 'row',
-    borderRadius: 14,
+    borderRadius: 12,
     borderWidth: 1,
     padding: 3,
     gap: 4,
@@ -1918,7 +1654,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     paddingVertical: 8.5,
-    borderRadius: 11,
+    borderRadius: 9,
   },
   segmentButtonActive: {},
   segmentButtonText: {
@@ -1966,7 +1702,7 @@ const styles = StyleSheet.create({
     paddingTop: 16,
   },
   sheetCard: {
-    borderRadius: 18,
+    borderRadius: 16,
     borderWidth: 1,
     paddingHorizontal: 14,
     paddingVertical: 4,
@@ -2018,11 +1754,18 @@ const styles = StyleSheet.create({
   },
 
   // ── Legal Sheets ──
-  legalCard: {
-    padding: 16,
-    borderRadius: 16,
-    borderWidth: 1,
+  legalSection: {
+    paddingVertical: 14,
     gap: 6,
+  },
+  legalFullLinkRow: {
+    marginTop: 4,
+    padding: 14,
+    borderRadius: 14,
+    borderWidth: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
   },
   legalCardTitle: {
     fontSize: 14,
@@ -2032,33 +1775,6 @@ const styles = StyleSheet.create({
     fontSize: 12.5,
     fontFamily: 'GoogleSansFlex_400Regular',
     lineHeight: 18,
-  },
-  experienceOptionCard: {
-    borderRadius: 16,
-    borderWidth: 1.5,
-    padding: 14,
-  },
-  experienceCardHeader: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 12,
-  },
-  experienceCardTitle: {
-    fontSize: 14.5,
-    fontFamily: 'GoogleSansFlex_700Bold',
-  },
-  experienceCardDesc: {
-    fontSize: 12,
-    fontFamily: 'GoogleSansFlex_400Regular',
-    marginTop: 3,
-    lineHeight: 17,
-  },
-  activeCheckCircle: {
-    width: 24,
-    height: 24,
-    borderRadius: 12,
-    alignItems: 'center',
-    justifyContent: 'center',
   },
 
 

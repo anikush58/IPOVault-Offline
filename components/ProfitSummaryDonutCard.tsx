@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, Text, TouchableOpacity, useWindowDimensions, View } from 'react-native';
+import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Text, TouchableOpacity, useWindowDimensions, View } from 'react-native';
 import Svg, { Circle, G, Path } from 'react-native-svg';
 import { Feather } from '@expo/vector-icons';
 import { useColors } from '@/hooks/useColors';
@@ -17,6 +17,8 @@ type Props = {
   isVsLastMonthUp?: boolean;
   selectedPeriod?: string;
   onPeriodChange?: (period: string) => void;
+  onExportPdf?: () => void;
+  exportingPdf?: boolean;
 };
 
 const PERIOD_OPTIONS = ['This Month', 'Last Month', 'This Year', 'All Time'];
@@ -32,6 +34,8 @@ export function ProfitSummaryDonutCard({
   isVsLastMonthUp = true,
   selectedPeriod = 'This Month',
   onPeriodChange,
+  onExportPdf,
+  exportingPdf = false,
 }: Props) {
   const colors = useColors();
   const { width: windowWidth } = useWindowDimensions();
@@ -113,27 +117,55 @@ export function ProfitSummaryDonutCard({
           },
         ]}
       >
-        {/* Card Header: Title & Date Selector Pill */}
+        {/* Card Header: Title, Export PDF Pill & Date Selector Pill */}
         <View style={styles.cardHeader}>
-          <View>
-            <Text style={[styles.cardTitle, { color: colors.foreground }]}>PROFIT SUMMARY</Text>
-            <Text style={[styles.cardSubtitle, { color: colors.mutedForeground }]}>Overview of your P&L</Text>
+          <View style={{ flex: 1, marginRight: 8 }}>
+            <Text style={[styles.cardTitle, { color: colors.foreground }]} numberOfLines={1}>PROFIT SUMMARY</Text>
+            <Text style={[styles.cardSubtitle, { color: colors.mutedForeground }]} numberOfLines={1}>Overview of your P&L</Text>
           </View>
 
-          <TouchableOpacity
-            activeOpacity={0.7}
-            onPress={() => setShowPeriodModal(true)}
-            style={[
-              styles.periodPill,
-              {
-                backgroundColor: isDark ? colors.surfaceElevated : '#FFFFFF',
-                borderColor: colors.border,
-              },
-            ]}
-          >
-            <Text style={[styles.periodText, { color: colors.foreground }]}>{selectedPeriod}</Text>
-            <Feather name="chevron-down" size={13} color={colors.mutedForeground} />
-          </TouchableOpacity>
+          <View style={styles.headerPillsRow}>
+            {onExportPdf && (
+              <TouchableOpacity
+                activeOpacity={0.75}
+                disabled={exportingPdf}
+                onPress={onExportPdf}
+                accessibilityLabel="Export PDF Report"
+                style={[
+                  styles.periodPill,
+                  {
+                    backgroundColor: colors.primary,
+                    borderColor: colors.primary,
+                    opacity: exportingPdf ? 0.65 : 1,
+                  },
+                ]}
+              >
+                {exportingPdf ? (
+                  <ActivityIndicator size="small" color={colors.primaryForeground} />
+                ) : (
+                  <>
+                    <Feather name="download" size={12} color={colors.primaryForeground} />
+                    <Text style={[styles.periodText, { color: colors.primaryForeground }]}>PDF</Text>
+                  </>
+                )}
+              </TouchableOpacity>
+            )}
+
+            <TouchableOpacity
+              activeOpacity={0.7}
+              onPress={() => setShowPeriodModal(true)}
+              style={[
+                styles.periodPill,
+                {
+                  backgroundColor: isDark ? colors.surfaceElevated : '#FFFFFF',
+                  borderColor: colors.border,
+                },
+              ]}
+            >
+              <Text style={[styles.periodText, { color: colors.foreground }]}>{selectedPeriod}</Text>
+              <Feather name="chevron-down" size={13} color={colors.mutedForeground} />
+            </TouchableOpacity>
+          </View>
         </View>
 
         {/* Gross Profit Callout Top Center */}
@@ -417,7 +449,7 @@ const styles = StyleSheet.create({
     width: '100%',
   },
   card: {
-    borderRadius: 24,
+    borderRadius: 16,
     borderWidth: 1,
     paddingHorizontal: 16,
     paddingTop: 16,
@@ -438,6 +470,12 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontFamily: 'GoogleSansFlex_400Regular',
     marginTop: 2,
+  },
+  headerPillsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    flexShrink: 0,
   },
   periodPill: {
     flexDirection: 'row',
@@ -592,7 +630,7 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   chargesBox: {
-    borderRadius: 14,
+    borderRadius: 10,
     borderWidth: 1,
     paddingHorizontal: 12,
     paddingVertical: 8,
@@ -638,7 +676,7 @@ const styles = StyleSheet.create({
     marginHorizontal: 8,
   },
   holdingBox: {
-    borderRadius: 16,
+    borderRadius: 10,
     borderWidth: 1,
     padding: 12,
     marginTop: 0,

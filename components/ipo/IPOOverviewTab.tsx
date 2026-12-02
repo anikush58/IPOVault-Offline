@@ -184,7 +184,7 @@ export function IPOsTab({
         <SegmentedTabControl
           variant="secondary"
           tabs={[
-            { key: 'open', label: `Live (${openIpos.length})`, dotColor: '#10B981' },
+            { key: 'open', label: `Live (${openIpos.length})` },
             { key: 'upcoming', label: `Upcoming (${upcomingIpos.length})`, icon: 'clock' },
             { key: 'listed', label: `Listed (${listedIpos.length})`, icon: 'check-circle' },
           ]}

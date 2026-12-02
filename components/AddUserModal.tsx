@@ -241,18 +241,9 @@ export const AddUserModal = React.memo(function AddUserModal({ visible, user, on
       <ScoopedBottomSheet visible={visible} onClose={onClose} maxHeight="92%">
         {/* Sheet Header */}
         <View style={[styles.header, { borderBottomColor: colors.border }]}>
-          <View style={styles.headerTitleGroup}>
-            <View style={{ flex: 1 }}>
-              <Text style={[styles.title, { color: colors.foreground }]}>
-                {isEditing ? 'Edit User Profile' : 'Add New User'}
-              </Text>
-              <Text style={[styles.subtitle, { color: colors.mutedForeground }]}>
-                {isEditing
-                  ? 'Update Demat, PAN and payment credentials'
-                  : 'Manage applications and multi-account allotments'}
-              </Text>
-            </View>
-          </View>
+          <Text style={[styles.title, { color: colors.foreground }]}>
+            {isEditing ? 'Edit User Profile' : 'Add New User'}
+          </Text>
         </View>
 
         <View style={{ flexShrink: 1, flexGrow: 0, minHeight: 0 }}>
@@ -546,19 +537,9 @@ export const AddUserModal = React.memo(function AddUserModal({ visible, user, on
             ]}
           >
             <View style={[styles.brokerModalHeader, { borderBottomColor: colors.border }]}>
-              <View style={styles.brokerModalTitleGroup}>
-                <View style={[styles.brokerIconWrap, { backgroundColor: colors.primary + '18' }]}>
-                  <Feather name="briefcase" size={16} color={colors.primary} />
-                </View>
-                <View>
-                  <Text style={[styles.brokerModalTitle, { color: colors.foreground }]}>
-                    Select Primary Broker
-                  </Text>
-                  <Text style={[styles.brokerModalSubtitle, { color: colors.mutedForeground }]}>
-                    Choose from major Indian brokers
-                  </Text>
-                </View>
-              </View>
+              <Text style={[styles.brokerModalTitle, { color: colors.foreground }]}>
+                Select Primary Broker
+              </Text>
               <TouchableOpacity
                 onPress={() => setShowBrokerModal(false)}
                 hitSlop={8}

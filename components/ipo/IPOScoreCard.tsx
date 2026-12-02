@@ -83,7 +83,6 @@ export function IPOScoreCard({ scoreRecord }: Props) {
       {/* Card Header & Recommendation Badge */}
       <View style={styles.header}>
         <View>
-          <Text style={[styles.eyebrow, { color: colors.primary }]}>DETERMINISTIC EVALUATION</Text>
           <Text style={[styles.cardTitle, { color: colors.foreground }]}>IPOVault Score</Text>
         </View>
         <View style={[styles.badge, { backgroundColor: badgeStyle.bg, borderColor: badgeStyle.border }]}>
@@ -161,7 +160,7 @@ export function IPOScoreCard({ scoreRecord }: Props) {
 
 const styles = StyleSheet.create({
   card: {
-    borderRadius: 24,
+    borderRadius: 16,
     borderWidth: 1,
     padding: 18,
     marginBottom: 14,
@@ -255,7 +254,7 @@ const styles = StyleSheet.create({
   },
   emptyWrap: {
     padding: 14,
-    borderRadius: 12,
+    borderRadius: 10,
     marginTop: 8,
   },
   emptyText: {

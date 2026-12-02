@@ -44,9 +44,8 @@ interface ComparisonRow {
 const COMPARISON_MATRIX: ComparisonRow[] = [
   { label: 'Family PANs', freeValue: '2', proValue: 'Unlimited' },
   { label: 'Tracked IPOs', freeValue: '3', proValue: 'Unlimited' },
-  { label: 'Bulk Allotment', freeValue: 'Single PAN', proValue: '1-Tap Bulk' },
+  { label: 'Bulk Allotment', freeValue: 'With Ads', proValue: 'Zero Ads' },
   { label: 'Experience', freeValue: 'With Ads', proValue: 'Zero Ads' },
-  { label: 'Data Export', freeValue: 'JSON', proValue: 'CSV / Excel' },
 ];
 
 export default function ProDetailsScreen() {
@@ -174,6 +173,7 @@ export default function ProDetailsScreen() {
   }, []);
 
   const isUserPro = Boolean(entitlement.isPro || isExpPro);
+  const canSelectPlan = Boolean(remoteLimits.billingEnabledInLatestRelease);
   const topPad = Platform.OS === 'web' ? 20 : insets.top;
 
   const plans = planState.plans.length > 0 ? planState.plans : CANONICAL_DEFAULT_PLANS;
@@ -404,7 +404,7 @@ export default function ProDetailsScreen() {
             <View style={styles.tierTabsContainer}>
               <View style={styles.planCardsRow}>
                 {plans.map((p) => {
-                  const isSelected = p.id === activePlan.id;
+                  const isSelected = canSelectPlan && p.id === activePlan.id;
                   const isAnnual =
                     p.duration?.toLowerCase().includes('annual') ||
                     (p.durationDays ? p.durationDays > 100 : false);
@@ -415,20 +415,18 @@ export default function ProDetailsScreen() {
                       ? Math.round(p.priceInr / 12)
                       : null;
 
-                  return (
-                    <TouchableOpacity
-                      key={p.id}
-                      activeOpacity={0.85}
-                      onPress={() => setSelectedPlanId(p.id)}
-                      style={[
-                        styles.planCardItem,
-                        {
-                          backgroundColor: colors.card,
-                          borderColor: isSelected ? colors.primary : colors.border,
-                          borderWidth: isSelected ? 1.5 : 1,
-                        },
-                      ]}
-                    >
+                  const cardStyle = [
+                    styles.planCardItem,
+                    {
+                      backgroundColor: colors.card,
+                      borderColor: isSelected ? colors.primary : colors.border,
+                      borderWidth: isSelected ? 1.5 : 1,
+                      opacity: canSelectPlan ? 1 : 0.78,
+                    },
+                  ];
+
+                  const cardContent = (
+                    <>
                       <View style={styles.planCardTopRow}>
                         <Text
                           style={[
@@ -439,19 +437,21 @@ export default function ProDetailsScreen() {
                         >
                           {p.name}
                         </Text>
-                        <View
-                          style={[
-                            styles.planRadioCircle,
-                            {
-                              borderColor: isSelected ? colors.primary : colors.border,
-                              backgroundColor: isSelected ? colors.primary : 'transparent',
-                            },
-                          ]}
-                        >
-                          {isSelected && (
-                            <Icon name="check" size={11} color={colors.primaryForeground} strokeWidth={3} />
-                          )}
-                        </View>
+                        {canSelectPlan && (
+                          <View
+                            style={[
+                              styles.planRadioCircle,
+                              {
+                                borderColor: isSelected ? colors.primary : colors.border,
+                                backgroundColor: isSelected ? colors.primary : 'transparent',
+                              },
+                            ]}
+                          >
+                            {isSelected && (
+                              <Icon name="check" size={11} color={colors.primaryForeground} strokeWidth={3} />
+                            )}
+                          </View>
+                        )}
                       </View>
 
                       <View style={styles.planPriceRow}>
@@ -470,19 +470,30 @@ export default function ProDetailsScreen() {
                           ? `Compare at ₹${p.comparisonPriceInr.toLocaleString('en-IN')}`
                           : 'Billed monthly'}
                       </Text>
+                    </>
+                  );
+
+                  if (!canSelectPlan) {
+                    return (
+                      <View key={p.id} style={cardStyle}>
+                        {cardContent}
+                      </View>
+                    );
+                  }
+
+                  return (
+                    <TouchableOpacity
+                      key={p.id}
+                      activeOpacity={0.85}
+                      onPress={() => setSelectedPlanId(p.id)}
+                      style={cardStyle}
+                    >
+                      {cardContent}
                     </TouchableOpacity>
                   );
                 })}
               </View>
             </View>
-
-            {/* Active Plan Summary Line */}
-            <Text style={[styles.activePlanSummary, { color: colors.mutedForeground }]}>
-              Selected: {activePlan.duration} • ₹{activePlan.priceInr.toLocaleString('en-IN')}
-              {activePlan.comparisonPriceInr && activePlan.comparisonPriceInr > activePlan.priceInr
-                ? ` (reg. ₹${activePlan.comparisonPriceInr.toLocaleString('en-IN')})`
-                : ''}
-            </Text>
           </View>
         )}
 
@@ -559,19 +570,35 @@ export default function ProDetailsScreen() {
           },
         ]}
       >
-        <TouchableOpacity
-          activeOpacity={0.85}
-          onPress={handlePrimaryCta}
-          style={[styles.primaryCtaBtn, { backgroundColor: colors.primary }]}
-        >
-          <Text style={[styles.primaryCtaText, { color: colors.primaryForeground }]}>
-            {isUserPro
-              ? (isLaunchPromo ? launchPromoLabel : 'IPOVault Pro Active')
-              : remoteLimits.billingEnabledInLatestRelease
-              ? 'Update on Play Store'
-              : `Upgrade to Pro • ₹${activePlan.priceInr.toLocaleString('en-IN')}`}
-          </Text>
-        </TouchableOpacity>
+        {isUserPro || !remoteLimits.billingEnabledInLatestRelease ? (
+          <View
+            style={[
+              styles.primaryCtaBtn,
+              {
+                backgroundColor: isDark ? 'rgba(255, 255, 255, 0.08)' : '#E2E8F0',
+                borderWidth: 1,
+                borderColor: colors.border,
+                opacity: 0.72,
+              },
+            ]}
+          >
+            <Text style={[styles.primaryCtaText, { color: colors.mutedForeground }]}>
+              {isUserPro
+                ? 'Pro Unlocked'
+                : `Upgrade to Pro • ₹${activePlan.priceInr.toLocaleString('en-IN')}`}
+            </Text>
+          </View>
+        ) : (
+          <TouchableOpacity
+            activeOpacity={0.85}
+            onPress={handlePrimaryCta}
+            style={[styles.primaryCtaBtn, { backgroundColor: colors.primary }]}
+          >
+            <Text style={[styles.primaryCtaText, { color: colors.primaryForeground }]}>
+              Update on Play Store
+            </Text>
+          </TouchableOpacity>
+        )}
       </View>
     </View>
   );
@@ -599,7 +626,7 @@ const styles = StyleSheet.create({
 
   // Account Status Card
   accountCard: {
-    borderRadius: 14,
+    borderRadius: 16,
     borderWidth: 1,
     padding: 14,
     marginBottom: 22,
@@ -662,7 +689,7 @@ const styles = StyleSheet.create({
 
   // Comparison Matrix
   matrixCard: {
-    borderRadius: 14,
+    borderRadius: 16,
     borderWidth: 1,
     overflow: 'hidden',
     marginBottom: 22,
@@ -743,7 +770,7 @@ const styles = StyleSheet.create({
   planCardItem: {
     flex: 1,
     minWidth: 0,
-    borderRadius: 14,
+    borderRadius: 16,
     padding: 14,
   },
   planCardTopRow: {

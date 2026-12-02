@@ -356,7 +356,6 @@ export default function AddIPOScreen() {
     >
       {/* Floating Page Header */}
       <ScreenHeader
-        eyebrow={isEditing ? 'EDIT LISTING' : 'NEW LISTING'}
         title={isEditing ? 'Edit IPO' : 'Add IPO'}
         centerTitle
         showBack
@@ -414,9 +413,7 @@ export default function AddIPOScreen() {
               activeOpacity={0.8}
               style={[styles.logoUploadDropzone, { borderColor: colors.border, backgroundColor: colors.surface }]}
             >
-              <View style={[styles.logoUploadIconWrap, { backgroundColor: colors.card, borderColor: colors.border }]}>
-                <Feather name="upload-cloud" size={18} color={colors.primary} />
-              </View>
+              <Feather name="image" size={18} color={colors.mutedForeground} />
               <View style={{ flex: 1 }}>
                 <Text style={[styles.logoUploadTitle, { color: colors.foreground }]}>
                   Upload Company Logo
@@ -800,19 +797,10 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     borderWidth: 1,
-    borderStyle: 'dashed',
     borderRadius: 14,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    gap: 8,
-  },
-  logoUploadIconWrap: {
-    width: 36,
-    height: 36,
-    borderRadius: 10,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    gap: 12,
   },
   logoUploadTitle: {
     fontSize: 13,

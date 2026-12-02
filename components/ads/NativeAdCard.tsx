@@ -250,7 +250,7 @@ NativeAdCard.displayName = 'NativeAdCard';
 const styles = StyleSheet.create({
   cardContainer: {
     padding: 16,
-    borderRadius: DesignSystem.radius.lg,
+    borderRadius: 16,
     borderWidth: 1,
     marginHorizontal: 16,
     marginVertical: 8,

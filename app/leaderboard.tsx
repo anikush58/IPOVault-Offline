@@ -298,9 +298,6 @@ function PodiumMedalBadge({ rank, isDark }: { rank: 1 | 2 | 3; isDark: boolean }
 
   return (
     <View style={medalStyles.badgeContainer}>
-      {/* Blurred Halo Behind + Blurred Drop Shadow Below */}
-      <BadgeHaloAndShadow rank={rank} size={size} isDark={isDark} />
-
       {/* Main Medal */}
       {!imgError ? (
         <View
@@ -557,33 +554,25 @@ export function PodiumRankCard({
 
       {/* ── Card Content (Name & Transaction count) ── */}
       {rank === 1 ? (
-        <View style={podiumStyles.laurelContainer}>
-          <View style={podiumStyles.laurelLeft}>
-            <GoldenLaurelBranch />
-          </View>
-          <View style={podiumStyles.contentCenterGold}>
-            <Text
-              style={[
-                podiumStyles.nameTextGold,
-                { color: isDark ? '#FFFFFF' : '#0F172A' },
-              ]}
-              numberOfLines={2}
-            >
-              {entry.name}
-            </Text>
-            <Text
-              style={[
-                podiumStyles.subTextGold,
-                { color: isDark ? '#94A3B8' : '#64748B' },
-              ]}
-              numberOfLines={1}
-            >
-              {entry.soldCount} {entry.soldCount === 1 ? 'transaction' : 'transactions'}
-            </Text>
-          </View>
-          <View style={podiumStyles.laurelRight}>
-            <GoldenLaurelBranch flip />
-          </View>
+        <View style={podiumStyles.contentCenterGold}>
+          <Text
+            style={[
+              podiumStyles.nameTextGold,
+              { color: isDark ? '#FFFFFF' : '#0F172A' },
+            ]}
+            numberOfLines={2}
+          >
+            {entry.name}
+          </Text>
+          <Text
+            style={[
+              podiumStyles.subTextGold,
+              { color: isDark ? '#94A3B8' : '#64748B' },
+            ]}
+            numberOfLines={1}
+          >
+            {entry.soldCount} {entry.soldCount === 1 ? 'transaction' : 'transactions'}
+          </Text>
         </View>
       ) : (
         <View style={podiumStyles.contentCenter}>
@@ -608,38 +597,21 @@ export function PodiumRankCard({
         </View>
       )}
 
-      {/* ── Profit Pill ── */}
-      <View
+      {/* ── Net Profit ── */}
+      <Text
         style={[
-          podiumStyles.profitPill,
-          rank === 1 ? podiumStyles.profitPillGold : undefined,
+          rank === 1 ? podiumStyles.profitTextGold : podiumStyles.profitText,
           {
-            backgroundColor:
-              rank === 1
-                ? (isDark ? 'rgba(245, 158, 11, 0.20)' : '#FEF3C7')
-                : rank === 2
-                ? (isDark ? 'rgba(148, 163, 184, 0.18)' : '#F1F5F9')
-                : (isDark ? 'rgba(234, 88, 12, 0.18)' : '#FFEDD5'),
+            color:
+              entry.netProfit >= 0
+                ? (isDark ? '#34D399' : '#059669')
+                : (isDark ? '#F87171' : '#DC2626'),
           },
         ]}
+        numberOfLines={1}
       >
-        <Text
-          style={[
-            rank === 1 ? podiumStyles.profitTextGold : podiumStyles.profitText,
-            {
-              color:
-                rank === 1
-                  ? (isDark ? '#FBBF24' : '#B45309')
-                  : rank === 2
-                  ? (isDark ? '#CBD5E1' : '#475569')
-                  : (isDark ? '#FB923C' : '#C2410C'),
-            },
-          ]}
-          numberOfLines={1}
-        >
-          {entry.netProfit >= 0 ? '+' : ''}{formatCurrency(entry.netProfit)}
-        </Text>
-      </View>
+        {entry.netProfit >= 0 ? '+' : ''}{formatCurrency(entry.netProfit)}
+      </Text>
     </View>
   );
 }
@@ -1063,7 +1035,6 @@ function LeaderboardScreenContent() {
           />
 
           <View style={styles.headerCenter}>
-            <Text style={[styles.headerEyebrow, { color: colors.primary }]}>Rankings</Text>
             <Text style={[styles.headerTitle, { color: colors.foreground }]}>Leaderboard</Text>
           </View>
 

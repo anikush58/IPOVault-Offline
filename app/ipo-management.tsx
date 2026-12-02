@@ -220,7 +220,6 @@ export default function IPOManagementScreen() {
           />
 
           <View style={{ flex: 1, justifyContent: 'center', marginLeft: 8 }}>
-            <Text style={[styles.headerEyebrow, { color: colors.primary }]}>TRACK & MANAGE</Text>
             <Text style={[styles.headerTitle, { color: colors.foreground }]}>IPO Management</Text>
           </View>
 
@@ -634,7 +633,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     padding: 24,
-    borderRadius: 20,
+    borderRadius: 16,
     borderWidth: 1,
     marginTop: 16,
   },
@@ -745,7 +744,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     padding: 10,
-    borderRadius: 12,
+    borderRadius: 10,
     borderWidth: 1,
     marginBottom: 8,
   },

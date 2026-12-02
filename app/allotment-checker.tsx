@@ -1613,11 +1613,15 @@ export default function AllotmentCheckerScreen({ isTabScreen }: { isTabScreen?: 
     return cfg.name !== 'Official Portal' ? cfg.name : selectedIpo.registrar.trim();
   }, [selectedIpo]);
 
-  // Clean registrar name for display (strips (formerly ...) suffix)
+  // Clean registrar name for display (strips (formerly ...) suffix and expands MUFG)
   const displayRegistrar = useMemo(() => {
-    return (effectiveRegistrar || '')
+    const cleaned = (effectiveRegistrar || '')
       .replace(/\s*\(formerly.*?\)/gi, '')
       .trim();
+    if (/^mufg$/i.test(cleaned)) {
+      return 'MUFG Intime India Private Limited';
+    }
+    return cleaned;
   }, [effectiveRegistrar]);
 
   // Support level helper for automated checking
@@ -2261,13 +2265,13 @@ export default function AllotmentCheckerScreen({ isTabScreen }: { isTabScreen?: 
         try {
           const ipoName = currentIpo.company_name || currentIpo.ipo_name || 'IPO';
           const notifBody = successfulAllotmentsCount === 1
-            ? `Allotment received for ${firstAllottedApplicantName || 'your application'} in ${ipoName}${firstAllottedShares > 0 ? ` (${firstAllottedShares} shares)` : ''}!`
-            : `Allotment received for ${ipoName} across ${successfulAllotmentsCount} managed accounts!`;
+            ? `Allotted${firstAllottedShares > 0 ? ` ${firstAllottedShares} shares` : ''} to ${firstAllottedApplicantName || 'your application'}.`
+            : `Allotted across ${successfulAllotmentsCount} managed accounts.`;
 
           void createDeduplicatedNotification(db, {
             type: 'ALLOTTED',
             ipo_id: currentIpo.id,
-            title: 'Allotment Confirmed',
+            title: `${ipoName}: Allotment Confirmed`,
             body: notifBody,
             dedupe_key: `ipo_allotment_received_${currentIpo.id}`,
           });
@@ -3297,14 +3301,14 @@ export default function AllotmentCheckerScreen({ isTabScreen }: { isTabScreen?: 
           const ipoName = selectedIpo?.company_name || selectedIpo?.ipo_name || 'IPO';
           const totalShares = allottedApps.reduce((sum, a) => sum + (a.sharesAllotted || 0), 0);
           const notifBody = allottedApps.length === 1
-            ? `Allotment received for ${allottedApps[0].userName} in ${ipoName}${totalShares > 0 ? ` (${totalShares} shares)` : ''}!`
-            : `Allotment received for ${ipoName} across ${allottedApps.length} accounts (${totalShares} total shares)!`;
+            ? `Allotted${totalShares > 0 ? ` ${totalShares} shares` : ''} to ${allottedApps[0].userName}.`
+            : `Allotted across ${allottedApps.length} accounts (${totalShares} total shares).`;
 
           if (db) {
             void createDeduplicatedNotification(db, {
               type: 'ALLOTTED',
               ipo_id: selectedIpo?.id,
-              title: 'Allotment Confirmed',
+              title: `${ipoName}: Allotment Confirmed`,
               body: notifBody,
               dedupe_key: `ipo_allotment_received_${selectedIpo?.id || activeJob.id}`,
             });
@@ -3920,23 +3924,12 @@ export default function AllotmentCheckerScreen({ isTabScreen }: { isTabScreen?: 
           <View style={{ width: '100%', alignItems: 'center', justifyContent: 'center' }}>
             <Text
               style={[
-                styles.headerEyebrow,
-                { color: colors.primary },
-                styles.headerEyebrowPro,
-              ]}
-              numberOfLines={1}
-            >
-              {selectedIpo ? 'ALLOTMENT RESULT' : 'REGISTRAR STATUS'}
-            </Text>
-            <Text
-              style={[
                 styles.headerTitle,
                 { color: colors.foreground },
                 styles.headerTitlePro,
               ]}
               numberOfLines={1}
-              adjustsFontSizeToFit
-              minimumFontScale={0.8}
+              ellipsizeMode="tail"
             >
               {selectedIpo ? (selectedIpo.ipo_name || selectedIpo.company_name) : 'Allotment Checker'}
             </Text>
@@ -3982,14 +3975,6 @@ export default function AllotmentCheckerScreen({ isTabScreen }: { isTabScreen?: 
             accessibilityRole="button"
           >
             <Feather name="clock" size={18} color={colors.foreground} />
-            <View
-              style={[
-                styles.historyTickBadge,
-                { backgroundColor: '#10B981', borderColor: colors.card },
-              ]}
-            >
-              <Feather name="check" size={8} color="#FFFFFF" />
-            </View>
           </TouchableOpacity>
         </View>
       </View>
@@ -4029,11 +4014,6 @@ export default function AllotmentCheckerScreen({ isTabScreen }: { isTabScreen?: 
                   numberOfLines={1}
                 >
                   Choose from registered IPOs...
-                </Text>
-                <Text
-                  style={[styles.ipoSelectorHint, { color: colors.mutedForeground }]}
-                >
-                  Direct registrar verification for saved PANs
                 </Text>
               </View>
             </View>
@@ -4186,7 +4166,7 @@ export default function AllotmentCheckerScreen({ isTabScreen }: { isTabScreen?: 
                   { color: isDark ? '#FFFFFF' : '#0F172A' },
                 ]}
               >
-                Check Your IPO Allotment
+                Check IPO Allotment
               </Text>
               <Text
                 style={[
@@ -4194,225 +4174,9 @@ export default function AllotmentCheckerScreen({ isTabScreen }: { isTabScreen?: 
                   { color: isDark ? '#94A3B8' : '#64748B' },
                 ]}
               >
-                Enter your PAN and application details to instantly check your IPO allotment status.
+                Select an IPO above to check status across your saved applicant PANs.
               </Text>
             </View>
-
-            {/* Trust Badges */}
-            <View style={styles.trustBadgesRow}>
-              {/* Badge 1: Secure & Private */}
-              <View style={styles.trustBadgeItem}>
-                <Ionicons
-                  name="shield-checkmark-outline"
-                  size={24}
-                  color={isDark ? '#38BDF8' : '#1E293B'}
-                  style={styles.trustBadgeIcon}
-                />
-                <View style={styles.trustBadgeTextWrap}>
-                  <Text
-                    style={[
-                      styles.trustBadgeTitle,
-                      { color: isDark ? '#F1F5F9' : '#0F172A' },
-                    ]}
-                    numberOfLines={1}
-                  >
-                    Secure & Private
-                  </Text>
-                  <Text
-                    style={[
-                      styles.trustBadgeSubtitle,
-                      { color: isDark ? '#94A3B8' : '#64748B' },
-                    ]}
-                    numberOfLines={1}
-                  >
-                    Your data is protected
-                  </Text>
-                </View>
-              </View>
-
-              {/* Vertical Divider */}
-              <View
-                style={[
-                  styles.trustBadgeDivider,
-                  {
-                    backgroundColor: isDark
-                      ? 'rgba(255, 255, 255, 0.15)'
-                      : '#CBD5E1',
-                  },
-                ]}
-              />
-
-              {/* Badge 2: Fast & Accurate */}
-              <View style={styles.trustBadgeItem}>
-                <Ionicons
-                  name="flash-outline"
-                  size={24}
-                  color={isDark ? '#FBBF24' : '#1E293B'}
-                  style={styles.trustBadgeIcon}
-                />
-                <View style={styles.trustBadgeTextWrap}>
-                  <Text
-                    style={[
-                      styles.trustBadgeTitle,
-                      { color: isDark ? '#F1F5F9' : '#0F172A' },
-                    ]}
-                    numberOfLines={1}
-                  >
-                    Fast & Accurate
-                  </Text>
-                  <Text
-                    style={[
-                      styles.trustBadgeSubtitle,
-                      { color: isDark ? '#94A3B8' : '#64748B' },
-                    ]}
-                    numberOfLines={1}
-                  >
-                    Get results in seconds
-                  </Text>
-                </View>
-              </View>
-
-              {/* Vertical Divider */}
-              <View
-                style={[
-                  styles.trustBadgeDivider,
-                  {
-                    backgroundColor: isDark
-                      ? 'rgba(255, 255, 255, 0.15)'
-                      : '#CBD5E1',
-                  },
-                ]}
-              />
-
-              {/* Badge 3: All Major Registrars */}
-              <View style={styles.trustBadgeItem}>
-                <Feather
-                  name="globe"
-                  size={21}
-                  color={isDark ? '#34D399' : '#1E293B'}
-                  style={styles.trustBadgeIcon}
-                />
-                <View style={styles.trustBadgeTextWrap}>
-                  <Text
-                    style={[
-                      styles.trustBadgeTitle,
-                      { color: isDark ? '#F1F5F9' : '#0F172A' },
-                    ]}
-                    numberOfLines={1}
-                  >
-                    All Major Registrars
-                  </Text>
-                  <Text
-                    style={[
-                      styles.trustBadgeSubtitle,
-                      { color: isDark ? '#94A3B8' : '#64748B' },
-                    ]}
-                    numberOfLines={1}
-                  >
-                    KFintech, MUFG, Bigshare
-                  </Text>
-                </View>
-              </View>
-            </View>
-          </View>
-        )}
-
-        {/* Quick Check horizontal switcher when an IPO is selected */}
-        {selectedIpo && quickCheckIpos.length > 1 && (
-          <View style={styles.quickBarContainer}>
-            <View style={styles.quickBarHeader}>
-              <Text style={[styles.quickBarTitle, { color: colors.mutedForeground }]}>
-                QUICK ALLOTMENT CHECK
-              </Text>
-            </View>
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.quickBarScroll}
-            >
-              {quickCheckIpos.map((item) => {
-                const isSelected = selectedIpoId === item.id;
-                const avatarGradient = getAvatarGradient(item.ipo_name);
-                const monogram = getIpoMonogram(item.ipo_name);
-
-                return (
-                  <TouchableOpacity
-                    key={item.id}
-                    onPress={() => {
-                      if (isSelected) return;
-                      try {
-                        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                      } catch {}
-                      handleSelectIpo(item.id);
-                    }}
-                    style={[
-                      styles.quickBarChip,
-                      {
-                        backgroundColor: isSelected
-                          ? isDark
-                            ? 'rgba(16, 185, 129, 0.16)'
-                            : '#ECFDF5'
-                          : isDark
-                          ? colors.card
-                          : '#FFFFFF',
-                        borderColor: isSelected ? '#10B981' : colors.border,
-                        borderWidth: isSelected ? 1.5 : 1,
-                      },
-                    ]}
-                    activeOpacity={0.75}
-                  >
-                    <View
-                      style={[
-                        styles.quickBarLogoBox,
-                        {
-                          backgroundColor: '#FFFFFF',
-                          borderColor: isDark ? '#334155' : '#E2E8F0',
-                        },
-                      ]}
-                    >
-                      {item.logo_url && !quickLogoErrors[item.id] ? (
-                        <ExpoImage
-                          source={{ uri: getResolvedLogoUrl(item.logo_url) || item.logo_url }}
-                          style={styles.quickBarLogo}
-                          contentFit="contain"
-                          cachePolicy="memory-disk"
-                          priority="high"
-                          onError={() => setQuickLogoErrors((p) => ({ ...p, [item.id]: true }))}
-                        />
-                      ) : (
-                        <LinearGradient
-                          colors={avatarGradient}
-                          style={styles.quickBarAvatar}
-                        >
-                          <Text style={styles.quickBarAvatarText}>{monogram}</Text>
-                        </LinearGradient>
-                      )}
-                    </View>
-                    <Text
-                      style={[
-                        styles.quickBarName,
-                        {
-                          color: isSelected
-                            ? isDark
-                              ? '#34D399'
-                              : '#059669'
-                            : colors.foreground,
-                          fontFamily: isSelected
-                            ? 'GoogleSansFlex_700Bold'
-                            : 'GoogleSansFlex_600SemiBold',
-                        },
-                      ]}
-                      numberOfLines={1}
-                    >
-                      {item.ipo_name}
-                    </Text>
-                    {isSelected && (
-                      <Ionicons name="checkmark-circle" size={13} color="#10B981" />
-                    )}
-                  </TouchableOpacity>
-                );
-              })}
-            </ScrollView>
           </View>
         )}
 
@@ -4547,20 +4311,6 @@ export default function AllotmentCheckerScreen({ isTabScreen }: { isTabScreen?: 
               >
                 {/* Row 1: Registrar */}
                 <View style={styles.infoVerticalRow}>
-                  <View
-                    style={[
-                      styles.infoGridIconWrap,
-                      {
-                        backgroundColor: '#E2E8F0',
-                      },
-                    ]}
-                  >
-                    <Ionicons
-                      name="server"
-                      size={16}
-                      color="#000000"
-                    />
-                  </View>
                   <View style={[styles.infoGridCellText, { flex: 1 }]}>
                     <Text
                       style={[
@@ -4574,7 +4324,7 @@ export default function AllotmentCheckerScreen({ isTabScreen }: { isTabScreen?: 
                       style={[styles.infoGridValue, { color: colors.foreground }]}
                       numberOfLines={2}
                     >
-                      {effectiveRegistrar}
+                      {displayRegistrar}
                     </Text>
                   </View>
                 </View>
@@ -4589,20 +4339,6 @@ export default function AllotmentCheckerScreen({ isTabScreen }: { isTabScreen?: 
 
                 {/* Row 2: Allotment Date */}
                 <View style={styles.infoVerticalRow}>
-                  <View
-                    style={[
-                      styles.infoGridIconWrap,
-                      {
-                        backgroundColor: '#E2E8F0',
-                      },
-                    ]}
-                  >
-                    <Ionicons
-                      name="calendar"
-                      size={16}
-                      color="#000000"
-                    />
-                  </View>
                   <View style={styles.infoGridCellText}>
                     <Text
                       style={[
@@ -4737,115 +4473,139 @@ export default function AllotmentCheckerScreen({ isTabScreen }: { isTabScreen?: 
               <View
                 style={[
                   styles.summaryTile,
-                  { backgroundColor: isDark ? 'rgba(96, 115, 134, 0.15)' : '#EDF4F9' },
+                  {
+                    backgroundColor: isDark
+                      ? 'rgba(148, 163, 184, 0.12)'
+                      : '#F1F5F9',
+                  },
                 ]}
               >
-                <Text style={[styles.summaryCount, { color: isDark ? '#F1F5F9' : '#0F172A' }]}>
+                <Text style={[styles.summaryCount, { color: colors.foreground }]}>
                   {summaryCounts.total}
                 </Text>
-                <Text style={[styles.summaryLabel, { color: isDark ? '#94A3B8' : '#607386' }]}>
-                  TOTAL
+                <Text
+                  numberOfLines={1}
+                  style={[
+                    styles.summaryLabel,
+                    { color: isDark ? '#94A3B8' : '#475569' },
+                  ]}
+                >
+                  Total
                 </Text>
-                <View style={styles.summaryIconWrap}>
-                  <Ionicons name="people" size={14} color={isDark ? '#94A3B8' : '#607386'} />
-                </View>
               </View>
 
               {/* Tile 2: ALLOTTED */}
               <View
                 style={[
                   styles.summaryTile,
-                  { backgroundColor: isDark ? 'rgba(47, 160, 17, 0.18)' : '#EBFFDF' },
+                  {
+                    backgroundColor: isDark
+                      ? 'rgba(34, 197, 94, 0.14)'
+                      : '#ECFAE8',
+                  },
                 ]}
               >
-                <Text style={[styles.summaryCount, { color: isDark ? '#4ADE80' : '#2FA011' }]}>
+                <Text
+                  style={[
+                    styles.summaryCount,
+                    { color: isDark ? '#4ADE80' : '#16A34A' },
+                  ]}
+                >
                   {summaryCounts.allotted}
                 </Text>
-                <Text style={[styles.summaryLabel, { color: isDark ? '#4ADE80' : '#2FA011' }]}>
-                  ALLOTTED
+                <Text
+                  numberOfLines={1}
+                  style={[
+                    styles.summaryLabel,
+                    { color: isDark ? '#4ADE80' : '#15803D' },
+                  ]}
+                >
+                  Allotted
                 </Text>
-                <View style={styles.summaryIconWrap}>
-                  <Ionicons name="checkmark-circle" size={14} color={isDark ? '#4ADE80' : '#2FA011'} />
-                </View>
               </View>
 
               {/* Tile 3: NOT ALLOTTED */}
               <View
                 style={[
                   styles.summaryTile,
-                  { backgroundColor: isDark ? 'rgba(242, 78, 78, 0.18)' : '#FFE8E8' },
+                  {
+                    backgroundColor: isDark
+                      ? 'rgba(239, 68, 68, 0.14)'
+                      : '#FEEFEE',
+                  },
                 ]}
               >
-                <Text style={[styles.summaryCount, { color: isDark ? '#FB7185' : '#F24E4E' }]}>
+                <Text
+                  style={[
+                    styles.summaryCount,
+                    { color: isDark ? '#FB7185' : '#EF4444' },
+                  ]}
+                >
                   {summaryCounts.notAllotted}
                 </Text>
                 <Text
-                  numberOfLines={2}
-                  style={[styles.summaryLabel, { color: isDark ? '#FB7185' : '#F24E4E' }]}
+                  numberOfLines={1}
+                  style={[
+                    styles.summaryLabel,
+                    { color: isDark ? '#FB7185' : '#EF4444' },
+                  ]}
                 >
-                  NOT ALLOTTED
+                  Not Allotted
                 </Text>
-                <View style={styles.summaryIconWrap}>
-                  <Ionicons name="close-circle" size={14} color={isDark ? '#FB7185' : '#F24E4E'} />
-                </View>
               </View>
 
               {/* Tile 4: NO RECORD */}
               <View
                 style={[
                   styles.summaryTile,
-                  { backgroundColor: isDark ? 'rgba(96, 115, 134, 0.15)' : '#EDF4F9' },
-                ]}
-              >
-                <Text style={[styles.summaryCount, { color: isDark ? '#94A3B8' : '#607386' }]}>
-                  {summaryCounts.noRecord}
-                </Text>
-                <Text
-                  numberOfLines={2}
-                  style={[styles.summaryLabel, { color: isDark ? '#94A3B8' : '#607386' }]}
-                >
-                  NO RECORD
-                </Text>
-                <View style={styles.summaryIconWrap}>
-                  <Icon name="search" size={14} color={isDark ? '#94A3B8' : '#607386'} />
-                </View>
-              </View>
-            </View>
-
-            {/* Combined Total Shares Allotted Banner */}
-            {(summaryCounts.totalSharesAllotted ?? 0) > 0 && (
-              <View
-                style={[
-                  styles.combinedSharesBanner,
                   {
-                    backgroundColor: isDark ? 'rgba(47, 160, 17, 0.14)' : '#ECFDF5',
-                    borderColor: isDark ? 'rgba(74, 222, 128, 0.28)' : '#A7F3D0',
+                    backgroundColor: isDark
+                      ? 'rgba(148, 163, 184, 0.12)'
+                      : '#F1F5F9',
                   },
                 ]}
               >
-                <View style={styles.combinedSharesLeft}>
-                  <View
-                    style={[
-                      styles.combinedSharesIconWrap,
-                      { backgroundColor: isDark ? 'rgba(74, 222, 128, 0.2)' : '#D1FAE5' },
-                    ]}
-                  >
-                    <Ionicons name="pie-chart" size={15} color={isDark ? '#4ADE80' : '#059669'} />
-                  </View>
-                  <View>
-                    <Text style={[styles.combinedSharesTitle, { color: isDark ? '#F1F5F9' : '#065F46' }]}>
-                      Total Shares Allotted
-                    </Text>
-                    <Text style={[styles.combinedSharesSub, { color: isDark ? '#94A3B8' : '#047857' }]}>
-                      Combined across {summaryCounts.allotted} allotted {summaryCounts.allotted === 1 ? 'applicant' : 'applicants'}
-                    </Text>
-                  </View>
+                <Text
+                  style={[
+                    styles.summaryCount,
+                    { color: isDark ? '#94A3B8' : '#475569' },
+                  ]}
+                >
+                  {summaryCounts.noRecord}
+                </Text>
+                <Text
+                  numberOfLines={1}
+                  style={[
+                    styles.summaryLabel,
+                    { color: isDark ? '#94A3B8' : '#475569' },
+                  ]}
+                >
+                  No Record
+                </Text>
+              </View>
+            </View>
+
+            {/* Combined Total Shares Allotted Row */}
+            {(summaryCounts.totalSharesAllotted ?? 0) > 0 && (
+              <View
+                style={[
+                  styles.combinedSharesFooter,
+                  { borderTopColor: colors.border },
+                ]}
+              >
+                <View>
+                  <Text style={[styles.combinedSharesTitle, { color: colors.foreground }]}>
+                    Total Shares Allotted
+                  </Text>
+                  <Text style={[styles.combinedSharesSub, { color: colors.mutedForeground }]}>
+                    Across {summaryCounts.allotted} allotted {summaryCounts.allotted === 1 ? 'applicant' : 'applicants'}
+                  </Text>
                 </View>
                 <View style={styles.combinedSharesRight}>
-                  <Text style={[styles.combinedSharesCount, { color: isDark ? '#4ADE80' : '#047857' }]}>
+                  <Text style={[styles.combinedSharesCount, { color: isDark ? '#4ADE80' : '#16A34A' }]}>
                     {(summaryCounts.totalSharesAllotted ?? 0).toLocaleString('en-IN')}
                   </Text>
-                  <Text style={[styles.combinedSharesUnit, { color: isDark ? '#86EFAC' : '#059669' }]}>
+                  <Text style={[styles.combinedSharesUnit, { color: colors.mutedForeground }]}>
                     Shares
                   </Text>
                 </View>
@@ -4944,8 +4704,7 @@ export default function AllotmentCheckerScreen({ isTabScreen }: { isTabScreen?: 
                         style={[
                           styles.categoryBreakdownWrap,
                           {
-                            backgroundColor: isDark ? 'rgba(255, 255, 255, 0.03)' : '#F8FAFC',
-                            borderColor: isDark ? 'rgba(255, 255, 255, 0.08)' : '#E2E8F0',
+                            borderTopColor: colors.border,
                           },
                         ]}
                       >
@@ -4955,20 +4714,12 @@ export default function AllotmentCheckerScreen({ isTabScreen }: { isTabScreen?: 
                             style={[
                               styles.categoryBreakdownRow,
                               cIdx > 0 && {
-                                borderTopWidth: 1,
-                                borderTopColor: isDark
-                                  ? 'rgba(255, 255, 255, 0.06)'
-                                  : '#EDF2F7',
+                                borderTopWidth: StyleSheet.hairlineWidth,
+                                borderTopColor: colors.border,
                               },
                             ]}
                           >
                             <View style={styles.categoryNameCol}>
-                              <View
-                                style={[
-                                  styles.categoryDot,
-                                  { backgroundColor: getCategoryThemeColor(cat.category) },
-                                ]}
-                              />
                               <Text
                                 style={[
                                   styles.categoryNameText,
@@ -5199,22 +4950,9 @@ export default function AllotmentCheckerScreen({ isTabScreen }: { isTabScreen?: 
             ]}
           >
             <View style={[styles.pickerModalHeader, { borderBottomColor: colors.border }]}>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                <View style={{ position: 'relative' }}>
-                  <Feather name="clock" size={18} color={colors.primary} />
-                  <View
-                    style={[
-                      styles.modalHistoryTickBadge,
-                      { backgroundColor: '#10B981', borderColor: colors.card },
-                    ]}
-                  >
-                    <Feather name="check" size={7} color="#FFFFFF" />
-                  </View>
-                </View>
-                <Text style={[styles.pickerModalTitle, { color: colors.foreground }]}>
-                  Allotment History
-                </Text>
-              </View>
+              <Text style={[styles.pickerModalTitle, { color: colors.foreground }]}>
+                Allotment History
+              </Text>
               <TouchableOpacity
                 onPress={() => setShowHistoryModal(false)}
                 style={styles.pickerCloseBtn}
@@ -5868,10 +5606,6 @@ const styles = StyleSheet.create({
     fontSize: 9.5,
     fontFamily: 'GoogleSansFlex_600SemiBold',
   },
-  quickBarRegistrarText: {
-    fontSize: 11,
-    fontFamily: 'GoogleSansFlex_400Regular',
-  },
   quickIpoName: {
     fontSize: 13,
     fontFamily: 'GoogleSansFlex_600SemiBold',
@@ -5882,71 +5616,12 @@ const styles = StyleSheet.create({
     fontFamily: 'GoogleSansFlex_400Regular',
     lineHeight: 14,
   },
-  quickBarContainer: {
-    marginBottom: 4,
-    gap: 8,
-  },
-  quickBarHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  quickBarTitle: {
-    fontSize: 11,
-    fontFamily: 'GoogleSansFlex_700Bold',
-    letterSpacing: 0.5,
-  },
-  quickBarScroll: {
-    gap: 8,
-    paddingVertical: 2,
-  },
-  quickBarChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    paddingVertical: 7,
-    paddingHorizontal: 10,
-    borderRadius: 12,
-    maxWidth: 220,
-  },
-  quickBarLogoBox: {
-    width: 24,
-    height: 24,
-    borderRadius: 6,
-    overflow: 'hidden',
-    padding: 0,
-    margin: 0,
-    alignItems: 'center',
-    justifyContent: 'center',
-    position: 'relative',
-  },
-  quickBarLogo: {
-    ...StyleSheet.absoluteFillObject,
-    width: 24,
-    height: 24,
-  },
-  quickBarAvatar: {
-    ...StyleSheet.absoluteFillObject,
-    width: 24,
-    height: 24,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  quickBarAvatarText: {
-    color: '#FFFFFF',
-    fontSize: 9,
-    fontFamily: 'GoogleSansFlex_700Bold',
-  },
-  quickBarName: {
-    fontSize: 12.5,
-    maxWidth: 150,
-  },
   ipoSelectorCard: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     padding: 16,
-    borderRadius: 18,
+    borderRadius: 16,
     borderWidth: 1,
   },
   ipoSelectorLeft: {
@@ -6014,12 +5689,12 @@ const styles = StyleSheet.create({
     fontFamily: 'GoogleSansFlex_700Bold',
   },
   infoCard: {
-    borderRadius: 24,
+    borderRadius: 16,
     borderWidth: 1,
     overflow: 'hidden',
   },
   infoCardBgImage: {
-    borderRadius: 24,
+    borderRadius: 16,
   },
   infoCardInner: {
     paddingTop: 16,
@@ -6129,7 +5804,7 @@ const styles = StyleSheet.create({
     lineHeight: 23,
   },
   infoGridContainer: {
-    borderRadius: 20,
+    borderRadius: 11,
     borderWidth: 1,
     padding: 14,
     overflow: 'hidden',
@@ -6226,70 +5901,54 @@ const styles = StyleSheet.create({
   },
   summaryCard: {
     padding: 6,
-    borderRadius: 18,
+    borderRadius: 16,
     borderWidth: 1,
   },
   summaryGrid: {
     flexDirection: 'row',
-    gap: 4,
+    gap: 5,
   },
   summaryTile: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: 7,
-    paddingHorizontal: 2,
-    borderRadius: 12,
-    gap: 2,
+    paddingVertical: 12,
+    paddingHorizontal: 4,
+    borderRadius: 10,
+    gap: 3,
   },
   summaryCount: {
-    fontSize: 16,
+    fontSize: 17,
     fontFamily: 'GoogleSansFlex_700Bold',
     letterSpacing: -0.3,
     textAlign: 'center',
   },
   summaryLabel: {
-    fontSize: 8,
+    fontSize: 8.5,
     fontFamily: 'GoogleSansFlex_700Bold',
-    letterSpacing: 0.1,
+    letterSpacing: 0.2,
     textAlign: 'center',
     textTransform: 'uppercase',
   },
-  summaryIconWrap: {
-    height: 15,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  combinedSharesBanner: {
-    marginTop: 6,
+  combinedSharesFooter: {
+    marginTop: 8,
+    paddingTop: 10,
+    paddingHorizontal: 10,
+    paddingBottom: 4,
+    borderTopWidth: StyleSheet.hairlineWidth,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingVertical: 8,
-    paddingHorizontal: 12,
-    borderRadius: 12,
-    borderWidth: 1,
-  },
-  combinedSharesLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  combinedSharesIconWrap: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    alignItems: 'center',
-    justifyContent: 'center',
   },
   combinedSharesTitle: {
-    fontSize: 12,
-    fontFamily: 'GoogleSansFlex_700Bold',
+    fontSize: 12.5,
+    fontFamily: 'GoogleSansFlex_600SemiBold',
     letterSpacing: -0.1,
   },
   combinedSharesSub: {
-    fontSize: 10,
-    fontFamily: 'GoogleSansFlex_500Medium',
+    fontSize: 10.5,
+    fontFamily: 'GoogleSansFlex_400Regular',
+    marginTop: 1,
   },
   combinedSharesRight: {
     alignItems: 'flex-end',
@@ -6338,7 +5997,7 @@ const styles = StyleSheet.create({
   applicantCard: {
     paddingVertical: 14,
     paddingHorizontal: 16,
-    borderRadius: 20,
+    borderRadius: 16,
     borderWidth: 1,
   },
   applicantCardTopRow: {
@@ -6349,28 +6008,21 @@ const styles = StyleSheet.create({
   },
   categoryBreakdownWrap: {
     marginTop: 12,
-    borderRadius: 14,
-    borderWidth: 1,
-    overflow: 'hidden',
+    borderTopWidth: StyleSheet.hairlineWidth,
+    paddingTop: 4,
     width: '100%',
   },
   categoryBreakdownRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingVertical: 9,
-    paddingHorizontal: 12,
+    paddingVertical: 7,
+    paddingHorizontal: 2,
   },
   categoryNameCol: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
     flex: 1,
-  },
-  categoryDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
   },
   categoryNameText: {
     fontSize: 13,

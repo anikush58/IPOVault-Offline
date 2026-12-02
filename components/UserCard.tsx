@@ -380,7 +380,7 @@ const styles = StyleSheet.create({
   card: {
     marginHorizontal: 16,
     marginBottom: 12,
-    borderRadius: 24,
+    borderRadius: 16,
     borderWidth: 1,
     overflow: 'hidden',
   },
@@ -534,7 +534,7 @@ const styles = StyleSheet.create({
     letterSpacing: 0.5,
   },
   investmentCard: {
-    borderRadius: 12,
+    borderRadius: 10,
     borderWidth: 1,
     overflow: 'hidden',
   },

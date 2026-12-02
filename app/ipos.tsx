@@ -39,18 +39,17 @@ type PrimarySegment = 'ipos' | 'insights' | 'explore';
 type HubTab = 'all' | 'open' | 'upcoming' | 'closed' | 'listed' | 'favorites';
 
 function formatLastSynced(timestamp: string | null): string {
-  if (!timestamp) return 'Offline · Using local database';
-  const diffMs = Date.now() - new Date(timestamp).getTime();
+  if (!timestamp) return '';
+  const tsMs = new Date(timestamp).getTime();
+  if (isNaN(tsMs)) return '';
+  const diffMs = Math.max(0, Date.now() - tsMs);
   const diffMins = Math.floor(diffMs / 60000);
-  if (diffMins < 1) return 'Last synced just now';
-  if (diffMins < 60) return `Last synced ${diffMins} min ago`;
+  if (diffMins < 1) return 'Updated just now';
+  if (diffMins < 60) return `Updated ${diffMins}m ago`;
   const diffHours = Math.floor(diffMins / 60);
-  if (diffHours < 24) return `Last synced ${diffHours}h ago`;
-  const d = new Date(timestamp);
-  const day = String(d.getDate()).padStart(2, '0');
-  const month = String(d.getMonth() + 1).padStart(2, '0');
-  const year = d.getFullYear();
-  return `Last synced ${day}-${month}-${year}, ${d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+  if (diffHours < 24) return `Updated ${diffHours}h ago`;
+  const diffDays = Math.floor(diffHours / 24);
+  return `Updated ${diffDays}d ago`;
 }
 
 const TABS: { key: HubTab; label: string }[] = [
@@ -291,20 +290,16 @@ export default function IPOHubScreen() {
         ]}
       >
         <View style={styles.titleWrap}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: -2, flexWrap: 'wrap' }}>
-            <Text style={[styles.eyebrow, { color: colors.primary }]}>IPO MARKET</Text>
-            {syncStatus.state === 'Offline' || syncStatus.state === 'Error' ? (
-              <View style={[styles.statusPill, { backgroundColor: '#EF44441A', borderColor: '#EF444444' }]}>
-                <View style={[styles.statusDot, { backgroundColor: '#EF4444' }]} />
-                <Text style={[styles.statusPillText, { color: '#EF4444' }]}>Offline</Text>
+          <View style={styles.titleChipRow}>
+            <Text style={[styles.headerTitle, { color: colors.foreground }]}>IPO Hub</Text>
+            {!!formatLastSynced(lastSyncedTimeStr || syncStatus.lastSyncTimestamp) && (
+              <View style={[styles.updatedChip, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+                <Text style={[styles.updatedChipText, { color: colors.mutedForeground }]} numberOfLines={1}>
+                  {formatLastSynced(lastSyncedTimeStr || syncStatus.lastSyncTimestamp)}
+                </Text>
               </View>
-            ) : (
-              <Text style={{ fontSize: 10, color: colors.mutedForeground, fontFamily: 'GoogleSansFlex_500Medium' }}>
-                • {formatLastSynced(lastSyncedTimeStr || syncStatus.lastSyncTimestamp)}
-              </Text>
             )}
           </View>
-          <Text style={[styles.headerTitle, { color: colors.foreground }]}>IPO Hub</Text>
         </View>
 
         <View style={styles.actionsRight}>
@@ -448,18 +443,31 @@ const styles = StyleSheet.create({
   titleWrap: {
     flex: 1,
   },
-  eyebrow: {
+  titleChipRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginRight: 8,
+  },
+  updatedChip: {
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 9999,
+    borderWidth: 1,
+    flexShrink: 1,
+    justifyContent: 'center',
+  },
+  updatedChipText: {
     fontSize: 11,
-    fontFamily: 'GoogleSansFlex_600SemiBold',
-    letterSpacing: 1.2,
-    textTransform: 'uppercase',
-    marginBottom: 2,
+    fontFamily: 'GoogleSansFlex_500Medium',
+    lineHeight: 14,
   },
   headerTitle: {
     fontSize: 30,
     fontFamily: 'GoogleSansFlex_700Bold',
     letterSpacing: -0.8,
     lineHeight: 34,
+    flexShrink: 0,
   },
   statusPill: {
     flexDirection: 'row',

@@ -90,18 +90,9 @@ export const BankSheet = React.memo(function BankSheet({
     <ScoopedBottomSheet visible={visible} onClose={onClose} maxHeight="90%">
       {/* Sheet Header */}
       <View style={[styles.header, { borderBottomColor: colors.border }]}>
-        <View style={styles.headerTitleGroup}>
-          <View style={{ flex: 1 }}>
-            <Text style={[styles.title, { color: colors.foreground }]}>
-              {isAdd ? 'Add Bank Account' : 'Update Bank Account'}
-            </Text>
-            <Text style={[styles.subtitle, { color: colors.mutedForeground }]}>
-              {isAdd
-                ? 'Link capital & default UPI app for bidding'
-                : 'Update balance & linked payment app'}
-            </Text>
-          </View>
-        </View>
+        <Text style={[styles.title, { color: colors.foreground }]}>
+          {isAdd ? 'Add Bank Account' : 'Update Bank Account'}
+        </Text>
       </View>
 
       <View style={{ flexShrink: 1, flexGrow: 0, minHeight: 0 }}>
@@ -197,16 +188,13 @@ export const BankSheet = React.memo(function BankSheet({
           </View>
 
           {balance.length > 0 && !isNaN(parseFloat(balance)) && (
-            <View style={[styles.preview, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-              <Icon name="trending-up" size={14} color={colors.primary} />
-              <Text style={[styles.previewText, { color: colors.mutedForeground }]}>
-                IPO capacity:{' '}
-                <Text style={[styles.previewBold, { color: colors.primary }]}>
-                  {Math.floor(parseFloat(balance) / IPO_LOT_COST)} lots
-                </Text>{' '}
-                at ₹{IPO_LOT_COST.toLocaleString()} each
-              </Text>
-            </View>
+            <Text style={[styles.previewText, { color: colors.mutedForeground, marginTop: -4, paddingHorizontal: 2 }]}>
+              Estimated capacity:{' '}
+              <Text style={[styles.previewBold, { color: colors.foreground }]}>
+                {Math.floor(parseFloat(balance) / IPO_LOT_COST)} lots
+              </Text>{' '}
+              at ₹{IPO_LOT_COST.toLocaleString()} each
+            </Text>
           )}
         </ScrollView>
       </View>

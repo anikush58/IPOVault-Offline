@@ -24,17 +24,34 @@ import { useDB } from '@/context/DBContext';
 import { useFirestoreSync } from '@/hooks/useFirestoreSync';
 import { useAuth } from '@/context/AuthContext';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
+import { ScoopedBottomSheet } from '@/components/ui/ScoopedBottomSheet';
+import { IOSToggle } from '@/components/ui/IOSToggle';
 import { useProGate } from '@/hooks/useProGate';
 import { ProGateSheet } from '@/components/gates/ProGateSheet';
+import {
+  SYNC_CATEGORY_OPTIONS,
+  type SelectableSyncCategory,
+} from '@/services/cloud/cloudSyncPreferences';
+import { XLSX_MIME } from '@/utils/exportUtils';
 
 async function shareFile(
   content: string,
   filename: string,
   mimeType: string,
-  onSuccess?: (title: string, message: string) => void
+  onSuccess?: (title: string, message: string) => void,
+  encoding: 'utf8' | 'base64' = 'utf8'
 ): Promise<boolean> {
   if (Platform.OS === 'web') {
-    const blob = new Blob([content], { type: mimeType });
+    let blobPart: BlobPart = content;
+    if (encoding === 'base64') {
+      const binary = atob(content);
+      const bytes = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i++) {
+        bytes[i] = binary.charCodeAt(i);
+      }
+      blobPart = bytes;
+    }
+    const blob = new Blob([blobPart], { type: mimeType });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
@@ -44,10 +61,15 @@ async function shareFile(
     document.body.removeChild(link);
     URL.revokeObjectURL(url);
     if (onSuccess) {
-      onSuccess('Backup Downloaded', `Downloaded ${filename} successfully.`);
+      onSuccess('File Saved', `Downloaded ${filename} successfully.`);
     }
     return true;
   }
+
+  const fsEncoding =
+    encoding === 'base64'
+      ? FileSystem.EncodingType.Base64
+      : FileSystem.EncodingType.UTF8;
 
   if (Platform.OS === 'android') {
     const permission = await FileSystem.StorageAccessFramework.requestDirectoryPermissionsAsync();
@@ -58,22 +80,20 @@ async function shareFile(
       filename,
       mimeType
     );
-    await FileSystem.writeAsStringAsync(fileUri, content, { encoding: FileSystem.EncodingType.UTF8 });
+    await FileSystem.writeAsStringAsync(fileUri, content, { encoding: fsEncoding });
     if (onSuccess) {
-      onSuccess('Backup Saved', `Saved ${filename} to the folder you selected.`);
+      onSuccess('File Saved', `Saved ${filename} to the folder you selected.`);
     }
     return true;
   }
 
   const path = `${FileSystem.cacheDirectory}${filename}`;
-  await FileSystem.writeAsStringAsync(path, content, { encoding: FileSystem.EncodingType.UTF8 });
+  await FileSystem.writeAsStringAsync(path, content, { encoding: fsEncoding });
   const available = await Sharing.isAvailableAsync();
   if (available) {
-    await Sharing.shareAsync(path, { mimeType, dialogTitle: 'Export IPO Data' });
-  } else {
-    if (onSuccess) {
-      onSuccess('Saved', `File saved to:\n${path}`);
-    }
+    await Sharing.shareAsync(path, { mimeType, dialogTitle: 'Save Portfolio File' });
+  } else if (onSuccess) {
+    onSuccess('Saved', `File saved to:\n${path}`);
   }
   return true;
 }
@@ -88,8 +108,17 @@ export default function SettingsDataBackupScreen() {
   const settingIconColor = isDark ? '#FFFFFF' : '#111827';
   const settingIconBg = isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(17, 24, 39, 0.06)';
 
-  const { users, ipos, applications, exportJSON, exportCSV, importJSON, importCSV, clearAllData } = useDB();
-  const { showConfirm, showSuccess, showError } = useDialog();
+  const {
+    users,
+    applications,
+    bankAccounts,
+    exportJSON,
+    exportXLSX,
+    importJSON,
+    importCSV,
+    clearAllData,
+  } = useDB();
+  const { showSuccess, showError } = useDialog();
   const { user: authUser } = useAuth();
   const { isGateVisible, gatedFeature, closeGate, onRewardedSuccess, requireExportAccess } = useProGate();
 
@@ -98,60 +127,112 @@ export default function SettingsDataBackupScreen() {
     isSyncing,
     isRestoring,
     lastSyncTime,
-    latestMetadata,
+    syncPrefs,
+    toggleCloudSync,
+    toggleSyncCategory,
     syncNow,
-    restoreNow,
   } = useFirestoreSync();
 
   const [busy, setBusy] = useState(false);
+  const [showExportModal, setShowExportModal] = useState(false);
   const [showClearDataModal, setShowClearDataModal] = useState(false);
 
   const topPad = Platform.OS === 'web' ? 24 : insets.top;
 
-  const handleExport = () => {
+  const isCloudSyncOn = isCloudAuth && syncPrefs.cloudSyncEnabled;
+  const selectedCategoryCount = SYNC_CATEGORY_OPTIONS.filter(
+    (opt) => syncPrefs.categories[opt.key]
+  ).length;
+
+  const getCategoryCountLabel = (cat: SelectableSyncCategory): string => {
+    switch (cat) {
+      case 'profiles':
+        return `${users.length} saved`;
+      case 'applications':
+        return `${applications.length} saved`;
+      case 'bankAccounts':
+        return `${bankAccounts.length} saved`;
+    }
+  };
+
+  const handleToggleMasterCloudSync = async (enabled: boolean) => {
     try {
       Haptics.selectionAsync();
     } catch {}
 
-    showConfirm({
-      title: 'Export Local Backup',
-      message: 'Choose a format to save all app data (users, IPOs, applications, broker accounts).',
-      confirmText: 'JSON Backup',
-      cancelText: 'CSV Files',
-      onConfirm: async () => {
-        setBusy(true);
-        try {
-          const jsonStr = await exportJSON();
-          const dateStr = new Date().toISOString().slice(0, 10);
-          await shareFile(jsonStr, `ipovault_backup_${dateStr}.json`, 'application/json', (title, msg) => {
+    if (!isCloudAuth) {
+      router.push('/auth');
+      return;
+    }
+
+    const res = await toggleCloudSync(enabled);
+    if (!res.success && res.error) {
+      showError('Cloud Sync Notice', res.error);
+    }
+  };
+
+  const handleToggleCategory = async (category: SelectableSyncCategory, enabled: boolean) => {
+    try {
+      Haptics.selectionAsync();
+    } catch {}
+
+    if (!isCloudAuth) {
+      router.push('/auth');
+      return;
+    }
+
+    const res = await toggleSyncCategory(category, enabled);
+    if (!res.success && res.error) {
+      showError('Sync Notice', res.error);
+    }
+  };
+
+  const handleOpenExport = () => {
+    try {
+      Haptics.selectionAsync();
+    } catch {}
+    setShowExportModal(true);
+  };
+
+  const handleExportBackupFile = async () => {
+    setShowExportModal(false);
+    setBusy(true);
+    try {
+      const jsonStr = await exportJSON();
+      const dateStr = new Date().toISOString().slice(0, 10);
+      await shareFile(jsonStr, `ipovault_backup_${dateStr}.json`, 'application/json', (title, msg) => {
+        showSuccess(title, msg);
+      });
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    } catch (e: any) {
+      showError('Export Failed', e?.message ?? 'Could not save backup file.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleExportSpreadsheet = () => {
+    setShowExportModal(false);
+    requireExportAccess(async () => {
+      setBusy(true);
+      try {
+        const workbookBase64 = await exportXLSX();
+        const dateStr = new Date().toISOString().slice(0, 10);
+        await shareFile(
+          workbookBase64,
+          `ipovault_records_${dateStr}.xlsx`,
+          XLSX_MIME,
+          (title, msg) => {
             showSuccess(title, msg);
-          });
-          Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-        } catch (e: any) {
-          showError('Export Failed', e?.message ?? 'Could not generate backup file.');
-        } finally {
-          setBusy(false);
-        }
-      },
-      onCancel: () => {
-        requireExportAccess(async () => {
-          setBusy(true);
-          try {
-            const csvMap = await exportCSV();
-            const dateStr = new Date().toISOString().slice(0, 10);
-            for (const [tbl, csvStr] of Object.entries(csvMap)) {
-              await shareFile(csvStr, `ipovault_${tbl}_${dateStr}.csv`, 'text/csv', (title, msg) => {
-                showSuccess(title, msg);
-              });
-            }
-            Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-          } catch (e: any) {
-            showError('Export Failed', e?.message ?? 'Could not export CSV files.');
-          } finally {
-            setBusy(false);
-          }
-        });
-      },
+          },
+          'base64'
+        );
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      } catch (e: any) {
+        showError('Export Failed', e?.message ?? 'Could not save Excel workbook.');
+      } finally {
+        setBusy(false);
+      }
     });
   };
 
@@ -168,6 +249,15 @@ export default function SettingsDataBackupScreen() {
 
       if (result.canceled || !result.assets?.[0]) return;
 
+      const pickedName = result.assets[0].name?.toLowerCase() || '';
+      if (pickedName.endsWith('.xlsx') || pickedName.endsWith('.xls') || pickedName.endsWith('.pdf')) {
+        showError(
+          'Use JSON Backup to Restore',
+          'Excel (.xlsx) and PDF files are for viewing and reporting. Please pick an IPOVault .json backup file to restore data.'
+        );
+        return;
+      }
+
       setBusy(true);
       let text: string;
       if (Platform.OS === 'web') {
@@ -179,16 +269,19 @@ export default function SettingsDataBackupScreen() {
         });
       }
 
-      const isJSON = result.assets[0].name?.endsWith('.json') || text.trimStart().startsWith('{');
+      const isJSON = pickedName.endsWith('.json') || text.trimStart().startsWith('{');
       const stats = isJSON ? await importJSON(text) : await importCSV(text);
 
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       showSuccess(
         'Import Complete',
-        `Successfully imported:\n• ${stats.users} user(s)\n• ${stats.ipos} IPO(s)\n• ${stats.applications} application(s)\n\nData has been saved locally.`
+        `Loaded from file:\n• ${stats.users} account(s)\n• ${stats.ipos} IPO(s)\n• ${stats.applications} application(s)`
       );
     } catch (e: any) {
-      showError('Import Failed', e?.message ?? 'Could not read or parse the file. Make sure it was exported from this app.');
+      showError(
+        'Import Failed',
+        e?.message ?? 'Could not read that file. Please choose a backup or spreadsheet exported from IPOVault.'
+      );
     } finally {
       setBusy(false);
     }
@@ -204,64 +297,25 @@ export default function SettingsDataBackupScreen() {
       return;
     }
 
+    if (selectedCategoryCount === 0) {
+      showError('No Data Selected', 'Select at least one category above to sync to the cloud.');
+      return;
+    }
+
     setBusy(true);
     try {
       const res = await syncNow();
       if (res.success) {
         Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-        showSuccess(
-          'Cloud Sync Complete',
-          'Successfully backed up all IPOVault data to Cloud Firestore.'
-        );
+        showSuccess('Backup Up to Date', 'Your selected data is safely backed up to your account.');
       } else {
-        showError('Sync Failed', res.error || 'Failed to sync with Cloud Firestore.');
+        showError('Backup Failed', res.error || 'Could not reach cloud backup. Your local data is still safe.');
       }
     } catch (e: any) {
-      showError('Sync Failed', e?.message || 'Unexpected cloud sync error.');
+      showError('Backup Failed', e?.message || 'Could not reach cloud backup right now.');
     } finally {
       setBusy(false);
     }
-  };
-
-  const handleCloudRestoreNow = async () => {
-    try {
-      Haptics.selectionAsync();
-    } catch {}
-
-    if (!isCloudAuth) {
-      router.push('/auth');
-      return;
-    }
-
-    const metaStr = latestMetadata
-      ? `Last Synced: ${new Date(latestMetadata.last_synced_at).toLocaleString()}\nCloud Records: ${latestMetadata.userCount ?? 0} user(s), ${latestMetadata.ipoCount ?? 0} IPO(s), ${latestMetadata.applicationCount ?? 0} application(s)`
-      : 'Restoring will download your data from Cloud Firestore into your local database.';
-
-    showConfirm({
-      title: 'Restore from Cloud Firestore',
-      message: `${metaStr}\n\nDo you want to restore your cloud data into this device? This will update your local database.`,
-      confirmText: 'Restore Now',
-      cancelText: 'Cancel',
-      onConfirm: async () => {
-        setBusy(true);
-        try {
-          const res = await restoreNow();
-          if (res.success) {
-            Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-            showSuccess(
-              'Restore Complete',
-              `Successfully restored from Cloud Firestore:\n• ${res.userCount ?? 0} user(s)\n• ${res.ipoCount ?? 0} IPO(s)\n• ${res.applicationCount ?? 0} application(s)`
-            );
-          } else {
-            showError('Restore Failed', res.error || 'Failed to restore data from Cloud Firestore.');
-          }
-        } catch (e: any) {
-          showError('Restore Failed', e?.message || 'Unexpected cloud restore error.');
-        } finally {
-          setBusy(false);
-        }
-      },
-    });
   };
 
   const handleConfirmClearData = async () => {
@@ -269,10 +323,15 @@ export default function SettingsDataBackupScreen() {
     setBusy(true);
     try {
       await clearAllData();
-      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
-      showSuccess('Data Cleared', 'All local users, IPOs, applications, and broker data have been removed.');
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      showSuccess(
+        'Device Data Cleared',
+        isCloudAuth
+          ? 'Saved records have been removed from this device. Your cloud backup remains untouched.'
+          : 'All saved accounts, IPOs, and application records on this device have been removed.'
+      );
     } catch (e: any) {
-      showError('Error', e?.message || 'Failed to clear local data.');
+      showError('Error', e?.message || 'Failed to clear device data.');
     } finally {
       setBusy(false);
     }
@@ -287,10 +346,21 @@ export default function SettingsDataBackupScreen() {
       })
     : null;
 
+  const cloudStatusText = !isCloudAuth
+    ? 'Sign in to automatically back up your data across devices.'
+    : !syncPrefs.cloudSyncEnabled
+    ? 'Paused — data already synced stays safe in your account.'
+    : isSyncing || isRestoring
+    ? 'Backing up your latest changes…'
+    : selectedCategoryCount === 0
+    ? 'Select which data you want to sync below.'
+    : formattedLastSync
+    ? `Auto-sync active • Last updated ${formattedLastSync}`
+    : `Auto-sync active for ${authUser?.email || 'your account'}`;
+
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
       <ScreenHeader
-        eyebrow="SETTINGS"
         title="Data & Backup"
         centerTitle
         showBack
@@ -304,37 +374,47 @@ export default function SettingsDataBackupScreen() {
           paddingBottom: insets.bottom + 48,
         }}
       >
-        <Text style={[styles.screenSubtitle, { color: colors.mutedForeground }]}>
-          Manage your offline IPOVault database and cloud backups
-        </Text>
-
-        {/* ── SECTION 1: LOCAL DATA OVERVIEW ── */}
-        <Text style={[styles.sectionLabel, { color: colors.mutedForeground }]}>LOCAL STORAGE</Text>
-        <View style={[styles.overviewCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
-          <View style={styles.overviewHeader}>
-            <View style={[styles.overviewIconWrap, { backgroundColor: settingIconBg }]}>
-              <Icon name="hard-drive" size={18} color={settingIconColor} />
+        {/* ── SECTION 1: CLOUD SYNC & SELECTIVE CATEGORIES ── */}
+        <Text style={[styles.sectionLabel, { color: colors.mutedForeground }]}>CLOUD BACKUP</Text>
+        <View style={[styles.heroCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
+          <View style={styles.heroHeaderRow}>
+            <View
+              style={[
+                styles.heroIconWrap,
+                {
+                  backgroundColor: isCloudSyncOn
+                    ? isDark
+                      ? 'rgba(16, 185, 129, 0.16)'
+                      : '#ECFDF5'
+                    : settingIconBg,
+                },
+              ]}
+            >
+              <Icon
+                name={isCloudSyncOn ? 'cloud' : 'cloud-off'}
+                size={19}
+                color={isCloudSyncOn ? '#10B981' : settingIconColor}
+              />
             </View>
             <View style={{ flex: 1 }}>
-              <Text style={[styles.overviewTitle, { color: colors.foreground }]}>Stored on this Device</Text>
-              <Text style={[styles.overviewSub, { color: colors.mutedForeground }]}>
-                Encrypted offline SQLite database with instant access.
+              <Text style={[styles.heroTitle, { color: colors.foreground }]}>Allow Cloud Sync</Text>
+              <Text style={[styles.heroSub, { color: colors.mutedForeground }]}>
+                {cloudStatusText}
               </Text>
             </View>
+            <IOSToggle
+              value={isCloudSyncOn}
+              onValueChange={handleToggleMasterCloudSync}
+              disabled={busy}
+            />
           </View>
 
-          {/* Stats Chips Row */}
+          {/* Summary Counts */}
           <View style={styles.statChipsRow}>
             <View style={[styles.statChip, { backgroundColor: settingIconBg, borderColor: colors.border }]}>
               <Icon name="users" size={13} color={settingIconColor} />
               <Text style={[styles.statChipVal, { color: colors.foreground }]}>{users.length}</Text>
-              <Text style={[styles.statChipLabel, { color: colors.mutedForeground }]}>Users</Text>
-            </View>
-
-            <View style={[styles.statChip, { backgroundColor: settingIconBg, borderColor: colors.border }]}>
-              <Icon name="trending-up" size={13} color={settingIconColor} />
-              <Text style={[styles.statChipVal, { color: colors.foreground }]}>{ipos.length}</Text>
-              <Text style={[styles.statChipLabel, { color: colors.mutedForeground }]}>IPOs</Text>
+              <Text style={[styles.statChipLabel, { color: colors.mutedForeground }]}>Accounts</Text>
             </View>
 
             <View style={[styles.statChip, { backgroundColor: settingIconBg, borderColor: colors.border }]}>
@@ -342,175 +422,111 @@ export default function SettingsDataBackupScreen() {
               <Text style={[styles.statChipVal, { color: colors.foreground }]}>{applications.length}</Text>
               <Text style={[styles.statChipLabel, { color: colors.mutedForeground }]}>Bids</Text>
             </View>
+
+            <View style={[styles.statChip, { backgroundColor: settingIconBg, borderColor: colors.border }]}>
+              <Icon name="credit-card" size={13} color={settingIconColor} />
+              <Text style={[styles.statChipVal, { color: colors.foreground }]}>{bankAccounts.length}</Text>
+              <Text style={[styles.statChipLabel, { color: colors.mutedForeground }]}>Banks</Text>
+            </View>
+          </View>
+
+          {/* Selective Sync Checklist (shown when Allow Cloud Sync is enabled) */}
+          {isCloudSyncOn && (
+            <View style={[styles.selectiveSection, { borderTopColor: colors.border }]}>
+              <View style={styles.selectiveHeaderRow}>
+                <Text style={[styles.selectiveHeading, { color: colors.mutedForeground }]}>
+                  WHAT TO SYNC TO CLOUD
+                </Text>
+                <Text style={[styles.selectiveCount, { color: colors.mutedForeground }]}>
+                  {selectedCategoryCount} of {SYNC_CATEGORY_OPTIONS.length} active
+                </Text>
+              </View>
+
+              <View>
+                {SYNC_CATEGORY_OPTIONS.map((option, idx) => {
+                  const isEnabled = syncPrefs.categories[option.key];
+                  const isLast = idx === SYNC_CATEGORY_OPTIONS.length - 1;
+                  return (
+                    <View key={option.key}>
+                      <View style={styles.selectiveRow}>
+                        <View style={[styles.selectiveIconWrap, { backgroundColor: settingIconBg }]}>
+                          <Icon name={option.icon as any} size={15} color={settingIconColor} />
+                        </View>
+                        <View style={{ flex: 1 }}>
+                          <Text style={[styles.selectiveTitle, { color: colors.foreground }]}>
+                            {option.title}
+                          </Text>
+                          <Text style={[styles.selectiveSub, { color: colors.mutedForeground }]}>
+                            {option.subtitle} • {getCategoryCountLabel(option.key)}
+                          </Text>
+                        </View>
+                        <IOSToggle
+                          value={isEnabled}
+                          onValueChange={(val) => handleToggleCategory(option.key, val)}
+                          disabled={busy}
+                        />
+                      </View>
+                      {!isLast && (
+                        <View style={[styles.selectiveDivider, { backgroundColor: colors.border }]} />
+                      )}
+                    </View>
+                  );
+                })}
+              </View>
+            </View>
+          )}
+
+          <View style={[styles.cardFooterRow, { borderTopColor: colors.border }]}>
+            <Text style={[styles.cardFooterHint, { color: colors.mutedForeground }]}>
+              {!isCloudAuth
+                ? 'Currently saved only on this phone'
+                : !syncPrefs.cloudSyncEnabled
+                ? 'Existing cloud data stays untouched while paused'
+                : 'New changes since turn-off auto-sync when enabled'}
+            </Text>
+            {(!isCloudAuth || syncPrefs.cloudSyncEnabled) && (
+              <TouchableOpacity
+                style={[
+                  styles.pillPrimaryBtn,
+                  { backgroundColor: colors.primary },
+                  (busy || isSyncing || (isCloudAuth && selectedCategoryCount === 0)) && { opacity: 0.6 },
+                ]}
+                activeOpacity={0.8}
+                onPress={handleCloudSyncNow}
+                disabled={busy || isSyncing || (isCloudAuth && selectedCategoryCount === 0)}
+              >
+                {isSyncing ? (
+                  <ActivityIndicator size="small" color={colors.primaryForeground} />
+                ) : (
+                  <>
+                    <Icon
+                      name={isCloudAuth ? 'refresh-cw' : 'log-in'}
+                      size={12.5}
+                      color={colors.primaryForeground}
+                    />
+                    <Text style={[styles.pillPrimaryText, { color: colors.primaryForeground }]}>
+                      {isCloudAuth ? 'Sync Now' : 'Sign In'}
+                    </Text>
+                  </>
+                )}
+              </TouchableOpacity>
+            )}
           </View>
         </View>
 
-        {/* ── SECTION 2: BACKUP DATA (SLICK GROUPED CARD) ── */}
-        <Text style={[styles.sectionLabel, { color: colors.mutedForeground, marginTop: 20 }]}>BACKUP DATA</Text>
-        <View style={[styles.slickGroupCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
-          {/* Row 1: Local Device Backup */}
-          <View style={styles.slickActionRow}>
+        {/* ── SECTION 2: FILES & PORTABLE BACKUPS ── */}
+        <Text style={[styles.sectionLabel, { color: colors.mutedForeground, marginTop: 22 }]}>
+          FILES & BACKUPS
+        </Text>
+        <View style={[styles.groupCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
+          <View style={styles.actionRow}>
             <View style={[styles.actionIconWrap, { backgroundColor: settingIconBg }]}>
               <Icon name="download" size={17} color={settingIconColor} />
             </View>
             <View style={styles.actionTextWrap}>
-              <View style={styles.actionTitleRow}>
-                <Text style={[styles.actionTitle, { color: colors.foreground }]}>Local Device Backup</Text>
-                <View style={[styles.metaBadge, { backgroundColor: '#3B82F6' }]}>
-                  <Text style={[styles.metaBadgeText, { color: '#FFFFFF' }]}>OFFLINE</Text>
-                </View>
-              </View>
-              <Text style={[styles.actionSub, { color: colors.mutedForeground }]} numberOfLines={1}>
-                Export full database as JSON or CSV
-              </Text>
-            </View>
-            <TouchableOpacity
-              style={[
-                styles.pillPrimaryBtn,
-                { backgroundColor: colors.primary },
-                busy && { opacity: 0.65 },
-              ]}
-              activeOpacity={0.8}
-              onPress={handleExport}
-              disabled={busy}
-            >
-              {busy ? (
-                <ActivityIndicator size="small" color={colors.primaryForeground} />
-              ) : (
-                <>
-                  <Icon name="download" size={12.5} color={colors.primaryForeground} />
-                  <Text style={[styles.pillPrimaryText, { color: colors.primaryForeground }]}>Export</Text>
-                </>
-              )}
-            </TouchableOpacity>
-          </View>
-
-          <View style={[styles.rowDivider, { backgroundColor: colors.border }]} />
-
-          {/* Row 2: Cloud Firestore Sync */}
-          <View style={styles.slickActionRow}>
-            <View style={[styles.actionIconWrap, { backgroundColor: settingIconBg }]}>
-              <Icon name="cloud" size={17} color={settingIconColor} />
-            </View>
-            <View style={styles.actionTextWrap}>
-              <View style={styles.actionTitleRow}>
-                <Text style={[styles.actionTitle, { color: colors.foreground }]}>Cloud Firestore</Text>
-                <View
-                  style={[
-                    styles.metaBadge,
-                    {
-                      backgroundColor: isCloudAuth ? '#10B981' : '#F59E0B',
-                    },
-                  ]}
-                >
-                  <View
-                    style={[
-                      styles.metaBadgeDot,
-                      { backgroundColor: '#FFFFFF' },
-                    ]}
-                  />
-                  <Text
-                    style={[
-                      styles.metaBadgeText,
-                      { color: '#FFFFFF' },
-                    ]}
-                  >
-                    {isCloudAuth ? 'CONNECTED' : 'SETUP'}
-                  </Text>
-                </View>
-              </View>
-              <Text style={[styles.actionSub, { color: colors.mutedForeground }]} numberOfLines={1}>
-                {formattedLastSync
-                  ? `Synced: ${formattedLastSync}`
-                  : isCloudAuth
-                  ? authUser?.email || 'Encrypted cloud backup'
-                  : 'Sign in to enable sync'}
-              </Text>
-            </View>
-            <TouchableOpacity
-              style={[
-                styles.pillPrimaryBtn,
-                { backgroundColor: colors.primary },
-                (busy || isSyncing) && { opacity: 0.65 },
-              ]}
-              activeOpacity={0.8}
-              onPress={handleCloudSyncNow}
-              disabled={busy || isSyncing}
-            >
-              {isSyncing ? (
-                <ActivityIndicator size="small" color={colors.primaryForeground} />
-              ) : (
-                <>
-                  <Icon name="cloud" size={12.5} color={colors.primaryForeground} />
-                  <Text style={[styles.pillPrimaryText, { color: colors.primaryForeground }]}>
-                    {isCloudAuth ? 'Sync' : 'Connect'}
-                  </Text>
-                </>
-              )}
-            </TouchableOpacity>
-          </View>
-        </View>
-
-        {/* ── SECTION 3: RESTORE DATA (SLICK GROUPED CARD) ── */}
-        <Text style={[styles.sectionLabel, { color: colors.mutedForeground, marginTop: 20 }]}>RESTORE DATA</Text>
-        <View style={[styles.slickGroupCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
-          {/* Row 1: Import Local Backup */}
-          <View style={styles.slickActionRow}>
-            <View style={[styles.actionIconWrap, { backgroundColor: settingIconBg }]}>
-              <Icon name="upload" size={17} color={settingIconColor} />
-            </View>
-            <View style={styles.actionTextWrap}>
-              <View style={styles.actionTitleRow}>
-                <Text style={[styles.actionTitle, { color: colors.foreground }]}>Import Backup File</Text>
-                <View style={[styles.metaBadge, { backgroundColor: '#8B5CF6' }]}>
-                  <Text style={[styles.metaBadgeText, { color: '#FFFFFF' }]}>JSON / CSV</Text>
-                </View>
-              </View>
-              <Text style={[styles.actionSub, { color: colors.mutedForeground }]} numberOfLines={1}>
-                Load & restore records from file
-              </Text>
-            </View>
-            <TouchableOpacity
-              style={[
-                styles.pillPrimaryBtn,
-                { backgroundColor: colors.primary },
-                busy && { opacity: 0.65 },
-              ]}
-              activeOpacity={0.8}
-              onPress={handleImport}
-              disabled={busy}
-            >
-              {busy ? (
-                <ActivityIndicator size="small" color={colors.primaryForeground} />
-              ) : (
-                <>
-                  <Icon name="upload" size={12.5} color={colors.primaryForeground} />
-                  <Text style={[styles.pillPrimaryText, { color: colors.primaryForeground }]}>Import</Text>
-                </>
-              )}
-            </TouchableOpacity>
-          </View>
-
-          <View style={[styles.rowDivider, { backgroundColor: colors.border }]} />
-
-          {/* Row 2: Restore from Cloud */}
-          <View style={styles.slickActionRow}>
-            <View style={[styles.actionIconWrap, { backgroundColor: settingIconBg }]}>
-              <Icon name="refresh-cw" size={17} color={settingIconColor} />
-            </View>
-            <View style={styles.actionTextWrap}>
-              <View style={styles.actionTitleRow}>
-                <Text style={[styles.actionTitle, { color: colors.foreground }]}>Restore from Cloud</Text>
-                {latestMetadata ? (
-                  <View style={[styles.metaBadge, { backgroundColor: '#0EA5E9' }]}>
-                    <Text style={[styles.metaBadgeText, { color: '#FFFFFF' }]}>
-                      {latestMetadata.applicationCount ?? 0} BIDS
-                    </Text>
-                  </View>
-                ) : null}
-              </View>
-              <Text style={[styles.actionSub, { color: colors.mutedForeground }]} numberOfLines={1}>
-                {isCloudAuth ? 'Download latest Firestore snapshot' : 'Sign in to access cloud'}
+              <Text style={[styles.actionTitle, { color: colors.foreground }]}>Export Data</Text>
+              <Text style={[styles.actionSub, { color: colors.mutedForeground }]}>
+                Save an Excel workbook (.xlsx) or JSON backup
               </Text>
             </View>
             <TouchableOpacity
@@ -520,150 +536,223 @@ export default function SettingsDataBackupScreen() {
                   backgroundColor: isDark ? 'rgba(255, 255, 255, 0.08)' : '#F1F5F9',
                   borderColor: colors.border,
                 },
-                (busy || isRestoring) && { opacity: 0.65 },
+                busy && { opacity: 0.65 },
               ]}
               activeOpacity={0.8}
-              onPress={handleCloudRestoreNow}
-              disabled={busy || isRestoring}
+              onPress={handleOpenExport}
+              disabled={busy}
             >
-              {isRestoring ? (
+              {busy ? (
                 <ActivityIndicator size="small" color={colors.foreground} />
               ) : (
                 <>
-                  <Icon name="refresh-cw" size={12.5} color={colors.foreground} />
-                  <Text style={[styles.pillSecondaryText, { color: colors.foreground }]}>
-                    {isCloudAuth ? 'Restore' : 'Sign In'}
-                  </Text>
+                  <Icon name="download" size={12.5} color={colors.foreground} />
+                  <Text style={[styles.pillSecondaryText, { color: colors.foreground }]}>Export</Text>
                 </>
               )}
             </TouchableOpacity>
           </View>
+
+          <View style={[styles.rowDivider, { backgroundColor: colors.border }]} />
+
+          <View style={styles.actionRow}>
+            <View style={[styles.actionIconWrap, { backgroundColor: settingIconBg }]}>
+              <Icon name="upload" size={17} color={settingIconColor} />
+            </View>
+            <View style={styles.actionTextWrap}>
+              <Text style={[styles.actionTitle, { color: colors.foreground }]}>Import from File</Text>
+              <Text style={[styles.actionSub, { color: colors.mutedForeground }]}>
+                Restore records from an IPOVault JSON backup
+              </Text>
+            </View>
+            <TouchableOpacity
+              style={[
+                styles.pillSecondaryBtn,
+                {
+                  backgroundColor: isDark ? 'rgba(255, 255, 255, 0.08)' : '#F1F5F9',
+                  borderColor: colors.border,
+                },
+                busy && { opacity: 0.65 },
+              ]}
+              activeOpacity={0.8}
+              onPress={handleImport}
+              disabled={busy}
+            >
+              <Icon name="upload" size={12.5} color={colors.foreground} />
+              <Text style={[styles.pillSecondaryText, { color: colors.foreground }]}>Import</Text>
+            </TouchableOpacity>
+          </View>
         </View>
 
-        {/* ── SECTION 4: DATA MANAGEMENT (SLICK DANGER CARD) ── */}
-        <Text style={[styles.sectionLabel, { color: colors.mutedForeground, marginTop: 20 }]}>DATA MANAGEMENT</Text>
-        <View style={[styles.slickGroupCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
-          <View style={styles.slickActionRow}>
-            <View style={[styles.actionIconWrap, { backgroundColor: isDark ? 'rgba(239, 68, 68, 0.14)' : '#FEF2F2' }]}>
+        {/* ── SECTION 3: DEVICE STORAGE RESET ── */}
+        <Text style={[styles.sectionLabel, { color: colors.mutedForeground, marginTop: 22 }]}>
+          DEVICE STORAGE
+        </Text>
+        <View style={[styles.groupCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
+          <View style={styles.actionRow}>
+            <View
+              style={[
+                styles.actionIconWrap,
+                { backgroundColor: isDark ? 'rgba(239, 68, 68, 0.14)' : '#FEF2F2' },
+              ]}
+            >
               <Icon name="trash-2" size={17} color="#EF4444" />
             </View>
             <View style={styles.actionTextWrap}>
-              <View style={styles.actionTitleRow}>
-                <Text style={[styles.actionTitle, { color: '#EF4444' }]}>Clear All Data</Text>
-                <View style={[styles.metaBadge, { backgroundColor: '#EF4444' }]}>
-                  <Text style={[styles.metaBadgeText, { color: '#FFFFFF' }]}>PERMANENT</Text>
-                </View>
-              </View>
-              <Text style={[styles.actionSub, { color: colors.mutedForeground }]} numberOfLines={1}>
-                Purge users, bids and local database
+              <Text style={[styles.actionTitle, { color: '#EF4444' }]}>Clear Data on This Phone</Text>
+              <Text style={[styles.actionSub, { color: colors.mutedForeground }]}>
+                {isCloudAuth
+                  ? 'Clears this device only; cloud backup stays safe'
+                  : 'Permanently removes saved accounts, IPOs & bids'}
               </Text>
             </View>
             <TouchableOpacity
               style={[
                 styles.pillDangerBtn,
                 {
-                  backgroundColor: isDark ? 'rgba(239, 68, 68, 0.12)' : '#FEF2F2',
-                  borderColor: isDark ? 'rgba(239, 68, 68, 0.25)' : '#FECACA',
+                  backgroundColor: '#EF4444',
+                  borderColor: '#EF4444',
                 },
+                busy && { opacity: 0.65 },
               ]}
               activeOpacity={0.8}
               onPress={() => setShowClearDataModal(true)}
+              disabled={busy}
             >
               <Text style={styles.pillDangerText}>Clear</Text>
             </TouchableOpacity>
           </View>
         </View>
-
-        {/* ── SECTION 5: SLICK PRIVACY BANNER ── */}
-        <View
-          style={[
-            styles.privacyCard,
-            {
-              backgroundColor: colors.card,
-              borderColor: isDark ? 'rgba(16, 185, 129, 0.25)' : 'rgba(16, 185, 129, 0.35)',
-            },
-          ]}
-        >
-          {/* Header Row */}
-          <View style={styles.privacyHeaderRow}>
-            <View
-              style={[
-                styles.privacyShieldWrap,
-                { backgroundColor: isDark ? 'rgba(16, 185, 129, 0.16)' : '#ECFDF5' },
-              ]}
-            >
-              <Icon name="shield" size={17} color="#10B981" />
-            </View>
-            <View style={{ flex: 1 }}>
-              <View style={styles.privacyTitleRow}>
-                <Text style={[styles.privacyTitle, { color: colors.foreground }]}>
-                  Bank-Grade Privacy
-                </Text>
-                <View style={[styles.metaBadge, { backgroundColor: '#10B981' }]}>
-                  <Text style={[styles.metaBadgeText, { color: '#FFFFFF' }]}>OFFLINE FIRST</Text>
-                </View>
-              </View>
-              <Text style={[styles.privacySub, { color: colors.mutedForeground }]}>
-                Your financial footprint remains strictly under your control.
-              </Text>
-            </View>
-          </View>
-
-          <View style={[styles.privacyDivider, { backgroundColor: colors.border }]} />
-
-          <View style={styles.privacyPillarsList}>
-            <View style={styles.pillarItem}>
-              <View style={[styles.pillarIconBadge, { backgroundColor: isDark ? 'rgba(255,255,255,0.06)' : '#F1F5F9' }]}>
-                <Icon name="lock" size={11} color="#10B981" />
-              </View>
-              <Text style={[styles.pillarText, { color: colors.mutedForeground }]}>
-                <Text style={[styles.pillarBold, { color: colors.foreground }]}>Local SQLite: </Text>
-                Applications, PANs, and accounts never leave your device.
-              </Text>
-            </View>
-
-            <View style={styles.pillarItem}>
-              <View style={[styles.pillarIconBadge, { backgroundColor: isDark ? 'rgba(255,255,255,0.06)' : '#F1F5F9' }]}>
-                <Icon name="cloud" size={11} color="#3B82F6" />
-              </View>
-              <Text style={[styles.pillarText, { color: colors.mutedForeground }]}>
-                <Text style={[styles.pillarBold, { color: colors.foreground }]}>Zero Tracking: </Text>
-                Cloud sync is opt-in, encrypted, and isolated to your account.
-              </Text>
-            </View>
-
-            <View style={styles.pillarItem}>
-              <View style={[styles.pillarIconBadge, { backgroundColor: isDark ? 'rgba(255,255,255,0.06)' : '#F1F5F9' }]}>
-                <Icon name="check-circle" size={11} color="#8B5CF6" />
-              </View>
-              <Text style={[styles.pillarText, { color: colors.mutedForeground }]}>
-                <Text style={[styles.pillarBold, { color: colors.foreground }]}>Zero Lock-In: </Text>
-                Export raw files or wipe your database whenever you wish.
-              </Text>
-            </View>
-          </View>
-        </View>
       </ScrollView>
 
-      {/* Clear All Data Modal */}
+      {/* Export Format Bottom Sheet */}
+      <ScoopedBottomSheet
+        visible={showExportModal}
+        onClose={() => setShowExportModal(false)}
+        autoHeight
+      >
+        <View style={{ paddingBottom: Math.max(insets.bottom, 16) + 8 }}>
+          <View style={styles.exportSheetHeader}>
+            <Text style={[styles.exportSheetTitle, { color: colors.foreground }]}>
+              Export Data
+            </Text>
+            <Text style={[styles.exportSheetSub, { color: colors.mutedForeground }]}>
+              Select a format to save or share
+            </Text>
+          </View>
+
+          <View
+            style={[
+              styles.exportSheetGroup,
+              { backgroundColor: colors.surface, borderColor: colors.border },
+            ]}
+          >
+            <TouchableOpacity
+              style={styles.exportSheetRow}
+              activeOpacity={0.7}
+              onPress={handleExportSpreadsheet}
+            >
+              <View
+                style={[
+                  styles.exportSheetIconWrap,
+                  {
+                    backgroundColor: isDark
+                      ? 'rgba(33, 115, 70, 0.22)'
+                      : 'rgba(33, 115, 70, 0.12)',
+                  },
+                ]}
+              >
+                <Icon
+                  name="file-text"
+                  size={17}
+                  color={isDark ? '#34D399' : '#217346'}
+                />
+              </View>
+              <View style={styles.exportSheetTextWrap}>
+                <Text style={[styles.exportOptionTitle, { color: colors.foreground }]}>
+                  Excel Workbook
+                </Text>
+                <Text style={[styles.exportOptionSub, { color: colors.mutedForeground }]}>
+                  Applications, accounts &amp; banks
+                </Text>
+              </View>
+              <View
+                style={[
+                  styles.extTag,
+                  {
+                    backgroundColor: '#217346',
+                  },
+                ]}
+              >
+                <Text style={styles.extTagText}>.XLSX</Text>
+              </View>
+              <Icon name="chevron-right" size={16} color={colors.mutedForeground} />
+            </TouchableOpacity>
+
+            <View style={[styles.exportSheetDivider, { backgroundColor: colors.border }]} />
+
+            <TouchableOpacity
+              style={styles.exportSheetRow}
+              activeOpacity={0.7}
+              onPress={handleExportBackupFile}
+            >
+              <View
+                style={[
+                  styles.exportSheetIconWrap,
+                  {
+                    backgroundColor: isDark
+                      ? 'rgba(99, 102, 241, 0.22)'
+                      : '#EEF2FF',
+                  },
+                ]}
+              >
+                <Icon
+                  name="hard-drive"
+                  size={17}
+                  color={isDark ? '#818CF8' : '#4F46E5'}
+                />
+              </View>
+              <View style={styles.exportSheetTextWrap}>
+                <Text style={[styles.exportOptionTitle, { color: colors.foreground }]}>
+                  App Backup
+                </Text>
+                <Text style={[styles.exportOptionSub, { color: colors.mutedForeground }]}>
+                  Full data snapshot to restore in IPOVault
+                </Text>
+              </View>
+              <View
+                style={[
+                  styles.extTag,
+                  {
+                    backgroundColor: '#4F46E5',
+                  },
+                ]}
+              >
+                <Text style={styles.extTagText}>.JSON</Text>
+              </View>
+              <Icon name="chevron-right" size={16} color={colors.mutedForeground} />
+            </TouchableOpacity>
+          </View>
+        </View>
+      </ScoopedBottomSheet>
+
+      {/* Clear Device Data Modal */}
       <Modal visible={showClearDataModal} transparent animationType="fade" onRequestClose={() => setShowClearDataModal(false)}>
         <Pressable style={styles.modalOverlay} onPress={() => setShowClearDataModal(false)}>
           <Pressable style={[styles.modalCard, { backgroundColor: colors.card, borderColor: colors.border }]} onPress={() => {}}>
-            <View style={{ alignItems: 'center', gap: 12, paddingVertical: 8 }}>
-              <View style={[styles.deleteIconWrap, { backgroundColor: isDark ? 'rgba(239, 68, 68, 0.15)' : '#FEF2F2' }]}>
-                <Icon name="trash-2" size={26} color="#EF4444" />
-              </View>
-              <Text style={[styles.modalTitle, { color: colors.foreground }]}>Clear All Data</Text>
+            <View style={{ alignItems: 'center', gap: 10, paddingVertical: 6 }}>
+              <Text style={[styles.modalTitle, { color: colors.foreground }]}>Clear Data on This Phone?</Text>
               <Text style={[styles.deleteModalDesc, { color: colors.mutedForeground }]}>
-                This will permanently delete all your local data including users, IPOs, applications, broker accounts and settings.
+                {isCloudAuth
+                  ? 'This removes saved accounts, IPOs, bids, and bank balances stored on this phone. Your cloud backup will stay safe.'
+                  : 'This removes all saved accounts, IPOs, bids, and bank balances from this phone.'}
               </Text>
 
-              <View style={[styles.dangerWarningBox, { backgroundColor: isDark ? 'rgba(239, 68, 68, 0.12)' : '#FEF2F2', borderColor: isDark ? 'rgba(239, 68, 68, 0.3)' : '#FECACA' }]}>
-                <Icon name="alert-triangle" size={15} color="#EF4444" />
+              {!isCloudAuth && (
                 <Text style={[styles.dangerWarningText, { color: '#EF4444' }]}>
-                  This action cannot be undone.
+                  You are not signed in — this cannot be undone.
                 </Text>
-              </View>
+              )}
             </View>
 
             <View style={{ gap: 10, marginTop: 14 }}>
@@ -673,11 +762,18 @@ export default function SettingsDataBackupScreen() {
                 onPress={handleConfirmClearData}
                 disabled={busy}
               >
-                <Text style={styles.deleteActionBtnText}>Delete All Data</Text>
+                {busy ? (
+                  <ActivityIndicator size="small" color="#FFFFFF" />
+                ) : (
+                  <Text style={styles.deleteActionBtnText}>Clear Device Data</Text>
+                )}
               </TouchableOpacity>
 
               <TouchableOpacity
-                style={[styles.modalCancelBtn, { backgroundColor: isDark ? 'rgba(255,255,255,0.06)' : '#F1F5F9', borderColor: colors.border }]}
+                style={[
+                  styles.modalCancelBtn,
+                  { backgroundColor: isDark ? 'rgba(255,255,255,0.06)' : '#F1F5F9', borderColor: colors.border },
+                ]}
                 activeOpacity={0.8}
                 onPress={() => setShowClearDataModal(false)}
               >
@@ -700,12 +796,6 @@ export default function SettingsDataBackupScreen() {
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
-  screenSubtitle: {
-    fontSize: 13,
-    fontFamily: 'GoogleSansFlex_400Regular',
-    marginBottom: 16,
-    paddingHorizontal: 4,
-  },
   sectionLabel: {
     fontSize: 11,
     fontFamily: 'GoogleSansFlex_600SemiBold',
@@ -715,33 +805,34 @@ const styles = StyleSheet.create({
     textTransform: 'uppercase',
   },
 
-  // ── Overview Card ──
-  overviewCard: {
-    borderRadius: 20,
+  // ── Hero Cloud Backup Card ──
+  heroCard: {
+    borderRadius: 16,
     borderWidth: 1,
     padding: 16,
     gap: 14,
   },
-  overviewHeader: {
+  heroHeaderRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
   },
-  overviewIconWrap: {
+  heroIconWrap: {
     width: 40,
     height: 40,
     borderRadius: 12,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  overviewTitle: {
-    fontSize: 14.5,
+  heroTitle: {
+    fontSize: 15,
     fontFamily: 'GoogleSansFlex_600SemiBold',
     letterSpacing: -0.2,
   },
-  overviewSub: {
-    fontSize: 11.5,
+  heroSub: {
+    fontSize: 12,
     fontFamily: 'GoogleSansFlex_400Regular',
+    lineHeight: 16.5,
     marginTop: 2,
   },
   statChipsRow: {
@@ -755,24 +846,92 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     paddingVertical: 9,
     paddingHorizontal: 8,
-    borderRadius: 12,
+    borderRadius: 10,
     borderWidth: 1,
     gap: 5,
   },
   statChipVal: { fontSize: 13, fontFamily: 'GoogleSansFlex_700Bold' },
   statChipLabel: { fontSize: 11, fontFamily: 'GoogleSansFlex_500Medium' },
 
-  // ── Slick Grouped Card & Rows ──
-  slickGroupCard: {
-    borderRadius: 20,
+  // ── Selective Sync Checklist ──
+  selectiveSection: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+    paddingTop: 12,
+    gap: 8,
+  },
+  selectiveHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 2,
+  },
+  selectiveHeading: {
+    fontSize: 10.5,
+    fontFamily: 'GoogleSansFlex_600SemiBold',
+    letterSpacing: 0.8,
+  },
+  selectiveCount: {
+    fontSize: 11,
+    fontFamily: 'GoogleSansFlex_500Medium',
+  },
+  selectiveListCard: {
+    borderRadius: 10,
     borderWidth: 1,
     overflow: 'hidden',
   },
-  slickActionRow: {
+  selectiveRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 12,
+    paddingVertical: 11,
+    gap: 10,
+  },
+  selectiveIconWrap: {
+    width: 32,
+    height: 32,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  selectiveTitle: {
+    fontSize: 13.5,
+    fontFamily: 'GoogleSansFlex_600SemiBold',
+  },
+  selectiveSub: {
+    fontSize: 11,
+    fontFamily: 'GoogleSansFlex_400Regular',
+    marginTop: 1,
+  },
+  selectiveDivider: {
+    height: StyleSheet.hairlineWidth,
+    marginLeft: 54,
+  },
+
+  cardFooterRow: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+    paddingTop: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
+  cardFooterHint: {
+    flex: 1,
+    fontSize: 11.5,
+    fontFamily: 'GoogleSansFlex_400Regular',
+  },
+
+  // ── Grouped Rows ──
+  groupCard: {
+    borderRadius: 16,
+    borderWidth: 1,
+    overflow: 'hidden',
+  },
+  actionRow: {
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: 15,
-    paddingVertical: 13,
+    paddingVertical: 14,
     gap: 12,
   },
   actionIconWrap: {
@@ -786,11 +945,6 @@ const styles = StyleSheet.create({
     flex: 1,
     gap: 2,
   },
-  actionTitleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
   actionTitle: {
     fontSize: 14,
     fontFamily: 'GoogleSansFlex_600SemiBold',
@@ -799,40 +953,23 @@ const styles = StyleSheet.create({
   actionSub: {
     fontSize: 11.5,
     fontFamily: 'GoogleSansFlex_400Regular',
-    lineHeight: 15,
+    lineHeight: 15.5,
   },
   rowDivider: {
     height: StyleSheet.hairlineWidth,
     marginLeft: 65,
   },
-  metaBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 6,
-    paddingVertical: 1.5,
-    borderRadius: 5,
-  },
-  metaBadgeDot: {
-    width: 4.5,
-    height: 4.5,
-    borderRadius: 2.25,
-  },
-  metaBadgeText: {
-    fontSize: 9.5,
-    fontFamily: 'GoogleSansFlex_700Bold',
-    letterSpacing: 0.3,
-  },
 
-  // ── Slick Pill CTAs ──
+  // ── Pill CTAs ──
   pillPrimaryBtn: {
     height: 34,
-    width: 86,
+    paddingHorizontal: 14,
+    minWidth: 92,
     borderRadius: 9999,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 5.5,
+    gap: 6,
   },
   pillPrimaryText: {
     fontSize: 12.5,
@@ -841,7 +978,7 @@ const styles = StyleSheet.create({
   },
   pillSecondaryBtn: {
     height: 34,
-    width: 86,
+    width: 88,
     borderRadius: 9999,
     borderWidth: 1,
     flexDirection: 'row',
@@ -856,86 +993,36 @@ const styles = StyleSheet.create({
   },
   pillDangerBtn: {
     height: 34,
-    width: 86,
+    width: 88,
     borderRadius: 9999,
     borderWidth: 1,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 5.5,
   },
   pillDangerText: {
     fontSize: 12.5,
     fontFamily: 'GoogleSansFlex_700Bold',
-    color: '#EF4444',
+    color: '#FFFFFF',
   },
 
-  // ── Privacy Card (Slick) ──
-  privacyCard: {
-    borderRadius: 20,
-    borderWidth: 1,
-    padding: 16,
-    marginTop: 20,
-    gap: 12,
-  },
-  privacyHeaderRow: {
+  // ── Reassurance Footer ──
+  reassuranceFooter: {
     flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-  },
-  privacyShieldWrap: {
-    width: 36,
-    height: 36,
-    borderRadius: 11,
     alignItems: 'center',
     justifyContent: 'center',
+    gap: 7,
+    marginTop: 22,
+    paddingHorizontal: 12,
   },
-  privacyTitleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 6,
-  },
-  privacyTitle: {
-    fontSize: 14,
-    fontFamily: 'GoogleSansFlex_600SemiBold',
-    letterSpacing: -0.2,
-  },
-  privacySub: {
+  reassuranceText: {
     fontSize: 11.5,
     fontFamily: 'GoogleSansFlex_400Regular',
-    marginTop: 1,
-  },
-  privacyDivider: {
-    height: StyleSheet.hairlineWidth,
-    width: '100%',
-  },
-  privacyPillarsList: {
-    gap: 9,
-  },
-  pillarItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 9,
-  },
-  pillarIconBadge: {
-    width: 20,
-    height: 20,
-    borderRadius: 6,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  pillarText: {
-    flex: 1,
-    fontSize: 11.5,
-    fontFamily: 'GoogleSansFlex_400Regular',
-    lineHeight: 15,
-  },
-  pillarBold: {
-    fontFamily: 'GoogleSansFlex_700Bold',
+    lineHeight: 16,
+    textAlign: 'center',
   },
 
-  // ── Clear Modal ──
+  // ── Modals ──
   modalOverlay: {
     flex: 1,
     backgroundColor: 'rgba(0,0,0,0.6)',
@@ -955,6 +1042,74 @@ const styles = StyleSheet.create({
     fontSize: 17,
     fontFamily: 'GoogleSansFlex_700Bold',
     letterSpacing: -0.3,
+  },
+  modalSub: {
+    fontSize: 12,
+    fontFamily: 'GoogleSansFlex_400Regular',
+    marginTop: 2,
+  },
+  exportSheetHeader: {
+    paddingHorizontal: 20,
+    paddingTop: 6,
+    paddingBottom: 14,
+  },
+  exportSheetTitle: {
+    fontSize: 18,
+    fontFamily: 'GoogleSansFlex_700Bold',
+    letterSpacing: -0.3,
+  },
+  exportSheetSub: {
+    fontSize: 12.5,
+    fontFamily: 'GoogleSansFlex_400Regular',
+    marginTop: 2,
+  },
+  exportSheetGroup: {
+    marginHorizontal: 16,
+    borderRadius: 16,
+    borderWidth: 1,
+    overflow: 'hidden',
+  },
+  exportSheetRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+  },
+  exportSheetIconWrap: {
+    width: 36,
+    height: 36,
+    borderRadius: 11,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  exportSheetTextWrap: {
+    flex: 1,
+    gap: 1,
+  },
+  exportSheetDivider: {
+    height: StyleSheet.hairlineWidth,
+    marginLeft: 64,
+  },
+  extTag: {
+    paddingHorizontal: 8,
+    paddingVertical: 3.5,
+    borderRadius: 6,
+  },
+  extTagText: {
+    color: '#FFFFFF',
+    fontSize: 10.5,
+    fontFamily: 'GoogleSansFlex_700Bold',
+    letterSpacing: 0.4,
+  },
+  exportOptionTitle: {
+    fontSize: 14.5,
+    fontFamily: 'GoogleSansFlex_600SemiBold',
+  },
+  exportOptionSub: {
+    fontSize: 12,
+    fontFamily: 'GoogleSansFlex_400Regular',
+    marginTop: 1,
   },
   deleteIconWrap: {
     width: 54,

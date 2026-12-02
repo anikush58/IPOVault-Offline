@@ -351,8 +351,8 @@ async function runTests() {
   assert(
     settingsSrc.includes("'EARLY ACCESS'") &&
       settingsSrc.includes('Send Feedback') &&
-      settingsSrc.includes('openFeedback=true'),
-    'Settings displays EARLY ACCESS badge during Launch Pro and includes Send Feedback row',
+      settingsSrc.includes('FeedbackModal'),
+    'Settings displays EARLY ACCESS badge during Launch Pro and renders FeedbackModal directly for Send Feedback',
   );
   assert(
     proDetailsSrc.includes('EARLY ACCESS') &&
@@ -362,8 +362,8 @@ async function runTests() {
     'pro-details and ProGateSheet support Launch Promo messaging and Play Store update prompt',
   );
   assert(
-    supportSrc.includes('openFeedback') && supportSrc.includes('feedback'),
-    'settings-contact-support auto-opens feedback modal via openFeedback param and persists feedback',
+    supportSrc.includes('openFeedback') && supportSrc.includes('FeedbackModal'),
+    'settings-contact-support auto-opens FeedbackModal via openFeedback param',
   );
   console.log('✓ PASS: [8.3] Settings, pro-details, ProGateSheet, and Feedback UI safeguards verified');
   passed++;

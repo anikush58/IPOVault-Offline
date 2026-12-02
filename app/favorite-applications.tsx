@@ -37,7 +37,6 @@ function FavoriteApplicationsScreenContent() {
     <View style={[styles.container, { backgroundColor: colors.background }]}>
       {/* ── Floating Top Header ── */}
       <ScreenHeader
-        eyebrow="SAVED"
         title="Favorite Applications"
         centerTitle
         showBack
@@ -82,7 +81,7 @@ function FavoriteApplicationsScreenContent() {
           ListHeaderComponent={() =>
             favoriteApps.length > 0 ? (
               <Text style={[styles.sectionLabel, { color: colors.mutedForeground, marginHorizontal: 16 }]}>
-                {favoriteApps.length} favorite {favoriteApps.length === 1 ? 'application' : 'applications'}
+                {favoriteApps.length} saved
               </Text>
             ) : null
           }
@@ -95,7 +94,7 @@ function FavoriteApplicationsScreenContent() {
                 No Favorites Yet
               </Text>
               <Text style={[styles.emptyText, { color: colors.mutedForeground }]}>
-                Tap the star icon on any application to add it to your favorite applications list.
+                Star any application to save it here.
               </Text>
             </View>
           )}
@@ -112,16 +111,7 @@ function FavoriteApplicationsScreenContent() {
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 16,
-  },
-  headerCenter: { flex: 1, alignItems: 'center', justifyContent: 'center' },
-  headerEyebrow: { fontSize: 10, fontFamily: 'GoogleSansFlex_700Bold', letterSpacing: 1, textTransform: 'uppercase' },
-  headerTitle: { fontSize: 17, fontFamily: 'GoogleSansFlex_700Bold', letterSpacing: -0.2 },
-  sectionLabel: { fontSize: 11, fontFamily: 'GoogleSansFlex_600SemiBold', letterSpacing: 0.8, textTransform: 'uppercase', marginBottom: 12 },
+  sectionLabel: { fontSize: 12.5, fontFamily: 'GoogleSansFlex_500Medium', marginBottom: 10 },
   empty: { paddingVertical: 60, alignItems: 'center', paddingHorizontal: 32 },
   emptyIcon: { width: 64, height: 64, borderRadius: 32, alignItems: 'center', justifyContent: 'center', marginBottom: 16 },
   emptyTitle: { fontSize: 17, fontFamily: 'GoogleSansFlex_700Bold', marginBottom: 6 },

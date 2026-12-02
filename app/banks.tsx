@@ -352,7 +352,6 @@ function BanksScreenContent() {
           />
 
           <View style={styles.headerCenter} pointerEvents="none">
-            <Text style={[styles.headerEyebrow, { color: colors.primary }]}>CAPITAL</Text>
             <Text style={[styles.headerTitle, { color: colors.foreground }]}>Banks</Text>
           </View>
 
@@ -523,7 +522,7 @@ const styles = StyleSheet.create({
   bankCard: {
     marginHorizontal: 16,
     marginBottom: 10,
-    borderRadius: 24,
+    borderRadius: 16,
     borderWidth: 1,
     overflow: 'hidden',
   },

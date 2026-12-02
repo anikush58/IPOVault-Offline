@@ -478,7 +478,7 @@ function parseAppDate(dateStr: string | null | undefined): Date | null {
 
 const styles = StyleSheet.create({
   cardContainer: {
-    borderRadius: 24,
+    borderRadius: 16,
     borderWidth: 1,
     padding: 16,
     marginHorizontal: 16,
@@ -599,7 +599,7 @@ const styles = StyleSheet.create({
   },
 
   allottedCard: {
-    borderRadius: 16,
+    borderRadius: 10,
     borderWidth: 1,
     padding: 12,
     marginTop: 10,

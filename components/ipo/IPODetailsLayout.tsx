@@ -1252,14 +1252,16 @@ export function IPODetailsLayout({
                   </Text>
                 ) : null}
 
-                {/* Badges Row */}
+                {/* Status Row */}
                 <View style={styles.badgesRow}>
                   {/* Market Segment Badge */}
                   <View
                     style={[
                       styles.badgePill,
                       {
-                        backgroundColor: isSme ? '#EC4899' : '#4F46E5',
+                        backgroundColor: colors.surface,
+                        borderWidth: 1,
+                        borderColor: colors.border,
                       },
                     ]}
                   >
@@ -1267,7 +1269,7 @@ export function IPODetailsLayout({
                       style={[
                         styles.badgePillText,
                         {
-                          color: '#FFFFFF',
+                          color: colors.foreground,
                         },
                       ]}
                     >
@@ -1281,16 +1283,28 @@ export function IPODetailsLayout({
                       styles.badgePill,
                       {
                         backgroundColor: isClosingToday
-                          ? '#F59E0B'
+                          ? (isDark ? 'rgba(245, 158, 11, 0.16)' : '#FFFBEB')
                           : isOpen
-                          ? '#10B981'
+                          ? (isDark ? 'rgba(16, 185, 129, 0.16)' : '#ECFDF5')
                           : isAllotmentOut
-                          ? '#06B6D4'
+                          ? (isDark ? 'rgba(6, 182, 212, 0.16)' : '#ECFEFF')
                           : isClosed
-                          ? '#EF4444'
+                          ? (isDark ? 'rgba(239, 68, 68, 0.16)' : '#FEF2F2')
                           : isListed
-                          ? '#8B5CF6'
-                          : '#2563EB',
+                          ? (isDark ? 'rgba(139, 92, 246, 0.16)' : '#F5F3FF')
+                          : (isDark ? 'rgba(59, 130, 246, 0.16)' : '#EFF6FF'),
+                        borderWidth: 1,
+                        borderColor: isClosingToday
+                          ? (isDark ? 'rgba(251, 191, 36, 0.35)' : '#FDE68A')
+                          : isOpen
+                          ? (isDark ? 'rgba(52, 211, 153, 0.35)' : '#A7F3D0')
+                          : isAllotmentOut
+                          ? (isDark ? 'rgba(34, 211, 238, 0.35)' : '#A5F3FC')
+                          : isClosed
+                          ? (isDark ? 'rgba(248, 113, 113, 0.35)' : '#FECACA')
+                          : isListed
+                          ? (isDark ? 'rgba(167, 139, 250, 0.35)' : '#DDD6FE')
+                          : (isDark ? 'rgba(96, 165, 250, 0.35)' : '#BFDBFE'),
                       },
                     ]}
                   >
@@ -1298,7 +1312,17 @@ export function IPODetailsLayout({
                       style={[
                         styles.badgePillText,
                         {
-                          color: '#FFFFFF',
+                          color: isClosingToday
+                            ? (isDark ? '#FBBF24' : '#B45309')
+                            : isOpen
+                            ? (isDark ? '#34D399' : '#059669')
+                            : isAllotmentOut
+                            ? (isDark ? '#22D3EE' : '#0E7490')
+                            : isClosed
+                            ? (isDark ? '#F87171' : '#DC2626')
+                            : isListed
+                            ? (isDark ? '#A78BFA' : '#6D28D9')
+                            : (isDark ? '#60A5FA' : '#2563EB'),
                         },
                       ]}
                     >
@@ -1342,8 +1366,8 @@ export function IPODetailsLayout({
             <View style={styles.grid2x2}>
               {/* Card 1: Issue Size */}
               <View style={[styles.gridCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
-                <View style={[styles.gridIconBox, { backgroundColor: isDark ? 'rgba(59, 130, 246, 0.15)' : '#EFF6FF' }]}>
-                  <Feather name="shield" size={16} color="#3B82F6" />
+                <View style={[styles.gridIconBox, { backgroundColor: colors.surface }]}>
+                  <Feather name="layers" size={16} color={colors.foreground} />
                 </View>
                 <View style={styles.gridCardTextCol}>
                   <Text style={[styles.gridCardVal, { color: colors.foreground }]} numberOfLines={1}>{issueSizeText}</Text>
@@ -1353,8 +1377,8 @@ export function IPODetailsLayout({
 
               {/* Card 2: Lot Size */}
               <View style={[styles.gridCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
-                <View style={[styles.gridIconBox, { backgroundColor: isDark ? 'rgba(16, 185, 129, 0.15)' : '#ECFDF5' }]}>
-                  <Feather name="grid" size={16} color="#10B981" />
+                <View style={[styles.gridIconBox, { backgroundColor: colors.surface }]}>
+                  <Feather name="grid" size={16} color={colors.foreground} />
                 </View>
                 <View style={styles.gridCardTextCol}>
                   <Text style={[styles.gridCardVal, { color: colors.foreground }]} numberOfLines={1}>
@@ -1366,8 +1390,8 @@ export function IPODetailsLayout({
 
               {/* Card 3: Fresh Issue */}
               <View style={[styles.gridCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
-                <View style={[styles.gridIconBox, { backgroundColor: isDark ? 'rgba(139, 92, 246, 0.15)' : '#FAF5FF' }]}>
-                  <Feather name="trending-up" size={16} color="#8B5CF6" />
+                <View style={[styles.gridIconBox, { backgroundColor: colors.surface }]}>
+                  <Feather name="trending-up" size={16} color={colors.foreground} />
                 </View>
                 <View style={styles.gridCardTextCol}>
                   <Text style={[styles.gridCardVal, { color: colors.foreground }]} numberOfLines={1}>{freshIssueText}</Text>
@@ -1377,8 +1401,8 @@ export function IPODetailsLayout({
 
               {/* Card 4: Listing */}
               <View style={[styles.gridCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
-                <View style={[styles.gridIconBox, { backgroundColor: isDark ? 'rgba(245, 158, 11, 0.15)' : '#FFFBEB' }]}>
-                  <Feather name="globe" size={16} color="#F59E0B" />
+                <View style={[styles.gridIconBox, { backgroundColor: colors.surface }]}>
+                  <Feather name="globe" size={16} color={colors.foreground} />
                 </View>
                 <View style={styles.gridCardTextCol}>
                   <Text style={[styles.gridCardVal, { color: colors.foreground }]} numberOfLines={1}>{exchangeText}</Text>
@@ -1926,9 +1950,9 @@ export function IPODetailsLayout({
                 <Feather name="users" size={15} color="#A855F7" />
               </View>
               <View style={{ flex: 1 }}>
-                <Text style={[styles.modalTriggerTitle, { color: colors.foreground }]}>Lead Managers & Registrar</Text>
-                <Text style={[styles.modalTriggerSub, { color: colors.mutedForeground }]}>
-                  Direct contact, email, phone and official websites
+                <Text style={[styles.modalTriggerTitle, { color: colors.foreground }]}>Lead Managers &amp; Registrar</Text>
+                <Text style={[styles.modalTriggerSub, { color: colors.mutedForeground }]} numberOfLines={1}>
+                  {registrarName || 'Contact details & portals'}
                 </Text>
               </View>
               <Feather name="chevron-right" size={18} color={colors.mutedForeground} />
@@ -2486,7 +2510,7 @@ const styles = StyleSheet.create({
   },
   gridCard: {
     width: '48.4%',
-    borderRadius: 12,
+    borderRadius: 16,
     borderWidth: 1,
     paddingVertical: 10,
     paddingHorizontal: 12,
@@ -2516,7 +2540,7 @@ const styles = StyleSheet.create({
 
   // 5. Timeline Stepper (Vertical Pixel-Perfect Aligned)
   timelineCard: {
-    borderRadius: 14,
+    borderRadius: 16,
     borderWidth: 1,
     paddingVertical: 16,
     paddingHorizontal: 4,
@@ -2596,7 +2620,7 @@ const styles = StyleSheet.create({
 
   // 7. GMP Card
   gmpCard: {
-    borderRadius: 14,
+    borderRadius: 16,
     borderWidth: 1,
     paddingVertical: 14,
     paddingHorizontal: 16,
@@ -2709,7 +2733,7 @@ const styles = StyleSheet.create({
 
   // Generic Information Card
   infoCard: {
-    borderRadius: 14,
+    borderRadius: 16,
     borderWidth: 1,
     padding: 14,
     gap: 10,
@@ -2818,7 +2842,7 @@ const styles = StyleSheet.create({
     gap: 12,
     paddingVertical: 12,
     paddingHorizontal: 14,
-    borderRadius: 12,
+    borderRadius: 16,
     borderWidth: 1,
   },
   modalTriggerTitle: {

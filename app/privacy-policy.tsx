@@ -51,7 +51,7 @@ export default function PrivacyPolicyScreen() {
       id: 5,
       title: '5. Data Ownership & Account Deletion',
       content:
-        'You have full control over your data. You can export your data anytime as a standard JSON or CSV file, or delete your entire account and all associated cloud and local records permanently using the "Delete Account" feature in Account Settings.',
+        'You have full control over your data. You can export your data anytime as a JSON backup, Excel workbook (.xlsx), or PDF portfolio report, or delete your entire account and all associated cloud and local records permanently using the "Delete Account" feature in Account Settings.',
     },
     {
       id: 6,
@@ -74,7 +74,6 @@ export default function PrivacyPolicyScreen() {
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
       <ScreenHeader
-        eyebrow="LEGAL"
         title="Privacy Policy"
         centerTitle
         showBack
@@ -89,27 +88,18 @@ export default function PrivacyPolicyScreen() {
           paddingBottom: insets.bottom + 40,
         }}
       >
-        {/* Effective Date & Overview Card */}
-        <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border, padding: 18, marginBottom: 14 }]}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
-            <Text style={[styles.effectiveDate, { color: colors.mutedForeground }]}>Effective: November 2026</Text>
-            <View style={[styles.versionBadge, { backgroundColor: isDark ? '#374151' : '#F3F4F6' }]}>
-              <Text style={[styles.versionText, { color: colors.foreground }]}>v1.0.0</Text>
-            </View>
-          </View>
-          <Text style={[styles.summaryText, { color: colors.foreground }]}>
-            IPOVault values your privacy. This policy explains what information is stored, how registrar allotment checks operate, and your rights as an investor.
-          </Text>
-        </View>
+        <Text style={[styles.effectiveDate, { color: colors.mutedForeground }]}>
+          Effective November 2026
+        </Text>
 
-        {/* Policy Sections Accordion */}
-        <View style={{ paddingHorizontal: 16, gap: 10 }}>
-          {sections.map((sec) => {
+        {/* Policy Sections */}
+        <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border, overflow: 'hidden' }]}>
+          {sections.map((sec, idx) => {
             const isOpen = expandedSection === sec.id;
             return (
               <View
                 key={sec.id}
-                style={[styles.policyCard, { backgroundColor: colors.card, borderColor: colors.border }]}
+                style={idx > 0 ? { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border } : undefined}
               >
                 <TouchableOpacity
                   style={styles.policyHeaderRow}
@@ -125,7 +115,7 @@ export default function PrivacyPolicyScreen() {
                 </TouchableOpacity>
 
                 {isOpen && (
-                  <View style={[styles.policyBody, { borderTopWidth: 1, borderTopColor: colors.border }]}>
+                  <View style={styles.policyBody}>
                     <Text style={[styles.policyContentText, { color: colors.mutedForeground }]}>
                       {sec.content}
                     </Text>
@@ -134,15 +124,6 @@ export default function PrivacyPolicyScreen() {
               </View>
             );
           })}
-        </View>
-
-        {/* Contact Footer */}
-        <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border, padding: 18, marginHorizontal: 16, marginTop: 14 }]}>
-          <Text style={[styles.contactTitle, { color: colors.foreground }]}>Questions or Concerns?</Text>
-          <Text style={[styles.contactSub, { color: colors.mutedForeground, marginTop: 4 }]}>
-            If you have questions regarding data privacy or security, reach out to our team at{' '}
-            <Text style={{ color: '#2563EB', fontFamily: 'GoogleSansFlex_600SemiBold' }}>privacy@ipovault.app</Text>.
-          </Text>
         </View>
       </ScrollView>
     </View>
@@ -153,58 +134,15 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
   },
-  header: {
-    paddingHorizontal: 16,
-    paddingBottom: 10,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 14,
-  },
-  backBtn: {
-    width: 38,
-    height: 38,
-    borderRadius: 12,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  headerEyebrow: {
-    fontSize: 10.5,
-    fontFamily: 'GoogleSansFlex_700Bold',
-    letterSpacing: 1.1,
-    marginBottom: 1,
-  },
-  headerTitle: {
-    fontSize: 22,
-    fontFamily: 'GoogleSansFlex_700Bold',
-    letterSpacing: -0.4,
-  },
   card: {
-    marginHorizontal: 16,
     borderRadius: 16,
     borderWidth: 1,
   },
   effectiveDate: {
-    fontSize: 11.5,
+    fontSize: 12,
     fontFamily: 'GoogleSansFlex_500Medium',
-  },
-  versionBadge: {
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 6,
-  },
-  versionText: {
-    fontSize: 11,
-    fontFamily: 'GoogleSansFlex_600SemiBold',
-  },
-  summaryText: {
-    fontSize: 13,
-    fontFamily: 'GoogleSansFlex_400Regular',
-    lineHeight: 18.5,
-  },
-  policyCard: {
-    borderRadius: 16,
-    borderWidth: 1,
-    overflow: 'hidden',
+    marginBottom: 12,
+    paddingHorizontal: 4,
   },
   policyHeaderRow: {
     flexDirection: 'row',
@@ -221,18 +159,10 @@ const styles = StyleSheet.create({
   },
   policyBody: {
     paddingHorizontal: 16,
-    paddingVertical: 12,
+    paddingBottom: 14,
+    paddingTop: 2,
   },
   policyContentText: {
-    fontSize: 12.5,
-    fontFamily: 'GoogleSansFlex_400Regular',
-    lineHeight: 18,
-  },
-  contactTitle: {
-    fontSize: 14.5,
-    fontFamily: 'GoogleSansFlex_700Bold',
-  },
-  contactSub: {
     fontSize: 12.5,
     fontFamily: 'GoogleSansFlex_400Regular',
     lineHeight: 18,

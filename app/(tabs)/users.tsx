@@ -35,7 +35,6 @@ export default function UsersScreen() {
   const colors = useColors();
   const router = useRouter();
   const { from } = useLocalSearchParams<{ from?: string }>();
-  const { isPro, usage } = useEntitlements();
   const { isGateVisible, gatedFeature, closeGate, onRewardedSuccess, requireAccountCapacity } = useProGate();
   const {
     users,
@@ -234,34 +233,9 @@ export default function UsersScreen() {
             style={styles.headerCenterPro}
             pointerEvents="none"
           >
-            <Text style={[styles.headerEyebrow, { color: colors.primary }, styles.headerEyebrowPro]}>
-              INVESTOR PROFILES
+            <Text style={[styles.headerTitle, { color: colors.foreground }, styles.headerTitlePro]}>
+              Users
             </Text>
-            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
-              <Text style={[styles.headerTitle, { color: colors.foreground }, styles.headerTitlePro]}>
-                Users
-              </Text>
-              {!isPro && (
-                <View
-                  style={[
-                    styles.usageBadge,
-                    {
-                      backgroundColor: isDark ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.05)',
-                      borderColor: usage.accounts.isAtLimit ? '#EF4444' : colors.border,
-                    },
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.usageBadgeText,
-                      { color: usage.accounts.isAtLimit ? '#EF4444' : colors.mutedForeground },
-                    ]}
-                  >
-                    {usage.accounts.current} / {usage.accounts.max}
-                  </Text>
-                </View>
-              )}
-            </View>
           </View>
 
           <IconButton
@@ -339,7 +313,7 @@ export default function UsersScreen() {
             </Text>
             <Text style={[styles.emptySubtitle, { color: colors.mutedForeground }]}>
               {activeTab === 'archived'
-                ? 'Users you archive will appear here to keep your active list clean.'
+                ? 'Archived users appear here.'
                 : 'Add family members or accounts to manage their IPO applications.'}
             </Text>
             {activeTab === 'active' && (

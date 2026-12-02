@@ -108,7 +108,7 @@ const styles = StyleSheet.create({
   card: {
     marginHorizontal: 16,
     marginBottom: 12,
-    borderRadius: 20,
+    borderRadius: 16,
     borderWidth: 1,
     padding: 16,
   },
@@ -122,7 +122,7 @@ const styles = StyleSheet.create({
   },
   specs: {
     height: 42,
-    borderRadius: 12,
+    borderRadius: 10,
     marginTop: 12,
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -141,12 +141,12 @@ const styles = StyleSheet.create({
     gap: 16,
   },
   detailsHero: {
-    borderRadius: 20,
+    borderRadius: 16,
     borderWidth: 1,
     padding: 18,
   },
   detailsMetricsCard: {
-    borderRadius: 20,
+    borderRadius: 16,
     borderWidth: 1,
     padding: 18,
   },
@@ -155,7 +155,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
   },
   timelineCard: {
-    borderRadius: 20,
+    borderRadius: 16,
     borderWidth: 1,
     padding: 18,
   },

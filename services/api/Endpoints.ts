@@ -29,6 +29,7 @@ export const ENDPOINTS = {
   PRO_PLANS: '/api/v1/pro-plans',
   PUSH_TOKEN: '/api/v1/notifications/push-token',
   USER_ACCOUNT: '/api/v1/user/account',
+  USER_FEEDBACK: '/api/v1/user/feedback',
 } as const;
 
 

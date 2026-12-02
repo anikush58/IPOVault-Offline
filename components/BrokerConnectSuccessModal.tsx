@@ -57,17 +57,12 @@ export function BrokerConnectSuccessModal({
           ]}
           onPress={(e) => e.stopPropagation()}
         >
-          <View
-            style={[
-              styles.iconWrap,
-              {
-                backgroundColor: isDark ? 'rgba(16, 185, 129, 0.15)' : '#ECFDF5',
-                borderColor: isDark ? 'rgba(16, 185, 129, 0.3)' : '#A7F3D0',
-              },
-            ]}
-          >
-            <MaterialCommunityIcons name="check-circle" size={48} color="#10B981" />
-          </View>
+          <MaterialCommunityIcons
+            name="check-circle"
+            size={44}
+            color="#10B981"
+            style={{ marginBottom: 14 }}
+          />
 
           <Text style={[styles.title, { color: colors.foreground }]}>
             {brokerName} Connected!

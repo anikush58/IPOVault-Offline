@@ -175,8 +175,7 @@ export default function IPOCompareScreen() {
               columnWidth={columnWidth}
               values={ipos.map((i) => ({
                 id: i.id,
-                text: i.sector || 'N/A',
-                customContent: <MetricBadge text={i.sector || 'General'} variant="info" />,
+                text: i.sector || 'General',
               }))}
             />
             <CompareRow
@@ -192,7 +191,6 @@ export default function IPOCompareScreen() {
               values={ipos.map((i) => ({
                 id: i.id,
                 text: i.issue_type || 'Mainboard',
-                customContent: <MetricBadge text={i.issue_type || 'Mainboard'} variant="neutral" />,
               }))}
             />
 
