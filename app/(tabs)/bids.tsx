@@ -21,6 +21,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useColors } from '@/hooks/useColors';
 import { useColorScheme } from '@/hooks/use-color-scheme';
+import { useResponsiveDimensions } from '@/hooks/useResponsiveDimensions';
+import { getIpoCardLogoMetrics } from '@/utils/responsive';
 import { useDialog } from '@/context/DialogContext';
 import { useAppExperience } from '@/context/AppExperienceContext';
 import { useDB, type ApplicationStatus, type ApplicationWithDetails, type IPOListing, type User } from '@/context/DBContext';
@@ -85,6 +87,8 @@ function SwipeableBidCard({
   onMarkAllotted: (bid: ApplicationWithDetails) => void;
   onMarkNotAllotted: (bid: ApplicationWithDetails) => void;
 }) {
+  const { card } = useResponsiveDimensions();
+  const logoMetrics = getIpoCardLogoMetrics(card.logoSize);
   const pan = useRef(new Animated.Value(0)).current;
 
   const panResponder = useRef(
@@ -189,10 +193,9 @@ function SwipeableBidCard({
           styles.swipeForegroundCard,
           {
             transform: [{ translateX: pan }],
-            backgroundColor: isChecked
-              ? (isDark ? colors.surfaceElevated : '#F1F5F9')
-              : colors.card,
-            borderColor: isChecked ? (isDark ? 'rgba(255, 255, 255, 0.25)' : 'rgba(0, 0, 0, 0.25)') : colors.border,
+            backgroundColor: colors.card,
+            borderColor: isChecked ? '#10B981' : colors.border,
+            borderWidth: isChecked ? 1.5 : 1,
           },
         ]}
         {...panResponder.panHandlers}
@@ -210,8 +213,8 @@ function SwipeableBidCard({
                   style={[
                     styles.bulkCheckbox,
                     {
-                      borderColor: isChecked ? (isDark ? '#64748B' : '#1E293B') : colors.mutedForeground,
-                      backgroundColor: isChecked ? (isDark ? '#475569' : '#0F172A') : 'transparent',
+                      borderColor: isChecked ? '#10B981' : colors.mutedForeground,
+                      backgroundColor: isChecked ? '#10B981' : 'transparent',
                     },
                   ]}
                 >
@@ -220,15 +223,36 @@ function SwipeableBidCard({
               )}
 
               {bid.ipo_logo_url ? (
-                <Image source={{ uri: getResolvedLogoUrl(bid.ipo_logo_url) || bid.ipo_logo_url }} style={[styles.ipoAvatarBox, { backgroundColor: '#FFFFFF', borderColor: isDark ? '#334155' : '#E2E8F0', borderWidth: 1 }]} resizeMode="contain" />
+                <Image
+                  source={{ uri: getResolvedLogoUrl(bid.ipo_logo_url) || bid.ipo_logo_url }}
+                  style={[
+                    styles.ipoAvatarBox,
+                    {
+                      width: logoMetrics.size,
+                      height: logoMetrics.size,
+                      borderRadius: logoMetrics.radius,
+                      backgroundColor: '#FFFFFF',
+                      borderColor: isDark ? '#334155' : '#E2E8F0',
+                      borderWidth: 1,
+                    },
+                  ]}
+                  resizeMode="contain"
+                />
               ) : (
                 <LinearGradient
                   colors={getAvatarGradient(bid.ipo_name)}
                   start={{ x: 0, y: 0 }}
                   end={{ x: 1, y: 1 }}
-                  style={styles.ipoAvatarBox}
+                  style={[
+                    styles.ipoAvatarBox,
+                    {
+                      width: logoMetrics.size,
+                      height: logoMetrics.size,
+                      borderRadius: logoMetrics.radius,
+                    },
+                  ]}
                 >
-                  <Text style={styles.ipoAvatarLetter}>
+                  <Text style={[styles.ipoAvatarLetter, { fontSize: logoMetrics.avatarFontSize }]}>
                     {getInitials(bid.ipo_name)}
                   </Text>
                 </LinearGradient>
@@ -278,6 +302,8 @@ function BidsScreenContent() {
   const colorScheme = useColorScheme();
   const isDark = colorScheme === 'dark';
   const router = useRouter();
+  const { card } = useResponsiveDimensions();
+  const logoMetrics = getIpoCardLogoMetrics(card.logoSize);
   const {
     ipos,
     applications,
@@ -343,9 +369,9 @@ function BidsScreenContent() {
   const activeIPOs = useMemo(() => ipos.filter((ipo) => ipo.archived === 0), [ipos]);
   const selectedIPO = useMemo(() => ipos.find((i) => i.id === bulkIPOId), [ipos, bulkIPOId]);
 
-  // Needs Your Attention list: dynamically derived applications in 'Applied' or 'Mandate Approved' status needing status/allotment update
+  // Needs Your Attention list: dynamically derived applications in 'Applied' status needing status/allotment update
   const attentionItems = useMemo(() => {
-    return applications.filter((app) => app.status === 'Applied' || app.status === 'Mandate Approved');
+    return applications.filter((app) => app.status === 'Applied');
   }, [applications]);
 
   // Confirmation Dialog Modal State
@@ -354,10 +380,10 @@ function BidsScreenContent() {
     status: 'Allotted' | 'Not Allotted';
   } | null>(null);
 
-  // Operational bids list (showing 'Applied' and 'Mandate Approved' bids on Bids screen)
+  // Operational bids list (showing 'Applied' bids on Bids screen)
   const allBidsSorted = useMemo(() => {
     return applications
-      .filter((a) => a.status === 'Applied' || a.status === 'Mandate Approved')
+      .filter((a) => a.status === 'Applied')
       .sort((a, b) => {
         const dateA = a.open_date ? new Date(a.open_date).getTime() : 0;
         const dateB = b.open_date ? new Date(b.open_date).getTime() : 0;
@@ -684,15 +710,36 @@ function BidsScreenContent() {
                 <View key={app.id} style={[styles.attentionItemCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
                   <View style={styles.attentionItemLeft}>
                     {app.ipo_logo_url ? (
-                      <Image source={{ uri: getResolvedLogoUrl(app.ipo_logo_url) || app.ipo_logo_url }} style={[styles.ipoAvatar, { backgroundColor: '#FFFFFF', borderColor: isDark ? '#334155' : '#E2E8F0', borderWidth: 1 }]} resizeMode="contain" />
+                      <Image
+                        source={{ uri: getResolvedLogoUrl(app.ipo_logo_url) || app.ipo_logo_url }}
+                        style={[
+                          styles.ipoAvatar,
+                          {
+                            width: logoMetrics.size,
+                            height: logoMetrics.size,
+                            borderRadius: logoMetrics.radius,
+                            backgroundColor: '#FFFFFF',
+                            borderColor: isDark ? '#334155' : '#E2E8F0',
+                            borderWidth: 1,
+                          },
+                        ]}
+                        resizeMode="contain"
+                      />
                     ) : (
                       <LinearGradient
                         colors={getAvatarGradient(app.ipo_name)}
                         start={{ x: 0, y: 0 }}
                         end={{ x: 1, y: 1 }}
-                        style={styles.ipoAvatar}
+                        style={[
+                          styles.ipoAvatar,
+                          {
+                            width: logoMetrics.size,
+                            height: logoMetrics.size,
+                            borderRadius: logoMetrics.radius,
+                          },
+                        ]}
                       >
-                        <Text style={styles.ipoAvatarText}>{getInitials(app.ipo_name)}</Text>
+                        <Text style={[styles.ipoAvatarText, { fontSize: logoMetrics.avatarFontSize }]}>{getInitials(app.ipo_name)}</Text>
                       </LinearGradient>
                     )}
                     <View style={{ flex: 1 }}>
@@ -849,7 +896,6 @@ function BidsScreenContent() {
                   <View style={[styles.statusRadioGroup, { borderColor: colors.border, backgroundColor: colors.card }]}>
                     {[
                       { status: 'Applied', label: 'Applied' },
-                      { status: 'Mandate Approved', label: 'Mandate Approved' },
                       { status: 'Allotted', label: 'Allotted' },
                       { status: 'Not Allotted', label: 'Not Allotted' },
                       { status: 'Cancelled', label: 'Cancelled' },
@@ -1065,22 +1111,8 @@ function BidsScreenContent() {
             </TouchableOpacity>
           </View>
 
-          {/* Action Row: 4 Equal-Width Status Buttons */}
+          {/* Action Row: Status Buttons */}
           <View style={styles.bulkBarActionsRow}>
-            <TouchableOpacity
-              onPress={() => handleExecuteBulkStatusUpdate('Mandate Approved')}
-              disabled={bulkSelectedBidIds.size === 0 || bulkActionLoading}
-              style={[
-                styles.bulkBarBtn,
-                { backgroundColor: '#3B82F6' },
-                (bulkSelectedBidIds.size === 0 || bulkActionLoading) && { opacity: 0.4 },
-              ]}
-              activeOpacity={0.85}
-            >
-              <Feather name="clock" size={13} color="#FFFFFF" />
-              <Text style={styles.bulkBarBtnText} numberOfLines={1} adjustsFontSizeToFit>Mandate</Text>
-            </TouchableOpacity>
-
             <TouchableOpacity
               onPress={() => handleExecuteBulkStatusUpdate('Allotted')}
               disabled={bulkSelectedBidIds.size === 0 || bulkActionLoading}

@@ -1,9 +1,6 @@
 import React, { useMemo, useState, useEffect, useRef } from 'react';
 import {
   Animated,
-  Modal,
-  Platform,
-  Pressable,
   ScrollView,
   StyleSheet,
   Text,
@@ -11,12 +8,12 @@ import {
   View,
 } from 'react-native';
 import Svg, { Path, Circle, Line, Defs, LinearGradient as SvgLinearGradient, Stop } from 'react-native-svg';
-import { LinearGradient } from 'expo-linear-gradient';
 import { Feather } from '@expo/vector-icons';
 import * as Application from 'expo-application';
 import { safeAsyncStorage } from '@/utils/safeAsyncStorage';
 import { useColors } from '@/hooks/useColors';
 import { useColorScheme } from '@/hooks/use-color-scheme';
+import { ScoopedBottomSheet } from '@/components/ui/ScoopedBottomSheet';
 import { type ApplicationWithDetails } from '@/context/DBContext';
 import { calcBuyValue, calcNetProfit, calcProfitLoss, calcSaleValue } from '@/utils/calculations';
 import { formatCurrency } from '@/utils/formatters';
@@ -624,12 +621,9 @@ export function PerformanceChart({ applications }: Props) {
       {!hasData && filterMode !== 'weekly' && filterMode !== 'custom_date' ? (
         /* Empty state */
         <View style={styles.empty}>
-          <View style={[styles.emptyIcon, { backgroundColor: colors.surface }]}>
-            <Feather name="bar-chart-2" size={22} color={colors.mutedForeground} />
-          </View>
-          <Text style={[styles.emptyTitle, { color: colors.foreground }]}>No data yet</Text>
+          <Text style={[styles.emptyTitle, { color: colors.foreground }]}>No performance data yet</Text>
           <Text style={[styles.emptySub, { color: colors.mutedForeground }]}>
-            Performance appears once you mark applications as Sold
+            Appears once applications are marked as Sold
           </Text>
         </View>
       ) : (
@@ -849,71 +843,66 @@ export function PerformanceChart({ applications }: Props) {
         </>
       )}
 
-      {/* Top-Right Header Period Dropdown Centered Modal */}
-      <Modal visible={showHeaderDropdown} transparent animationType="fade" onRequestClose={() => setShowHeaderDropdown(false)}>
-        <Pressable style={styles.centerModalOverlay} onPress={() => setShowHeaderDropdown(false)}>
-          <Pressable style={[styles.pickerModalCard, { backgroundColor: colors.card, borderColor: colors.border }]} onPress={() => {}}>
-            <View style={[styles.pickerModalHeader, { borderBottomColor: colors.border }]}>
-              <Text style={[styles.sheetTitle, { color: colors.foreground }]}>
-                Select Period or Financial Year
-              </Text>
-              <TouchableOpacity onPress={() => setShowHeaderDropdown(false)} style={styles.closeBtn} hitSlop={8}>
-                <Feather name="x" size={18} color={colors.mutedForeground} />
-              </TouchableOpacity>
-            </View>
+      {/* Period Selector Bottom Sheet */}
+      <ScoopedBottomSheet
+        visible={showHeaderDropdown}
+        onClose={() => setShowHeaderDropdown(false)}
+        maxHeight="70%"
+      >
+        <View style={styles.sheetHeader}>
+          <Text style={[styles.sheetTitle, { color: colors.foreground }]}>
+            Time Period
+          </Text>
+        </View>
 
-            <ScrollView keyboardShouldPersistTaps="handled" style={{ maxHeight: 380 }}>
-              {dropdownOptions.map((opt, idx) => {
-                const isSelected = selectedLabel ? selectedLabel === opt.label : idx === 0;
+        <ScrollView
+          keyboardShouldPersistTaps="handled"
+          style={{ flexShrink: 1, flexGrow: 0, maxHeight: 360 }}
+          contentContainerStyle={{ paddingBottom: 18 }}
+          showsVerticalScrollIndicator={false}
+        >
+          {dropdownOptions.map((opt, idx) => {
+            const isSelected = selectedLabel ? selectedLabel === opt.label : idx === 0;
+            const isLast = idx === dropdownOptions.length - 1;
 
-                return (
-                  <TouchableOpacity
-                    key={opt.id}
-                    onPress={() => {
-                      setShowHeaderDropdown(false);
-                      setFilterMode(opt.mode);
-                      setSelectedRefDate(opt.refDate);
-                      setSelectedLabel(opt.label);
-                      setSelectedIdx(null);
-                    }}
+            return (
+              <TouchableOpacity
+                key={opt.id}
+                onPress={() => {
+                  setShowHeaderDropdown(false);
+                  setFilterMode(opt.mode);
+                  setSelectedRefDate(opt.refDate);
+                  setSelectedLabel(opt.label);
+                  setSelectedIdx(null);
+                }}
+                style={[
+                  styles.modalOption,
+                  !isLast && { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
+                ]}
+                activeOpacity={0.72}
+              >
+                <View style={{ flex: 1, paddingRight: 12 }}>
+                  <Text
                     style={[
-                      styles.modalOption,
+                      styles.modalOptionTitle,
                       {
-                        borderBottomColor: colors.border,
-                        backgroundColor: isSelected ? (isDark ? colors.surfaceElevated : '#F1F5F9') : 'transparent',
+                        color: colors.foreground,
+                        fontFamily: isSelected ? 'GoogleSansFlex_600SemiBold' : 'GoogleSansFlex_500Medium',
                       },
                     ]}
                   >
-                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, flex: 1 }}>
-                      <View
-                        style={[
-                          styles.modalOptionIcon,
-                          { backgroundColor: isSelected ? (isDark ? colors.surfaceElevated : '#E2E8F0') : colors.surface },
-                        ]}
-                      >
-                        <Feather
-                          name={opt.mode === 'weekly' ? 'calendar' : opt.mode === 'monthly' ? 'bar-chart-2' : 'trending-up'}
-                          size={16}
-                          color={colors.foreground}
-                        />
-                      </View>
-                      <View style={{ flex: 1 }}>
-                        <Text style={[styles.modalOptionTitle, { color: colors.foreground }]}>
-                          {opt.label}
-                        </Text>
-                        <Text style={[styles.modalOptionSub, { color: colors.mutedForeground }]}>
-                          {opt.sub}
-                        </Text>
-                      </View>
-                    </View>
-                    {isSelected && <Feather name="check" size={18} color={colors.foreground} />}
-                  </TouchableOpacity>
-                );
-              })}
-            </ScrollView>
-          </Pressable>
-        </Pressable>
-      </Modal>
+                    {opt.label}
+                  </Text>
+                  <Text style={[styles.modalOptionSub, { color: colors.mutedForeground }]}>
+                    {opt.sub}
+                  </Text>
+                </View>
+                {isSelected && <Feather name="check" size={17} color={colors.foreground} />}
+              </TouchableOpacity>
+            );
+          })}
+        </ScrollView>
+      </ScoopedBottomSheet>
     </View>
   );
 }
@@ -926,7 +915,7 @@ const styles = StyleSheet.create({
     marginBottom: 20,
     borderRadius: 16,
     borderWidth: 1,
-    paddingTop: 18,
+    paddingTop: 16,
     paddingBottom: 10,
     overflow: 'hidden',
   },
@@ -942,15 +931,15 @@ const styles = StyleSheet.create({
   headerDropdownBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 12,
+    gap: 5,
+    paddingHorizontal: 10,
     paddingVertical: 5,
     borderRadius: 9999,
     borderWidth: 1,
   },
   headerDropdownText: {
     fontSize: 12,
-    fontFamily: 'GoogleSansFlex_600SemiBold',
+    fontFamily: 'GoogleSansFlex_500Medium',
   },
   eyebrow: {
     fontSize: 10,
@@ -960,9 +949,9 @@ const styles = StyleSheet.create({
     marginBottom: 2,
   },
   title: {
-    fontSize: 18,
-    fontFamily: 'GoogleSansFlex_700Bold',
-    letterSpacing: -0.3,
+    fontSize: 17,
+    fontFamily: 'GoogleSansFlex_600SemiBold',
+    letterSpacing: -0.2,
   },
   tabsRow: {
     paddingHorizontal: 18,
@@ -1102,68 +1091,30 @@ const styles = StyleSheet.create({
   },
 
   // Empty
-  empty: { alignItems: 'center', paddingVertical: 32, paddingHorizontal: 24, gap: 8 },
-  emptyIcon: { width: 50, height: 50, borderRadius: 25, alignItems: 'center', justifyContent: 'center', marginBottom: 4 },
-  emptyTitle: { fontSize: 15, fontFamily: 'GoogleSansFlex_700Bold', letterSpacing: -0.3 },
-  emptySub: { fontSize: 12, fontFamily: 'GoogleSansFlex_400Regular', textAlign: 'center', lineHeight: 18 },
+  empty: { alignItems: 'center', paddingVertical: 24, paddingHorizontal: 24, gap: 4 },
+  emptyTitle: { fontSize: 14.5, fontFamily: 'GoogleSansFlex_600SemiBold', letterSpacing: -0.2 },
+  emptySub: { fontSize: 12.5, fontFamily: 'GoogleSansFlex_400Regular', textAlign: 'center', lineHeight: 18 },
 
-  // Centered Dropdown Modal
-  centerModalOverlay: {
-    flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.55)',
-    justifyContent: 'center',
-    alignItems: 'center',
-    padding: 20,
-  },
-  pickerModalCard: {
-    width: '92%',
-    maxWidth: 400,
-    borderRadius: 22,
-    borderWidth: 1,
-    overflow: 'hidden',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.12,
-    shadowRadius: 12,
-    elevation: 6,
-  },
-  pickerModalHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 18,
-    paddingVertical: 14,
-    borderBottomWidth: 1,
+  // Period Picker Sheet
+  sheetHeader: {
+    paddingHorizontal: 20,
+    paddingTop: 2,
+    paddingBottom: 10,
   },
   sheetTitle: {
-    fontSize: 16,
-    fontFamily: 'GoogleSansFlex_700Bold',
+    fontSize: 18,
+    fontFamily: 'GoogleSansFlex_600SemiBold',
     letterSpacing: -0.3,
-  },
-  closeBtn: {
-    minWidth: 36,
-    minHeight: 36,
-    alignItems: 'center',
-    justifyContent: 'center',
   },
   modalOption: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingVertical: 14,
+    paddingVertical: 13,
     paddingHorizontal: 20,
-    borderBottomWidth: 0.5,
-  },
-  modalOptionIcon: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    alignItems: 'center',
-    justifyContent: 'center',
   },
   modalOptionTitle: {
     fontSize: 15,
-    fontFamily: 'GoogleSansFlex_700Bold',
   },
   modalOptionSub: {
     fontSize: 12,

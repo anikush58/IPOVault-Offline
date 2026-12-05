@@ -9,7 +9,7 @@ export const APPLICATION_TABS: { key: TabKey; label: string; flex: number }[] = 
 ];
 
 export function isAppliedStatus(status: string): boolean {
-  return status === 'Applied' || status === 'Mandate Approved';
+  return status === 'Applied';
 }
 
 export function isAllottedStatus(status: string): boolean {

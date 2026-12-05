@@ -1,6 +1,13 @@
 import React from 'react';
-import { StyleSheet, Text, Pressable, StyleProp, ViewStyle, TextStyle } from 'react-native';
-import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
+import { StyleSheet, Text, View, Pressable, StyleProp, ViewStyle, TextStyle } from 'react-native';
+import Animated, {
+  useAnimatedStyle,
+  useSharedValue,
+  withSpring,
+  interpolate,
+  Extrapolation,
+  SharedValue,
+} from 'react-native-reanimated';
 import { LinearGradient } from 'expo-linear-gradient';
 import * as Haptics from 'expo-haptics';
 import { FIGMA_CTA_GRADIENT_COLORS } from '@/components/ui/PrimaryCTAButton';
@@ -14,6 +21,9 @@ export interface PrimaryButtonProps {
   style?: StyleProp<ViewStyle>;
   textStyle?: StyleProp<TextStyle>;
   testID?: string;
+  morphLabel?: string;
+  morphProgress?: SharedValue<number>;
+  accessibilityLabel?: string;
 }
 
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
@@ -27,14 +37,48 @@ export function PrimaryButton({
   style,
   textStyle,
   testID,
+  morphLabel,
+  morphProgress,
+  accessibilityLabel,
 }: PrimaryButtonProps) {
   const scale = useSharedValue(1);
+  const fallbackProgress = useSharedValue(0);
+  const progress = morphProgress ?? fallbackProgress;
+  const hasMorph = Boolean(morphLabel && morphProgress);
 
   const animatedStyle = useAnimatedStyle(() => {
     return {
       transform: [{ scale: scale.value }],
     };
   });
+
+  const primaryLabelAnimStyle = useAnimatedStyle(() => {
+    if (!hasMorph) {
+      return { opacity: 1 };
+    }
+    const p = progress.value;
+    return {
+      opacity: interpolate(p, [0, 0.38], [1, 0], Extrapolation.CLAMP),
+      transform: [
+        { translateY: interpolate(p, [0, 0.38], [0, -8], Extrapolation.CLAMP) },
+        { scale: interpolate(p, [0, 0.38], [1, 0.92], Extrapolation.CLAMP) },
+      ],
+    };
+  }, [hasMorph]);
+
+  const secondaryLabelAnimStyle = useAnimatedStyle(() => {
+    if (!hasMorph) {
+      return { opacity: 0 };
+    }
+    const p = progress.value;
+    return {
+      opacity: interpolate(p, [0.32, 0.85], [0, 1], Extrapolation.CLAMP),
+      transform: [
+        { translateY: interpolate(p, [0.32, 0.85], [8, 0], Extrapolation.CLAMP) },
+        { scale: interpolate(p, [0.32, 0.85], [0.94, 1], Extrapolation.CLAMP) },
+      ],
+    };
+  }, [hasMorph]);
 
   const handlePressIn = () => {
     scale.value = withSpring(0.97, { damping: 15, stiffness: 200 });
@@ -87,7 +131,7 @@ export function PrimaryButton({
         animatedStyle,
       ]}
       accessibilityRole="button"
-      accessibilityLabel={label}
+      accessibilityLabel={accessibilityLabel ?? label}
     >
       {!isOutline && (
         <LinearGradient
@@ -98,14 +142,39 @@ export function PrimaryButton({
           pointerEvents="none"
         />
       )}
-      <Text
-        style={[styles.buttonText, { color: btnTxt }, textStyle]}
-        numberOfLines={1}
-        adjustsFontSizeToFit
-        minimumFontScale={0.8}
-      >
-        {label}
-      </Text>
+      {hasMorph ? (
+        <>
+          <View style={styles.morphLabelLayer} pointerEvents="none">
+            <Animated.Text
+              style={[styles.buttonText, { color: btnTxt }, textStyle, primaryLabelAnimStyle]}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.8}
+            >
+              {label}
+            </Animated.Text>
+          </View>
+          <View style={styles.morphLabelLayer} pointerEvents="none">
+            <Animated.Text
+              style={[styles.buttonText, { color: btnTxt }, textStyle, secondaryLabelAnimStyle]}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.8}
+            >
+              {morphLabel}
+            </Animated.Text>
+          </View>
+        </>
+      ) : (
+        <Text
+          style={[styles.buttonText, { color: btnTxt }, textStyle]}
+          numberOfLines={1}
+          adjustsFontSizeToFit
+          minimumFontScale={0.8}
+        >
+          {label}
+        </Text>
+      )}
     </AnimatedPressable>
   );
 }
@@ -114,6 +183,12 @@ const styles = StyleSheet.create({
   button: {
     height: 48,
     borderRadius: 9999,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 20,
+  },
+  morphLabelLayer: {
+    ...StyleSheet.absoluteFillObject,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 20,

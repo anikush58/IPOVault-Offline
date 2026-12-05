@@ -34,6 +34,7 @@ import {
   SCHEDULED_KEYS_STORAGE_KEY,
   PUSH_TOKEN_CACHE_KEY_PREFIX,
   unregisterDevicePushTokenAsync,
+  runNotificationEngine,
 } from '../services/notifications/notificationEngine';
 import { safeAsyncStorage } from '../utils/safeAsyncStorage';
 
@@ -713,6 +714,130 @@ export async function runLocalNotificationEngineTestSuite() {
     assert(unregisterSuccess === true, 'Token Unregistered', 'Successfully unregisters token on logout');
     const clearedCache = await safeAsyncStorage.getItem(`${PUSH_TOKEN_CACHE_KEY_PREFIX}user-101`);
     assert(clearedCache === null, 'Cache Cleared', 'Removes user token cache on logout');
+  }
+
+  // --- SECTION 10: Allowed IPO Hub Scenarios Only (No GMP/Radar/ClosingSoon) ---
+  console.log('\n--- TEST 10: Allowed IPO Timeline Notifications & No GMP/Radar Alerts ---');
+  {
+    memoryStore.clear();
+    const insertedRows: any[] = [];
+    const mockDb = {
+      getAllAsync: async () => [],
+      getFirstAsync: async (_q: string, p: any[]) =>
+        insertedRows.find((r) => r.dedupe_key === p?.[0]) || null,
+      runAsync: async (q: string, p: any[]) => {
+        if (q.includes('INSERT INTO notifications')) {
+          insertedRows.push({
+            id: p[0],
+            type: p[1],
+            ipo_id: p[2],
+            title: p[4],
+            body: p[5],
+            dedupe_key: p[8],
+          });
+        }
+      },
+    } as any;
+
+    const mockExpo = {
+      AndroidImportance: { HIGH: 4 },
+      getPermissionsAsync: async () => ({ granted: true, status: 'granted' }),
+      setNotificationChannelAsync: async () => ({}),
+      scheduleNotificationAsync: async () => 'sched-1',
+    };
+    __setMockNotificationsModule(mockExpo);
+
+    const todayStr = new Date().toISOString().split('T')[0];
+    const tomorrowStr = new Date(Date.now() + 86400000).toISOString().split('T')[0];
+    const oldListingStr = new Date(Date.now() - 10 * 86400000).toISOString().split('T')[0];
+
+    await runNotificationEngine(mockDb, [
+      {
+        id: 'ipo-gmp-ignored',
+        ipo_name: 'GMP Ignored Ltd',
+        company_name: 'GMP Ignored Ltd',
+        lifecycle_status: 'OPEN',
+        open_date: '2020-01-01',
+        close_date: tomorrowStr, // Previously triggered Closing Soon
+        gmp_amount: 120,
+        gmp_percent: 45,
+      } as any,
+      {
+        id: 'ipo-allot-expected-today',
+        ipo_name: 'Allot Expected Ltd',
+        company_name: 'Allot Expected Ltd',
+        lifecycle_status: 'ALLOTMENT_PENDING',
+        allotment_date: todayStr,
+      } as any,
+      {
+        id: 'ipo-lists-today',
+        ipo_name: 'Lists Today Ltd',
+        company_name: 'Lists Today Ltd',
+        lifecycle_status: 'LISTING_PENDING',
+        listing_date: todayStr,
+      } as any,
+      {
+        id: 'ipo-listed-price-now',
+        ipo_name: 'Listed Gains Ltd',
+        company_name: 'Listed Gains Ltd',
+        lifecycle_status: 'LISTED',
+        listing_date: todayStr,
+        price_band_max: 200,
+        listing_price: 250,
+      } as any,
+      {
+        id: 'ipo-old-listed-ignored',
+        ipo_name: 'Old Listed Ltd',
+        company_name: 'Old Listed Ltd',
+        lifecycle_status: 'LISTED',
+        listing_date: oldListingStr,
+        price_band_max: 100,
+        listing_price: 150,
+      } as any,
+    ]);
+
+    assert(
+      !insertedRows.some((r) => r.type === 'GMP_CHANGE' || r.type === 'RADAR_UPGRADE' || r.type === 'IPO_CLOSING_SOON'),
+      'No GMP/Radar/ClosingSoon',
+      'Does not generate GMP_CHANGE, RADAR_UPGRADE, or IPO_CLOSING_SOON notifications'
+    );
+    assert(
+      insertedRows.some((r) => r.type === 'IPO_ALLOTMENT_EXPECTED' && r.ipo_id === 'ipo-allot-expected-today'),
+      'Allotment Expected Today Emitted',
+      'Emits IPO_ALLOTMENT_EXPECTED on allotment date when allotment is pending'
+    );
+    assert(
+      insertedRows.some((r) => r.type === 'IPO_LISTING_TODAY' && r.ipo_id === 'ipo-lists-today'),
+      'Listing Today Emitted',
+      'Emits IPO_LISTING_TODAY on listing date when listing_price is absent'
+    );
+    assert(
+      insertedRows.some(
+        (r) =>
+          r.type === 'IPO_LISTED_PRICE' &&
+          r.ipo_id === 'ipo-listed-price-now' &&
+          r.title.includes('Listed at ₹250') &&
+          r.body.includes('+25%'),
+      ),
+      'Listed Price & % Emitted',
+      'Emits IPO_LISTED_PRICE with listing price and % gain for recent listing'
+    );
+    assert(
+      !insertedRows.some((r) => r.ipo_id === 'ipo-old-listed-ignored'),
+      'Old Listing Ignored',
+      'Does not flood notifications for old historical listed IPOs'
+    );
+
+    const allotExpRoute = resolveNotificationRoute({ type: 'IPO_ALLOTMENT_EXPECTED', ipoId: 'ipo-allot-expected-today' });
+    const listRoute = resolveNotificationRoute({ type: 'IPO_LISTING_TODAY', ipoId: 'ipo-lists-today' });
+    const priceRoute = resolveNotificationRoute({ type: 'IPO_LISTED_PRICE', ipoId: 'ipo-listed-price-now' });
+    assert(
+      allotExpRoute.pathname === '/allotment-checker' &&
+      listRoute.pathname === '/ipo-details' &&
+      priceRoute.pathname === '/ipo-details',
+      'Listing & Allotment Expected Routes',
+      'Routes IPO_ALLOTMENT_EXPECTED to /allotment-checker and listing alerts to /ipo-details'
+    );
   }
 
   console.log('\n====================================================');

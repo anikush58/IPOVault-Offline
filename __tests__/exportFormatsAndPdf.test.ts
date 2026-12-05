@@ -133,6 +133,8 @@ async function run() {
 
   assert(html.includes('IPOVault Portfolio Report'), 'Portfolio PDF HTML renders report heading');
   assert(html.includes('This Year'), 'Portfolio PDF HTML includes period label');
+  assert(html.includes('data:image/png;base64,'), 'Portfolio PDF HTML embeds the IPOVault brand logo');
+  assert(html.includes('<tfoot>') && html.includes('Total (1 entry)'), 'Portfolio PDF HTML includes table totals footer');
   assert(html.includes('&lt;Script&gt;') && !html.includes('<Script>'), 'Portfolio PDF HTML escapes HTML characters');
   assert(html.includes('Nova Labs'), 'Portfolio PDF HTML includes active holdings table');
 

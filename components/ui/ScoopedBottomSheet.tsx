@@ -12,7 +12,6 @@ import {
 } from 'react-native';
 import { Icon } from '@/components/ui/Icon';
 import { BlurView } from 'expo-blur';
-import Svg, { Path } from 'react-native-svg';
 import * as Haptics from 'expo-haptics';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useColors } from '@/hooks/useColors';
@@ -30,25 +29,10 @@ interface ScoopedBottomSheetProps {
   overlay?: React.ReactNode;
 }
 
-const R = 32; // Top corner radius
-const SCOOP_W = 60; // Scoop half-width
-const SCOOP_D = 28; // Scoop depth
-
-function getScoopedPath(w: number, h: number): string {
-  if (w <= 0 || h <= 0) return '';
-  const cx = w / 2;
-
-  return `M 0 ${h}
-    L 0 ${R}
-    A ${R} ${R} 0 0 1 ${R} 0
-    L ${cx - SCOOP_W} 0
-    C ${cx - 38} 0, ${cx - 32} ${SCOOP_D}, ${cx} ${SCOOP_D}
-    C ${cx + 32} ${SCOOP_D}, ${cx + 38} 0, ${cx + SCOOP_W} 0
-    L ${w - R} 0
-    A ${R} ${R} 0 0 1 ${w} ${R}
-    L ${w} ${h}
-    Z`;
-}
+const SHEET_SIDE_SPACING = 10;
+const SHEET_RADIUS = 26;
+const CLOSE_BUTTON_SIZE = 44;
+const CLOSE_BUTTON_GAP = 20;
 
 export function ScoopedBottomSheet({
   visible,
@@ -65,27 +49,30 @@ export function ScoopedBottomSheet({
   const insets = useSafeAreaInsets();
   const { resolvedScheme } = useTheme();
   const isDark = resolvedScheme === 'dark';
-  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
+  const { height: windowHeight } = useWindowDimensions();
 
   const isAuto = autoHeight ?? (height === undefined);
 
-  // Initialize with synchronous window dimensions so sheet is NEVER 0x0 / transparent on frame 0 or during lag
-  const [measuredWidth, setMeasuredWidth] = useState(0);
-  const [measuredHeight, setMeasuredHeight] = useState(0);
+  const [, setMeasuredWidth] = useState(0);
+  const [, setMeasuredHeight] = useState(0);
+
+  const topClearance = Math.max(insets.top, 16) + (showCloseButton ? CLOSE_BUTTON_SIZE + CLOSE_BUTTON_GAP + 8 : 12);
+  const maxAvailableSheetHeight = Math.max(240, windowHeight - topClearance);
+  const innerBottomPad = Platform.OS === 'web' ? 0 : Math.max(insets.bottom - 12, 0);
 
   const resolvedTargetHeight = React.useMemo(() => {
     const raw = height ?? maxHeight;
+    let target = Math.round(windowHeight * 0.9);
     if (typeof raw === 'number') {
-      return raw;
-    }
-    if (typeof raw === 'string' && raw.endsWith('%')) {
+      target = raw;
+    } else if (typeof raw === 'string' && raw.endsWith('%')) {
       const pct = parseFloat(raw) / 100;
       if (!isNaN(pct) && pct > 0) {
-        return Math.round(windowHeight * pct);
+        target = Math.round(windowHeight * pct);
       }
     }
-    return Math.round(windowHeight * 0.9);
-  }, [height, maxHeight, windowHeight]);
+    return Math.min(target, maxAvailableSheetHeight);
+  }, [height, maxHeight, windowHeight, maxAvailableSheetHeight]);
 
   const handleClose = React.useCallback(() => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
@@ -99,14 +86,6 @@ export function ScoopedBottomSheet({
       setMeasuredHeight(0);
     }
   }, [visible]);
-
-  const effectiveWidth = measuredWidth > 0 ? measuredWidth : windowWidth;
-  const effectiveHeight =
-    isAuto && measuredHeight > 0
-      ? measuredHeight
-      : (isAuto ? Math.min(resolvedTargetHeight, 480) : resolvedTargetHeight);
-
-  const bottomPad = Platform.OS === 'web' ? 20 : Math.max(insets.bottom, 24);
 
   return (
     <Modal
@@ -134,9 +113,37 @@ export function ScoopedBottomSheet({
 
         <KeyboardAvoidingView
           behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-          style={styles.keyboardAvoid}
+          style={[
+            styles.keyboardAvoid,
+            {
+              paddingHorizontal: SHEET_SIDE_SPACING,
+            },
+          ]}
           pointerEvents="box-none"
         >
+          {/* Centered Cross Icon 20px above the floating sheet */}
+          {showCloseButton && (
+            <View style={styles.closeBtnWrapper} pointerEvents="box-none">
+              <TouchableOpacity
+                onPress={handleClose}
+                activeOpacity={0.82}
+                hitSlop={8}
+                accessibilityLabel="Close"
+                accessibilityRole="button"
+                style={[
+                  styles.closeCircleBtn,
+                  {
+                    backgroundColor: isDark ? colors.card : '#FFFFFF',
+                    borderColor: colors.border,
+                  },
+                ]}
+              >
+                <Icon name="x" size={20} color={colors.foreground} strokeWidth={2.1} />
+              </TouchableOpacity>
+            </View>
+          )}
+
+          {/* Floating Bottom Sheet Card */}
           <View
             onLayout={(e) => {
               const { width, height: h } = e.nativeEvent.layout;
@@ -147,62 +154,18 @@ export function ScoopedBottomSheet({
             }}
             style={[
               styles.sheetContainer,
+              {
+                backgroundColor: colors.background,
+                borderColor: colors.border,
+                paddingBottom: innerBottomPad,
+              },
               isAuto
-                ? { maxHeight: resolvedTargetHeight, paddingBottom: bottomPad }
-                : { height: resolvedTargetHeight, maxHeight: resolvedTargetHeight, paddingBottom: bottomPad },
+                ? { maxHeight: resolvedTargetHeight }
+                : { height: resolvedTargetHeight, maxHeight: resolvedTargetHeight },
               style,
             ]}
           >
-            {/* Solid Opaque Base Background (guarantees sheet body is NEVER transparent even if SVG lags or during UI thread congestion) */}
-            <View
-              style={[
-                StyleSheet.absoluteFill,
-                {
-                  backgroundColor: colors.background,
-                  borderTopLeftRadius: R,
-                  borderTopRightRadius: R,
-                  top: SCOOP_D,
-                },
-              ]}
-              pointerEvents="none"
-            />
-
-            {/* Scooped SVG Background with top cutout */}
-            <Svg
-              width={effectiveWidth}
-              height={effectiveHeight}
-              style={StyleSheet.absoluteFill}
-              pointerEvents="none"
-            >
-              <Path
-                d={getScoopedPath(effectiveWidth, effectiveHeight)}
-                fill={colors.background}
-                stroke={colors.border}
-                strokeWidth={1}
-              />
-            </Svg>
-
-            {/* Floating Scooped Close Cross Button */}
-            {showCloseButton && (
-              <View style={styles.closeBtnWrapper} pointerEvents="box-none">
-                <TouchableOpacity
-                  onPress={handleClose}
-                  activeOpacity={0.8}
-                  hitSlop={8}
-                  style={[
-                    styles.closeCircleBtn,
-                    {
-                      backgroundColor: isDark ? colors.card : '#FFFFFF',
-                      borderColor: colors.border,
-                    },
-                  ]}
-                >
-                  <Icon name="x" size={21} color={colors.foreground} strokeWidth={2} />
-                </TouchableOpacity>
-              </View>
-            )}
-
-            {/* Sheet Content (Flex-bounded to never overflow the bottom sheet or push CTAs off-screen) */}
+            {/* Sheet Content (Flex-bounded to never overflow or push CTAs off-screen) */}
             <View style={[styles.contentContainer, isAuto ? { flex: 0, flexShrink: 1 } : null]}>
               {children}
             </View>
@@ -225,42 +188,41 @@ const styles = StyleSheet.create({
     justifyContent: 'flex-end',
     maxHeight: '100%',
   },
-  sheetContainer: {
-    width: '100%',
-    position: 'relative',
-    overflow: 'visible',
-    backgroundColor: 'transparent',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: -4 },
-    shadowOpacity: 0.12,
-    shadowRadius: 12,
-    elevation: 8,
-    display: 'flex',
-    flexDirection: 'column',
-  },
   closeBtnWrapper: {
-    position: 'absolute',
-    top: -35,
-    left: 0,
-    right: 0,
     alignItems: 'center',
+    marginBottom: CLOSE_BUTTON_GAP,
     zIndex: 20,
   },
   closeCircleBtn: {
-    width: 46,
-    height: 46,
-    borderRadius: 23,
+    width: CLOSE_BUTTON_SIZE,
+    height: CLOSE_BUTTON_SIZE,
+    borderRadius: CLOSE_BUTTON_SIZE / 2,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
     shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.12,
-    shadowRadius: 4,
-    elevation: 4,
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.14,
+    shadowRadius: 6,
+    elevation: 5,
+  },
+  sheetContainer: {
+    width: '100%',
+    borderTopLeftRadius: SHEET_RADIUS,
+    borderTopRightRadius: SHEET_RADIUS,
+    borderWidth: 1,
+    borderBottomWidth: 0,
+    overflow: 'hidden',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: -4 },
+    shadowOpacity: 0.14,
+    shadowRadius: 14,
+    elevation: 10,
+    display: 'flex',
+    flexDirection: 'column',
   },
   contentContainer: {
-    paddingTop: 38,
+    paddingTop: 18,
     width: '100%',
     flex: 1,
     minHeight: 0,

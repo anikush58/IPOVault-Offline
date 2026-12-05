@@ -14,14 +14,14 @@ import {
   View,
 } from 'react-native';
 import { Feather } from '@expo/vector-icons';
-import { LinearGradient } from 'expo-linear-gradient';
-import { BlurView } from 'expo-blur';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as Sharing from 'expo-sharing';
 import * as Haptics from 'expo-haptics';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { useColors } from '@/hooks/useColors';
+import { useResponsiveDimensions } from '@/hooks/useResponsiveDimensions';
+import { getIpoCardLogoMetrics } from '@/utils/responsive';
 import { useTheme } from '@/context/ThemeContext';
 import { useDialog } from '@/context/DialogContext';
 import { useAppExperience } from '@/context/AppExperienceContext';
@@ -43,36 +43,17 @@ type TabType = 'profits' | 'holding' | 'charges';
 
 const AnimatedSectionList = Animated.createAnimatedComponent(SectionList as any);
 
-const AVATAR_PALETTES: [string, string][] = [
-  ['#8B5CF6', '#6D28D9'], // Purple
-  ['#10B981', '#047857'], // Emerald
-  ['#3B82F6', '#1D4ED8'], // Blue
-  ['#F59E0B', '#B45309'], // Amber
-  ['#EC4899', '#BE185D'], // Pink
-  ['#6366F1', '#4338CA'], // Indigo
-  ['#14B8A6', '#0F766E'], // Teal
-  ['#F43F5E', '#BE123C'], // Rose
-];
-
-function getAvatarGradient(name: string): [string, string] {
-  let hash = 0;
-  for (let i = 0; i < name.length; i++) {
-    hash = name.charCodeAt(i) + ((hash << 5) - hash);
-  }
-  const index = Math.abs(hash) % AVATAR_PALETTES.length;
-  return AVATAR_PALETTES[index];
-}
-
 function CompanyAvatar({
   ipoName,
   logoUrl,
-  isDark,
 }: {
   ipoName: string;
   logoUrl?: string | null;
-  isDark: boolean;
 }) {
+  const colors = useColors();
   const [imgError, setImgError] = useState(false);
+  const { card } = useResponsiveDimensions();
+  const logoMetrics = getIpoCardLogoMetrics(card.logoSize);
   const initials = (ipoName || 'IPO')
     .replace(/[^a-zA-Z0-9\s]/g, '')
     .split(' ')
@@ -80,35 +61,38 @@ function CompanyAvatar({
     .map((w) => w[0])
     .join('')
     .toUpperCase() || 'IPO';
-  const grad = getAvatarGradient(ipoName || 'IPO');
   const resolvedLogo = getResolvedLogoUrl(logoUrl, undefined, ipoName);
+  const hasImage = Boolean(resolvedLogo && !imgError);
 
   return (
     <View
       style={[
         styles.avatarWrap,
         {
-          backgroundColor: '#FFFFFF',
-          borderColor: isDark ? '#334155' : '#E5E7EB',
+          width: logoMetrics.size,
+          height: logoMetrics.size,
+          borderRadius: logoMetrics.radius,
+          backgroundColor: hasImage ? '#FFFFFF' : colors.surface,
+          borderColor: colors.border,
         },
       ]}
     >
-      {resolvedLogo && !imgError ? (
+      {hasImage ? (
         <Image
-          source={{ uri: resolvedLogo }}
+          source={{ uri: resolvedLogo! }}
           style={styles.avatarImage}
           resizeMode="contain"
           onError={() => setImgError(true)}
         />
       ) : (
-        <LinearGradient
-          colors={grad}
-          start={{ x: 0, y: 0 }}
-          end={{ x: 1, y: 1 }}
-          style={styles.avatarCircle}
+        <Text
+          style={[
+            styles.avatarText,
+            { fontSize: logoMetrics.avatarFontSize, color: colors.foreground },
+          ]}
         >
-          <Text style={styles.avatarText}>{initials}</Text>
-        </LinearGradient>
+          {initials}
+        </Text>
       )}
     </View>
   );
@@ -598,13 +582,13 @@ function PortfolioReportScreenContent() {
           <View>
             {/* Active filter chip bar */}
             {hasFilter && (
-              <View style={[styles.filterBar, { backgroundColor: colors.primary + '15', borderColor: colors.primary + '30' }]}>
-                <Feather name="filter" size={12} color={colors.primary} />
-                <Text style={[styles.filterBarText, { color: colors.primary }]} numberOfLines={1}>
+              <View style={[styles.filterBar, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+                <Feather name="filter" size={12} color={colors.mutedForeground} />
+                <Text style={[styles.filterBarText, { color: colors.foreground }]} numberOfLines={1}>
                   {filterChipLabel}
                 </Text>
                 <TouchableOpacity onPress={() => { setFilterUserIds([]); setFilterIpoNames([]); setFilterYear(null); }} hitSlop={8}>
-                  <Feather name="x" size={14} color={colors.primary} />
+                  <Feather name="x" size={14} color={colors.mutedForeground} />
                 </TouchableOpacity>
               </View>
             )}
@@ -668,13 +652,12 @@ function PortfolioReportScreenContent() {
                 },
               ]}
             >
-              {/* Top Header Row: Avatar + Title & Subtitle on Left, Badges on Right */}
+              {/* Top Header Row: Avatar + Title & Subtitle on Left, Status on Right */}
               <View style={styles.cardHeaderRow}>
                 <View style={styles.headerLeftWrap}>
                   <CompanyAvatar
                     ipoName={item.ipo_name || 'IPO'}
                     logoUrl={logoUrl}
-                    isDark={isDark}
                   />
 
                   <View style={styles.titleWrap}>
@@ -685,51 +668,44 @@ function PortfolioReportScreenContent() {
                       {item.ipo_name || 'IPO Application'}
                     </Text>
                     <Text
-                      style={[styles.subtitleText, { color: isDark ? '#94A3B8' : '#64748B' }]}
+                      style={[styles.subtitleText, { color: colors.mutedForeground }]}
                       numberOfLines={1}
                     >
-                      {item.user_name} • {issueTypeLabel} • {item.quantity} Qty
+                      {item.user_name} · {issueTypeLabel} · {item.quantity} Qty
                     </Text>
                   </View>
                 </View>
 
-                {/* Right Status Badge */}
-                <View style={styles.badgesRow}>
+                {/* Subtle Status Indicator */}
+                <View style={styles.statusIndicator}>
                   <View
                     style={[
-                      styles.statusPill,
-                      item.status === 'Sold'
-                        ? {
-                            backgroundColor: isDark ? 'rgba(16, 185, 129, 0.16)' : '#ECFDF5',
-                            borderColor: isDark ? 'rgba(52, 211, 153, 0.35)' : '#A7F3D0',
-                          }
-                        : item.status === 'Holding'
-                        ? {
-                            backgroundColor: isDark ? 'rgba(99, 102, 241, 0.16)' : '#EEF2FF',
-                            borderColor: isDark ? 'rgba(129, 140, 248, 0.35)' : '#C7D2FE',
-                          }
-                        : {
-                            backgroundColor: isDark ? 'rgba(245, 158, 11, 0.16)' : '#FFFBEB',
-                            borderColor: isDark ? 'rgba(251, 191, 36, 0.35)' : '#FDE68A',
-                          },
+                      styles.statusDot,
+                      {
+                        backgroundColor:
+                          item.status === 'Sold'
+                            ? colors.positive
+                            : item.status === 'Holding'
+                            ? colors.mutedForeground
+                            : colors.amber,
+                      },
+                    ]}
+                  />
+                  <Text
+                    style={[
+                      styles.statusText,
+                      {
+                        color:
+                          item.status === 'Sold'
+                            ? colors.positive
+                            : item.status === 'Holding'
+                            ? colors.secondaryForeground
+                            : colors.amber,
+                      },
                     ]}
                   >
-                    <Text
-                      style={[
-                        styles.statusText,
-                        {
-                          color:
-                            item.status === 'Sold'
-                              ? (isDark ? '#34D399' : '#059669')
-                              : item.status === 'Holding'
-                              ? (isDark ? '#818CF8' : '#4F46E5')
-                              : (isDark ? '#FBBF24' : '#B45309'),
-                        },
-                      ]}
-                    >
-                      {item.status}
-                    </Text>
-                  </View>
+                    {item.status}
+                  </Text>
                 </View>
               </View>
 
@@ -745,7 +721,7 @@ function PortfolioReportScreenContent() {
                 {/* Row 1: Trade Details Grid (Buy Price | Sell / Est Price | Invested) */}
                 <View style={styles.dataRow}>
                   <View style={styles.dataColLeft}>
-                    <Text style={[styles.dataLabel, { color: isDark ? '#94A3B8' : '#64748B' }]}>
+                    <Text style={[styles.dataLabel, { color: colors.mutedForeground }]}>
                       {activeTab === 'holding' ? 'Issue Price' : 'Buy Price'}
                     </Text>
                     <Text style={[styles.dataVal, { color: colors.foreground }]} numberOfLines={1}>
@@ -754,7 +730,7 @@ function PortfolioReportScreenContent() {
                   </View>
 
                   <View style={styles.dataColCenter}>
-                    <Text style={[styles.dataLabel, { color: isDark ? '#94A3B8' : '#64748B' }]}>
+                    <Text style={[styles.dataLabel, { color: colors.mutedForeground }]}>
                       {activeTab === 'holding' ? 'Current Price' : 'Sell Price'}
                     </Text>
                     <Text
@@ -764,8 +740,8 @@ function PortfolioReportScreenContent() {
                           color:
                             item.sell_price != null
                               ? item.sell_price >= (item.buy_price || 0)
-                                ? '#10B981'
-                                : '#EF4444'
+                                ? colors.positive
+                                : colors.negative
                               : colors.mutedForeground,
                         },
                       ]}
@@ -778,7 +754,7 @@ function PortfolioReportScreenContent() {
                   </View>
 
                   <View style={styles.dataColRight}>
-                    <Text style={[styles.dataLabel, { color: isDark ? '#94A3B8' : '#64748B' }]}>
+                    <Text style={[styles.dataLabel, { color: colors.mutedForeground }]}>
                       Invested
                     </Text>
                     <Text style={[styles.dataVal, { color: colors.foreground }]} numberOfLines={1}>
@@ -791,7 +767,7 @@ function PortfolioReportScreenContent() {
                 <View
                   style={[
                     styles.innerDivider,
-                    { backgroundColor: isDark ? 'rgba(255,255,255,0.06)' : '#F1F5F9' },
+                    { backgroundColor: colors.border },
                   ]}
                 />
 
@@ -800,28 +776,28 @@ function PortfolioReportScreenContent() {
                   {activeTab === 'charges' ? (
                     <>
                       <View style={styles.dataColLeft}>
-                        <Text style={[styles.dataLabel, { color: isDark ? '#94A3B8' : '#64748B' }]}>
+                        <Text style={[styles.dataLabel, { color: colors.mutedForeground }]}>
                           Tax (STCG)
                         </Text>
-                        <Text style={[styles.dataVal, { color: '#EF4444' }]} numberOfLines={1}>
+                        <Text style={[styles.dataVal, { color: colors.negative }]} numberOfLines={1}>
                           {formatCurrency(tax)}
                         </Text>
                       </View>
 
                       <View style={styles.dataColCenter}>
-                        <Text style={[styles.dataLabel, { color: isDark ? '#94A3B8' : '#64748B' }]}>
+                        <Text style={[styles.dataLabel, { color: colors.mutedForeground }]}>
                           User Cut
                         </Text>
-                        <Text style={[styles.dataVal, { color: '#EF4444' }]} numberOfLines={1}>
+                        <Text style={[styles.dataVal, { color: colors.negative }]} numberOfLines={1}>
                           {formatCurrency(userCut)}
                         </Text>
                       </View>
 
                       <View style={styles.dataColRight}>
-                        <Text style={[styles.dataLabel, { color: isDark ? '#94A3B8' : '#64748B' }]}>
+                        <Text style={[styles.dataLabel, { color: colors.mutedForeground }]}>
                           Total Charges
                         </Text>
-                        <Text style={[styles.dataValHighlight, { color: '#EF4444' }]} numberOfLines={1}>
+                        <Text style={[styles.dataValHighlight, { color: colors.negative }]} numberOfLines={1}>
                           {formatCurrency(totalCharges)}
                         </Text>
                       </View>
@@ -829,7 +805,7 @@ function PortfolioReportScreenContent() {
                   ) : activeTab === 'holding' ? (
                     <>
                       <View style={styles.dataColLeft}>
-                        <Text style={[styles.dataLabel, { color: isDark ? '#94A3B8' : '#64748B' }]}>
+                        <Text style={[styles.dataLabel, { color: colors.mutedForeground }]}>
                           Gross P&amp;L
                         </Text>
                         <Text
@@ -844,7 +820,7 @@ function PortfolioReportScreenContent() {
                       </View>
 
                       <View style={styles.dataColCenter}>
-                        <Text style={[styles.dataLabel, { color: isDark ? '#94A3B8' : '#64748B' }]}>
+                        <Text style={[styles.dataLabel, { color: colors.mutedForeground }]}>
                           Est. Charges
                         </Text>
                         <Text style={[styles.dataVal, { color: colors.negative }]} numberOfLines={1}>
@@ -853,7 +829,7 @@ function PortfolioReportScreenContent() {
                       </View>
 
                       <View style={styles.dataColRight}>
-                        <Text style={[styles.dataLabel, { color: isDark ? '#94A3B8' : '#64748B' }]}>
+                        <Text style={[styles.dataLabel, { color: colors.mutedForeground }]}>
                           Net P&amp;L (Est)
                         </Text>
                         <Text
@@ -870,7 +846,7 @@ function PortfolioReportScreenContent() {
                   ) : (
                     <>
                       <View style={styles.dataColLeft}>
-                        <Text style={[styles.dataLabel, { color: isDark ? '#94A3B8' : '#64748B' }]}>
+                        <Text style={[styles.dataLabel, { color: colors.mutedForeground }]}>
                           Gross P&amp;L
                         </Text>
                         <Text
@@ -885,7 +861,7 @@ function PortfolioReportScreenContent() {
                       </View>
 
                       <View style={styles.dataColCenter}>
-                        <Text style={[styles.dataLabel, { color: isDark ? '#94A3B8' : '#64748B' }]}>
+                        <Text style={[styles.dataLabel, { color: colors.mutedForeground }]}>
                           Charges
                         </Text>
                         <Text style={[styles.dataVal, { color: colors.negative }]} numberOfLines={1}>
@@ -894,7 +870,7 @@ function PortfolioReportScreenContent() {
                       </View>
 
                       <View style={styles.dataColRight}>
-                        <Text style={[styles.dataLabel, { color: isDark ? '#94A3B8' : '#64748B' }]}>
+                        <Text style={[styles.dataLabel, { color: colors.mutedForeground }]}>
                           Net Realized
                         </Text>
                         <Text
@@ -975,6 +951,7 @@ const styles = StyleSheet.create({
     position: 'absolute',
     left: 0,
     right: 0,
+    paddingHorizontal: 108,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1070,8 +1047,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#FFFFFF',
   },
   avatarImage: { width: '100%', height: '100%', resizeMode: 'contain' },
-  avatarCircle: { width: '100%', height: '100%', alignItems: 'center', justifyContent: 'center' },
-  avatarText: { color: '#FFFFFF', fontSize: 14, fontFamily: 'GoogleSansFlex_700Bold' },
+  avatarText: { fontSize: 14, fontFamily: 'GoogleSansFlex_700Bold' },
 
   titleWrap: {
     flex: 1,
@@ -1088,37 +1064,21 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
 
-  // Right Badges
-  badgesRow: {
+  // Right Status
+  statusIndicator: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: 5,
     flexShrink: 0,
   },
-  issueTypePill: {
-    paddingHorizontal: 6,
-    paddingVertical: 1.5,
-    borderRadius: 5,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  issueTypeText: {
-    fontSize: 9.5,
-    fontFamily: 'GoogleSansFlex_700Bold',
-  },
-  statusPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 6,
-    paddingVertical: 1.5,
-    borderRadius: 5,
-    borderWidth: 1,
+  statusDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
   },
   statusText: {
-    fontSize: 9.5,
-    fontFamily: 'GoogleSansFlex_700Bold',
+    fontSize: 11.5,
+    fontFamily: 'GoogleSansFlex_600SemiBold',
   },
 
   // Metrics section
@@ -1159,7 +1119,7 @@ const styles = StyleSheet.create({
     marginTop: 2.5,
   },
   innerDivider: {
-    height: 1,
+    height: StyleSheet.hairlineWidth,
     width: '100%',
   },
 

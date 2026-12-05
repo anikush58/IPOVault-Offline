@@ -136,11 +136,11 @@ export const BankSheet = React.memo(function BankSheet({
             </View>
           </View>
 
-          {/* BIND DEFAULT UPI APP */}
+          {/* DEFAULT UPI APP */}
           <View style={styles.fieldGroup}>
             <View style={styles.labelRow}>
               <Text style={[styles.stepLabel, { color: colors.mutedForeground }]}>
-                BIND DEFAULT UPI APP (AUTO-SELECT IN BULK APPLY)
+                DEFAULT UPI APP
               </Text>
             </View>
             <View style={styles.chipsContainer}>
@@ -158,25 +158,18 @@ export const BankSheet = React.memo(function BankSheet({
                     style={[
                       styles.chip,
                       {
-                        borderColor: isSelected ? colors.primary : colors.border,
-                        backgroundColor: isSelected ? colors.primary : colors.surface,
+                        borderColor: isSelected ? colors.foreground : colors.border,
+                        backgroundColor: isSelected ? colors.foreground : colors.surface,
                       },
                     ]}
                     activeOpacity={0.7}
                   >
-                    {isSelected && (
-                      <Icon
-                        name="check"
-                        size={12}
-                        color={colors.primaryForeground}
-                      />
-                    )}
                     <Text
                       style={[
                         styles.chipText,
                         {
-                          fontFamily: isSelected ? 'GoogleSansFlex_700Bold' : 'GoogleSansFlex_400Regular',
-                          color: isSelected ? colors.primaryForeground : colors.foreground,
+                          fontFamily: isSelected ? 'GoogleSansFlex_600SemiBold' : 'GoogleSansFlex_400Regular',
+                          color: isSelected ? colors.background : colors.foreground,
                         },
                       ]}
                     >

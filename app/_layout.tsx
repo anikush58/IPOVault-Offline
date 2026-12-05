@@ -33,6 +33,8 @@ import {
   setupNotificationPresentation,
   setupNotificationChannels,
   setupNotificationResponseListener,
+  setupForegroundNotificationReceivedListener,
+  setupPushTokenRefreshListener,
 } from '@/services/notifications/notificationEngine';
 
 enableFreeze(true);
@@ -63,13 +65,15 @@ function RootLayoutNav() {
   useEffect(() => {
     setupNotificationPresentation();
     setupNotificationChannels();
-    const subscription = setupNotificationResponseListener(router);
+    const responseSub = setupNotificationResponseListener(router);
+    const receivedSub = setupForegroundNotificationReceivedListener();
+    const tokenRefreshSub = setupPushTokenRefreshListener(user?.uid);
     return () => {
-      if (subscription && subscription.remove) {
-        subscription.remove();
-      }
+      responseSub?.remove?.();
+      receivedSub?.remove?.();
+      tokenRefreshSub?.remove?.();
     };
-  }, [router]);
+  }, [router, user?.uid]);
 
   // Keep splash screen visible until both Firebase Auth and local SQLite DB are ready
   useEffect(() => {
@@ -118,6 +122,7 @@ function RootLayoutNav() {
         <Stack.Screen name="users" options={{ headerShown: false, animation: 'fade' }} />
         <Stack.Screen name="banks" options={{ headerShown: false, animation: 'fade' }} />
         <Stack.Screen name="auth" options={{ headerShown: false, animation: 'fade' }} />
+        <Stack.Screen name="reset-password" options={{ headerShown: false, animation: 'fade' }} />
         <Stack.Screen name="auth/callback" options={{ headerShown: false, animation: 'fade' }} />
         <Stack.Screen name="allotment-checker" options={{ headerShown: false, animation: 'fade' }} />
         <Stack.Screen name="allotment-history" options={{ headerShown: false, animation: 'slide_from_right' }} />

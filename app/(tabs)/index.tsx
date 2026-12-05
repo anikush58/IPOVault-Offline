@@ -10,7 +10,6 @@ import {
   Text,
   TextInput,
   TouchableOpacity,
-  useWindowDimensions,
   View,
 } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
@@ -24,6 +23,7 @@ import * as Haptics from 'expo-haptics';
 import { useSQLiteContext } from 'expo-sqlite';
 import { useColors } from '@/hooks/useColors';
 import { useColorScheme } from '@/hooks/use-color-scheme';
+import { useResponsiveDimensions } from '@/hooks/useResponsiveDimensions';
 import { useDB } from '@/context/DBContext';
 import { Icon } from '@/components/ui/Icon';
 import { IconButton } from '@/components/ui/IconButton';
@@ -32,6 +32,7 @@ import { AnimatedEntrance } from '@/components/ui/AnimatedEntrance';
 import { PerformanceChart } from '@/components/PerformanceChart';
 import { Leaderboard } from '@/components/Leaderboard';
 import { FilterSheet } from '@/components/FilterSheet';
+import { TierBadge } from '@/components/ui/TierBadge';
 import { formatCurrency, formatDayMonth, getResolvedLogoUrl } from '@/utils/formatters';
 import { calculateNormalizedIPOStatus } from '@/services/ipo/statusNormalizer';
 import { IPORepository } from '@/services/ipo/ipoRepository';
@@ -603,6 +604,11 @@ function DashboardScreenContent() {
   // ── display helpers ────────────────────────────────────────────────────────
   const hasFilter = filterUserIds.length > 0 || filterIpoNames.length > 0 || filterYear !== null;
   const topPad = Platform.OS === 'web' ? 67 : insets.top;
+  const responsive = useResponsiveDimensions();
+  const [measuredHeaderHeight, setMeasuredHeaderHeight] = useState(0);
+  const dashboardTopPad = measuredHeaderHeight > 0 ? measuredHeaderHeight : topPad + responsive.header.minHeight;
+  const dashboardBottomPad = insets.bottom + responsive.nav.capsuleHeight + 32;
+  const quickIconSize = responsive.scaleWidth(54);
   const filterUserNames = filterUserIds
     .map((uid) => applications.find((a) => a.user_id === uid)?.user_name)
     .filter(Boolean) as string[];
@@ -630,6 +636,12 @@ function DashboardScreenContent() {
 
       {/* ── Floating Blurred Header ── */}
       <View
+        onLayout={(e) => {
+          const h = Math.ceil(e.nativeEvent.layout.height);
+          if (h > 0 && Math.abs(h - measuredHeaderHeight) > 1) {
+            setMeasuredHeaderHeight(h);
+          }
+        }}
         style={[
           styles.floatingHeaderContainer,
           { paddingTop: topPad },
@@ -653,13 +665,36 @@ function DashboardScreenContent() {
           />
         </Animated.View>
 
-        <View style={styles.header}>
-          <View style={{ flex: 1, justifyContent: 'center' }}>
-            <Text style={[styles.headerTitle, { color: colors.foreground }]}>Dashboard</Text>
+        <View
+          style={[
+            styles.header,
+            {
+              minHeight: responsive.header.minHeight,
+              paddingHorizontal: responsive.header.horizontalPadding,
+            },
+          ]}
+        >
+          <View style={{ flex: 1, minWidth: 0, justifyContent: 'center' }}>
+            <Text
+              style={[
+                styles.headerTitle,
+                {
+                  color: colors.foreground,
+                  fontSize: responsive.header.titleFontSize,
+                  lineHeight: responsive.header.titleLineHeight,
+                },
+              ]}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.8}
+              maxFontSizeMultiplier={1.2}
+            >
+              Dashboard
+            </Text>
           </View>
 
           {/* Actions (Notifications & Filter) */}
-          <View style={styles.headerActions}>
+          <View style={[styles.headerActions, { gap: responsive.header.actionGap }]}>
             <View style={{ position: 'relative' }}>
               <IconButton
                 name="bell"
@@ -731,12 +766,12 @@ function DashboardScreenContent() {
             refreshing={isLoading || isRestoring || refreshingIpoHub}
             onRefresh={handleDashboardRefresh}
             tintColor={colors.primary}
-            progressViewOffset={topPad + 60}
+            progressViewOffset={dashboardTopPad + 4}
           />
         }
         contentContainerStyle={{
-          paddingTop: topPad + 56,
-          paddingBottom: insets.bottom + 90,
+          paddingTop: dashboardTopPad,
+          paddingBottom: dashboardBottomPad,
         }}
       >
         {(isLoading || (isRestoring && users.length === 0 && applications.length === 0)) ? (
@@ -800,7 +835,20 @@ function DashboardScreenContent() {
             </Text>
 
             <Animated.View style={{ transform: [{ scale: amountScaleAnim }] }}>
-              <Text style={[styles.heroValue, { color: totalNetProfit >= 0 ? (isDark ? '#34D399' : '#10B981') : colors.destructive }]}>
+              <Text
+                style={[
+                  styles.heroValue,
+                  {
+                    fontSize: responsive.scaleFont(36, 0.5),
+                    lineHeight: Math.round(responsive.scaleFont(36, 0.5) * 1.16),
+                    color: totalNetProfit >= 0 ? (isDark ? '#34D399' : '#10B981') : colors.destructive,
+                  },
+                ]}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.75}
+                maxFontSizeMultiplier={1.2}
+              >
                 {formatCurrency(totalNetProfit).replace(/,/g, '')}
               </Text>
             </Animated.View>
@@ -941,12 +989,15 @@ function DashboardScreenContent() {
                   style={[
                     styles.quickActionIconWrap,
                     {
-                      backgroundColor: isDark ? '#161B28' : '#FFFFFF',
-                      borderColor: isDark ? '#2D354B' : '#E2E8F0',
+                      width: quickIconSize,
+                      height: quickIconSize,
+                      borderRadius: quickIconSize / 2,
+                      backgroundColor: colors.card,
+                      borderColor: colors.border,
                     },
                   ]}
                 >
-                  <Icon name="ticket-rupee" size={20} color={isDark ? '#FFFFFF' : '#111827'} strokeWidth={2} />
+                  <Icon name="ticket-rupee" size={22} color={colors.foreground} strokeWidth={1.85} />
                 </View>
                 <Text style={[styles.quickActionLabel, { color: colors.foreground }]} numberOfLines={1}>
                   Allotment
@@ -963,15 +1014,18 @@ function DashboardScreenContent() {
                   style={[
                     styles.quickActionIconWrap,
                     {
-                      backgroundColor: isDark ? '#161B28' : '#FFFFFF',
-                      borderColor: isDark ? '#2D354B' : '#E2E8F0',
+                      width: quickIconSize,
+                      height: quickIconSize,
+                      borderRadius: quickIconSize / 2,
+                      backgroundColor: colors.card,
+                      borderColor: colors.border,
                     },
                   ]}
                 >
-                  <Feather name="users" size={20} color={isDark ? '#FFFFFF' : '#111827'} />
+                  <Feather name="users" size={21} color={colors.foreground} />
                 </View>
                 <Text style={[styles.quickActionLabel, { color: colors.foreground }]} numberOfLines={1}>
-                  Manage Users
+                  Users
                 </Text>
               </TouchableOpacity>
 
@@ -985,15 +1039,18 @@ function DashboardScreenContent() {
                   style={[
                     styles.quickActionIconWrap,
                     {
-                      backgroundColor: isDark ? '#161B28' : '#FFFFFF',
-                      borderColor: isDark ? '#2D354B' : '#E2E8F0',
+                      width: quickIconSize,
+                      height: quickIconSize,
+                      borderRadius: quickIconSize / 2,
+                      backgroundColor: colors.card,
+                      borderColor: colors.border,
                     },
                   ]}
                 >
-                  <MaterialCommunityIcons name="bank-outline" size={20} color={isDark ? '#FFFFFF' : '#111827'} />
+                  <Icon name="landmark" size={21} color={colors.foreground} strokeWidth={1.85} />
                 </View>
                 <Text style={[styles.quickActionLabel, { color: colors.foreground }]} numberOfLines={1}>
-                  Manage Banks
+                  Banks
                 </Text>
               </TouchableOpacity>
 
@@ -1003,36 +1060,32 @@ function DashboardScreenContent() {
                 onPress={() => requireAdvancedAnalytics(() => router.push('/leaderboard'))}
                 style={styles.quickActionItem}
               >
-                <View style={{ position: 'relative' }}>
-                  <View
-                    style={[
-                      styles.quickActionIconWrap,
-                      {
-                        backgroundColor: isDark ? '#161B28' : '#FFFFFF',
-                        borderColor: isDark ? '#2D354B' : '#E2E8F0',
-                        opacity: canViewAdvancedAnalytics ? 1 : 0.72,
-                      },
-                    ]}
-                  >
-                    <MaterialCommunityIcons name="trophy-outline" size={20} color={isDark ? '#FFFFFF' : '#111827'} />
-                  </View>
+                <View
+                  style={[
+                    styles.quickActionIconWrap,
+                    {
+                      width: quickIconSize,
+                      height: quickIconSize,
+                      borderRadius: quickIconSize / 2,
+                      backgroundColor: colors.card,
+                      borderColor: colors.border,
+                    },
+                  ]}
+                >
+                  <Icon
+                    name="trophy"
+                    size={21}
+                    color={canViewAdvancedAnalytics ? colors.foreground : colors.mutedForeground}
+                    strokeWidth={1.85}
+                  />
                   {!canViewAdvancedAnalytics && (
                     <View
-                      style={{
-                        position: 'absolute',
-                        top: -2,
-                        right: -2,
-                        width: 20,
-                        height: 20,
-                        borderRadius: 10,
-                        backgroundColor: colors.surface,
-                        borderWidth: 1.5,
-                        borderColor: colors.border,
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                      }}
+                      style={[
+                        styles.quickActionLockBadge,
+                        { backgroundColor: colors.background, borderColor: colors.border },
+                      ]}
                     >
-                      <Feather name="lock" size={10} color={colors.mutedForeground} />
+                      <Feather name="lock" size={9} color={colors.mutedForeground} />
                     </View>
                   )}
                 </View>
@@ -1071,13 +1124,10 @@ function DashboardScreenContent() {
                     Performance
                   </Text>
                   <Text style={[styles.lockedCardSub, { color: colors.mutedForeground }]}>
-                    Interactive equity curve & monthly ROI analysis
+                    Net profit trend over time
                   </Text>
                 </View>
-                <View style={[styles.lockedBadge, { backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border }]}>
-                  <Feather name="lock" size={11} color={colors.mutedForeground} style={{ marginRight: 4 }} />
-                  <Text style={[styles.lockedBadgeText, { color: colors.mutedForeground }]}>PRO</Text>
-                </View>
+                <TierBadge tier="pro" label="PRO" size="sm" />
               </View>
             </TouchableOpacity>
           )}
@@ -1102,13 +1152,10 @@ function DashboardScreenContent() {
                     Leaderboard
                   </Text>
                   <Text style={[styles.lockedCardSub, { color: colors.mutedForeground }]}>
-                    Allotment success rates & profit share per PAN
+                    Net profit ranked by applicant
                   </Text>
                 </View>
-                <View style={[styles.lockedBadge, { backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border }]}>
-                  <Feather name="lock" size={11} color={colors.mutedForeground} style={{ marginRight: 4 }} />
-                  <Text style={[styles.lockedBadgeText, { color: colors.mutedForeground }]}>PRO</Text>
-                </View>
+                <TierBadge tier="pro" label="PRO" size="sm" />
               </View>
             </TouchableOpacity>
           )}
@@ -1178,7 +1225,8 @@ const styles = StyleSheet.create({
   },
   header: {
     paddingHorizontal: 16,
-    height: 56,
+    minHeight: 48,
+    paddingVertical: 4,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
@@ -1192,7 +1240,7 @@ const styles = StyleSheet.create({
     marginBottom: 2,
     color: '#D4A017',
   },
-  headerTitle: { fontSize: 30, fontFamily: 'GoogleSansFlex_700Bold', letterSpacing: -0.8, lineHeight: 34 },
+  headerTitle: { fontSize: 28, fontFamily: 'GoogleSansFlex_700Bold', letterSpacing: -0.7, lineHeight: 33 },
 
   headerActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   iconBtn: {
@@ -1287,6 +1335,7 @@ const styles = StyleSheet.create({
   },
   heroContentLeft: {
     alignItems: 'flex-start',
+    paddingTop: 20,
     paddingLeft: 30,
     paddingRight: 20,
     zIndex: 2,
@@ -1337,38 +1386,49 @@ const styles = StyleSheet.create({
   // Quick Actions Section
   quickActionsSection: {
     marginBottom: 20,
-    marginTop: 8,
+    marginTop: 6,
+    paddingHorizontal: 16,
   },
   quickActionsEyebrow: {
-    fontSize: 10,
-    fontFamily: 'GoogleSansFlex_700Bold',
-    letterSpacing: 1.1,
+    fontSize: 10.5,
+    fontFamily: 'GoogleSansFlex_600SemiBold',
+    letterSpacing: 0.9,
     textTransform: 'uppercase',
-    marginBottom: 10,
-    paddingHorizontal: 16,
+    marginBottom: 12,
+    paddingHorizontal: 2,
   },
   quickActionsRow: {
     flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-around',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
     paddingHorizontal: 4,
   },
   quickActionItem: {
+    flex: 1,
     alignItems: 'center',
-    gap: 8,
+    gap: 7,
   },
   quickActionIconWrap: {
-    width: 58,
-    height: 58,
-    borderRadius: 29,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    overflow: 'hidden',
+    position: 'relative',
+  },
+  quickActionLockBadge: {
+    position: 'absolute',
+    bottom: -1,
+    right: -1,
+    width: 18,
+    height: 18,
+    borderRadius: 9,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   quickActionLabel: {
     fontSize: 12,
-    fontFamily: 'GoogleSansFlex_600SemiBold',
+    fontFamily: 'GoogleSansFlex_500Medium',
+    textAlign: 'center',
   },
 
   // Portfolio Details Card

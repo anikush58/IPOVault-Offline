@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'expo-router';
+import { useSQLiteContext } from 'expo-sqlite';
 import {
   Animated,
   DeviceEventEmitter,
@@ -26,8 +27,10 @@ import * as Haptics from 'expo-haptics';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useColors } from '@/hooks/useColors';
 import { useTheme } from '@/context/ThemeContext';
+import { useResponsiveDimensions } from '@/hooks/useResponsiveDimensions';
 import { IconButton } from '@/components/ui/IconButton';
 import { useDB, type ApplicationStatus, type ApplicationWithDetails } from '@/context/DBContext';
+import { syncIpoHubCatalog } from '@/services/ipo/ipoHubCacheService';
 import { ApplicationCard } from '@/components/ApplicationCard';
 import { FilterSheet } from '@/components/FilterSheet';
 import { UpdateApplicationModal } from '@/components/UpdateApplicationModal';
@@ -61,10 +64,34 @@ function ApplicationsScreenContent() {
   const { resolvedScheme } = useTheme();
   const isDark = resolvedScheme === 'dark';
   const router = useRouter();
+  const db = useSQLiteContext();
   const { applications, isLoading, refresh, updateBulkApplications, updateApplication } = useDB();
+  const hasTriggeredLogoSyncRef = useRef(false);
+
+  // If any application is missing an IPO logo (e.g. fresh install / Expo Go login before IPO Hub sync),
+  // trigger a throttled background catalog sync so ipo_master populates logos automatically.
+  useEffect(() => {
+    if (isLoading || !db || hasTriggeredLogoSyncRef.current) return;
+    const needsLogoSync = applications.some(
+      (a) => !a.ipo_logo_url || ((a.ipo_logo_url.startsWith('file://') || a.ipo_logo_url.startsWith('content://')) && !a.ipo_logo_fallback_url)
+    );
+    if (needsLogoSync) {
+      hasTriggeredLogoSyncRef.current = true;
+      syncIpoHubCatalog({ db, force: true, fullCatalog: true }).catch(() => {});
+    }
+  }, [isLoading, db, applications]);
+
+  const handleRefresh = useCallback(async () => {
+    await Promise.all([
+      refresh(),
+      db ? syncIpoHubCatalog({ db, force: true }).catch(() => null) : Promise.resolve(null),
+    ]);
+  }, [refresh, db]);
   const { isGateVisible, gatedFeature, closeGate, onRewardedSuccess } = useProGate();
   const insets = useSafeAreaInsets();
   const topPad = Platform.OS === 'web' ? 67 : insets.top;
+  const responsive = useResponsiveDimensions();
+  const [measuredHeaderHeight, setMeasuredHeaderHeight] = useState(0);
 
   const [activeTab, setActiveTab] = useState<TabKey>(() =>
     getDefaultApplicationsTab(applications)
@@ -182,9 +209,13 @@ function ApplicationsScreenContent() {
     inputRange: [0, 1],
     outputRange: [0, 48],
   });
+  const baseHeaderHeight = topPad + responsive.header.minHeight + 8;
   const stickyTabsTop = searchAnim.interpolate({
     inputRange: [0, 1],
-    outputRange: [topPad + 56, topPad + 110],
+    outputRange: [
+      measuredHeaderHeight > 0 ? measuredHeaderHeight : baseHeaderHeight,
+      (measuredHeaderHeight > 0 ? measuredHeaderHeight : baseHeaderHeight) + 54,
+    ],
   });
 
   const hasFilter =
@@ -413,6 +444,8 @@ function ApplicationsScreenContent() {
         style={[
           styles.tabPillsTrack,
           {
+            minHeight: responsive.tabs.pillTrackMinHeight,
+            borderRadius: responsive.tabs.pillTrackMinHeight / 2,
             backgroundColor: isDark ? colors.surfaceElevated : '#ECEEF1',
             borderColor: colors.border,
           },
@@ -427,7 +460,15 @@ function ApplicationsScreenContent() {
               onPress={() => handleTabChange(t.key)}
               style={[
                 styles.tabPill,
-                { flex: t.flex, overflow: 'hidden' },
+                {
+                  flexGrow: t.flex,
+                  flexShrink: 1,
+                  minWidth: 0,
+                  minHeight: responsive.tabs.pillBtnMinHeight,
+                  borderRadius: responsive.tabs.pillBtnMinHeight / 2,
+                  paddingHorizontal: responsive.isNarrow ? 2 : 4,
+                  overflow: 'hidden',
+                },
                 isActive && styles.tabPillActive,
                 {
                   backgroundColor: isActive
@@ -450,6 +491,7 @@ function ApplicationsScreenContent() {
                   style={[
                     styles.tabPillText,
                     {
+                      fontSize: responsive.tabs.pillFontSize - 0.5,
                       color: isActive
                         ? '#FFFFFF'
                         : colors.mutedForeground,
@@ -458,7 +500,8 @@ function ApplicationsScreenContent() {
                   ]}
                   numberOfLines={1}
                   adjustsFontSizeToFit
-                  minimumFontScale={0.75}
+                  minimumFontScale={0.7}
+                  maxFontSizeMultiplier={1.15}
                 >
                   {t.label}
                 </Text>
@@ -467,6 +510,8 @@ function ApplicationsScreenContent() {
                     style={[
                       styles.countBadgePill,
                       {
+                        minWidth: responsive.tabs.pillBadgeMinSize - 1,
+                        minHeight: responsive.tabs.pillBadgeMinSize - 1,
                         backgroundColor: '#EF4444',
                       },
                     ]}
@@ -474,8 +519,10 @@ function ApplicationsScreenContent() {
                     <Text
                       style={[
                         styles.countTextPill,
-                        { color: '#FFFFFF' },
+                        { fontSize: responsive.tabs.pillBadgeFontSize - 0.5, color: '#FFFFFF' },
                       ]}
+                      numberOfLines={1}
+                      maxFontSizeMultiplier={1.15}
                     >
                       {count}
                     </Text>
@@ -595,11 +642,40 @@ function ApplicationsScreenContent() {
           />
         </Animated.View>
 
-        <View style={styles.header}>
-          <View style={{ flex: 1, justifyContent: 'center' }}>
-            <Text style={[styles.headerTitle, { color: colors.foreground }]}>Applications</Text>
+        <View
+          onLayout={(e) => {
+            const h = Math.ceil(e.nativeEvent.layout.height);
+            if (!showSearch && h > 0 && Math.abs(h - measuredHeaderHeight) > 1) {
+              setMeasuredHeaderHeight(h);
+            }
+          }}
+          style={[
+            styles.header,
+            {
+              minHeight: responsive.header.minHeight,
+              paddingHorizontal: responsive.header.horizontalPadding,
+            },
+          ]}
+        >
+          <View style={{ flex: 1, minWidth: 0, justifyContent: 'center' }}>
+            <Text
+              style={[
+                styles.headerTitle,
+                {
+                  color: colors.foreground,
+                  fontSize: responsive.header.titleFontSize,
+                  lineHeight: responsive.header.titleLineHeight,
+                },
+              ]}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.8}
+              maxFontSizeMultiplier={1.2}
+            >
+              Applications
+            </Text>
           </View>
-          <View style={styles.headerActions}>
+          <View style={[styles.headerActions, { gap: responsive.header.actionGap }]}>
             <IconButton
               name={showSearch ? 'x' : 'search'}
               variant={showSearch ? 'primary' : 'surface'}
@@ -685,8 +761,8 @@ function ApplicationsScreenContent() {
         <ScrollView
           style={{ flex: 1 }}
           contentContainerStyle={{
-            paddingTop: topPad + 56 + 8,
-            paddingBottom: insets.bottom + 90,
+            paddingTop: topPad + responsive.header.minHeight + 12,
+            paddingBottom: insets.bottom + responsive.nav.capsuleHeight + 32,
           }}
           showsVerticalScrollIndicator={false}
         >
@@ -717,15 +793,15 @@ function ApplicationsScreenContent() {
         )}
         scrollEventThrottle={16}
         contentContainerStyle={{
-          paddingTop: topPad + 56,
-          paddingBottom: insets.bottom + (isSelectionMode ? 170 : 90),
+          paddingTop: topPad + responsive.header.minHeight + 6,
+          paddingBottom: insets.bottom + (isSelectionMode ? 170 : responsive.nav.capsuleHeight + 32),
         }}
         refreshControl={
           <RefreshControl
             refreshing={isLoading}
-            onRefresh={refresh}
+            onRefresh={handleRefresh}
             tintColor={colors.primary}
-            progressViewOffset={topPad + (showSearch ? 110 : 56)}
+            progressViewOffset={topPad + (showSearch ? responsive.header.minHeight + 54 : responsive.header.minHeight)}
           />
         }
         ListHeaderComponent={listHeaderElement}
@@ -898,21 +974,7 @@ function ApplicationsScreenContent() {
               </>
             ) : (
               <>
-                {/* 1. Mandate */}
-                <TouchableOpacity
-                  onPress={() => handleBulkStatusUpdate('Mandate Approved')}
-                  disabled={bulkActionLoading || selectedAppIds.length === 0}
-                  style={[
-                    styles.bulk4Btn,
-                    { backgroundColor: '#1E40AF' },
-                    selectedAppIds.length === 0 && { opacity: 0.5 },
-                  ]}
-                >
-                  <Icon name="clock" size={13} color="#FFFFFF" />
-                  <Text style={styles.bulk4BtnText}>Mandate</Text>
-                </TouchableOpacity>
-
-                {/* 2. Allotted */}
+                {/* 1. Allotted */}
                 <TouchableOpacity
                   onPress={() => handleBulkStatusUpdate('Allotted')}
                   disabled={bulkActionLoading || selectedAppIds.length === 0}
@@ -1009,10 +1071,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: 16,
-    height: 56,
+    minHeight: 48,
+    paddingVertical: 4,
   },
   headerEyebrow: { fontSize: 11, fontFamily: 'GoogleSansFlex_600SemiBold', letterSpacing: 1.2, textTransform: 'uppercase', marginBottom: 2 },
-  headerTitle: { fontSize: 30, fontFamily: 'GoogleSansFlex_700Bold', letterSpacing: -0.8, lineHeight: 34 },
+  headerTitle: { fontSize: 28, fontFamily: 'GoogleSansFlex_700Bold', letterSpacing: -0.7, lineHeight: 33 },
   headerActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   searchBar: {
     borderBottomWidth: 0,
@@ -1074,9 +1137,7 @@ const styles = StyleSheet.create({
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
-    height: 36,
-    minHeight: 36,
-    maxHeight: 36,
+    minHeight: 32,
     borderRadius: 18,
     borderWidth: 1,
     padding: 2.5,
@@ -1084,10 +1145,9 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
   },
   tabPill: {
-    height: 30,
-    minHeight: 30,
-    maxHeight: 30,
+    minHeight: 26,
     paddingHorizontal: 4,
+    paddingVertical: 2,
     borderRadius: 15,
     alignItems: 'center',
     justifyContent: 'center',
@@ -1115,9 +1175,10 @@ const styles = StyleSheet.create({
   },
   countBadgePill: {
     minWidth: 15,
-    height: 15,
+    minHeight: 15,
     paddingHorizontal: 3.5,
-    borderRadius: 7.5,
+    paddingVertical: 1,
+    borderRadius: 8,
     alignItems: 'center',
     justifyContent: 'center',
     flexShrink: 0,
@@ -1125,7 +1186,6 @@ const styles = StyleSheet.create({
   countTextPill: {
     fontSize: 8.5,
     fontFamily: 'GoogleSansFlex_700Bold',
-    lineHeight: 11,
   },
   fontBold: {
     fontFamily: 'GoogleSansFlex_700Bold',
@@ -1138,7 +1198,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: 16,
-    height: 33,  // was 28, +5px
+    minHeight: 28,
+    paddingVertical: 5,
   },
   listCount: { fontSize: 12, fontFamily: 'GoogleSansFlex_500Medium' },
   sortOrderLabel: {

@@ -60,6 +60,19 @@ export interface AllotmentIntelligenceResponse {
   };
 }
 
+export interface LatestIpoAllotmentResponse {
+  ipoId: string;
+  jobId: string | null;
+  status: string | null;
+  lastCheckedAt: string | null;
+  items: BackendJobItem[];
+}
+
+export interface CreateAllotmentJobOptions {
+  identifierValues?: string[];
+  forceRefresh?: boolean;
+}
+
 export class AllotmentApiService {
   private apiClient: ApiClient;
   private baseUrl: string;
@@ -79,6 +92,7 @@ export class AllotmentApiService {
   public async createJob(
     ipoId: string,
     _userId?: string,
+    options?: CreateAllotmentJobOptions,
   ): Promise<BackendJobResponse> {
     const authHeaders = await getAuthHeaders();
     if (!authHeaders.Authorization) {
@@ -89,9 +103,22 @@ export class AllotmentApiService {
       );
     }
 
+    const payload: {
+      ipoId: string;
+      identifierValues?: string[];
+      forceRefresh?: boolean;
+    } = { ipoId };
+
+    if (options?.identifierValues && options.identifierValues.length > 0) {
+      payload.identifierValues = options.identifierValues;
+    }
+    if (options?.forceRefresh) {
+      payload.forceRefresh = true;
+    }
+
     const response = await this.apiClient.post<BackendJobResponse>(
       ENDPOINTS.ALLOTMENT_JOBS,
-      { ipoId },
+      payload,
       authHeaders,
     );
 
@@ -100,6 +127,27 @@ export class AllotmentApiService {
     }
 
     return response.data;
+  }
+
+  /**
+   * Fetches the authenticated user's latest saved allotment results for an IPO
+   * without creating a new queue job or hitting registrars.
+   */
+  public async getLatestIpoResults(
+    ipoId: string,
+  ): Promise<LatestIpoAllotmentResponse | null> {
+    const authHeaders = await getAuthHeaders();
+    if (!authHeaders.Authorization) {
+      return null;
+    }
+
+    const response = await this.apiClient.get<LatestIpoAllotmentResponse>(
+      ENDPOINTS.ALLOTMENT_IPO_LATEST(ipoId),
+      undefined,
+      authHeaders,
+    );
+
+    return response.data ?? null;
   }
 
   /**
@@ -193,7 +241,7 @@ export class AllotmentApiService {
    * Fetches backend IPO list to resolve canonical backend IPO IDs (Public).
    */
   public async fetchBackendIpos(): Promise<any[]> {
-    const response = await this.apiClient.get<any[]>('/api/v1/ipos');
+    const response = await this.apiClient.get<any[]>('/api/v1/ipos', { limit: 100 });
     return response.data || [];
   }
 

@@ -146,6 +146,7 @@ const styles = StyleSheet.create({
     elevation: 0,
   },
   surfaceBacking: {
+    alignSelf: 'stretch',
     borderRadius: 9999,
     overflow: 'hidden',
   },

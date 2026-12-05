@@ -23,6 +23,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { safeAsyncStorage } from '@/utils/safeAsyncStorage';
 import { useColors } from '@/hooks/useColors';
 import { useTheme } from '@/context/ThemeContext';
+import { useResponsiveDimensions } from '@/hooks/useResponsiveDimensions';
 import { useAuth } from '@/context/AuthContext';
 import { useDialog } from '@/context/DialogContext';
 import { useDB } from '@/context/DBContext';
@@ -31,6 +32,7 @@ import { AnimatedEntrance } from '@/components/ui/AnimatedEntrance';
 import { ScoopedBottomSheet } from '@/components/ui/ScoopedBottomSheet';
 import { FeedbackModal } from '@/components/ui/FeedbackModal';
 import { PrimaryCTAButton } from '@/components/ui/PrimaryCTAButton';
+import { TierBadge } from '@/components/ui/TierBadge';
 import { useAdContext } from '@/context/AdContext';
 import { useAppExperience } from '@/context/AppExperienceContext';
 import {
@@ -40,6 +42,7 @@ import {
 import {
   getNotificationPreferences,
   setNotificationPreference,
+  syncNotificationPreferencesFromBackend,
 } from '@/services/notifications/notificationEngine';
 import {
   getCloudSyncPreferences,
@@ -109,34 +112,37 @@ export function SettingRow({
         },
       ]}
     >
-      <View style={[styles.navItemIconWrap, { backgroundColor: resolvedIconBg }]}>
-        <Icon name={icon as any} size={17} color={resolvedIconColor} strokeWidth={1.8} />
+      <View style={styles.navItemIconWrap}>
+        <Icon name={icon as any} size={18} color={danger ? '#EF4444' : resolvedIconColor} strokeWidth={1.75} />
       </View>
 
       <View style={styles.navItemTextWrap}>
-        <View style={styles.titleRow}>
-          <Text
-            style={[
-              styles.navItemTitle,
-              { color: danger ? '#EF4444' : colors.foreground },
-            ]}
-          >
-            {title}
-          </Text>
-          {badge && (
-            <View style={[styles.inlineBadge, { backgroundColor: badge.bg || (isDark ? 'rgba(255,255,255,0.08)' : '#F1F5F9') }]}>
-              <Text style={[styles.badgeText, { color: badge.color || colors.primary }]}>{badge.text}</Text>
-            </View>
-          )}
-        </View>
+        <Text
+          style={[
+            styles.navItemTitle,
+            { color: danger ? '#EF4444' : colors.foreground },
+          ]}
+          numberOfLines={1}
+        >
+          {title}
+        </Text>
         {subtitle ? (
-          <Text style={[styles.navItemSubtitle, { color: colors.mutedForeground }]}>{subtitle}</Text>
+          <Text style={[styles.navItemSubtitle, { color: colors.mutedForeground }]} numberOfLines={2}>
+            {subtitle}
+          </Text>
         ) : null}
       </View>
 
+      {badge && (
+        <View style={[styles.inlineBadge, { backgroundColor: badge.bg || (isDark ? 'rgba(255,255,255,0.08)' : '#F1F5F9') }]}>
+          {badge.dotColor ? <View style={[styles.badgeDot, { backgroundColor: badge.dotColor }]} /> : null}
+          <Text style={[styles.badgeText, { color: badge.color || colors.foreground }]}>{badge.text}</Text>
+        </View>
+      )}
+
       {rightElement || (
         <View style={styles.chevronWrap}>
-          <Icon name="chevron-right" size={17} color={colors.mutedForeground} strokeWidth={1.8} />
+          <Icon name="chevron-right" size={16} color={colors.mutedForeground} strokeWidth={1.75} />
         </View>
       )}
     </TouchableOpacity>
@@ -149,11 +155,19 @@ export default function SettingsScreen() {
   const insets = useSafeAreaInsets();
   const { resolvedScheme, preference, setPreference } = useTheme();
   const isDark = resolvedScheme === 'dark';
+  const responsive = useResponsiveDimensions();
+  const [measuredHeaderHeight, setMeasuredHeaderHeight] = useState(0);
 
   const settingIconColor = isDark ? '#FFFFFF' : '#111827';
   const settingIconBg = isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(17, 24, 39, 0.06)';
 
-  const { user: authUser, signOut, resetPassword, updateProfile, deleteAccount } = useAuth();
+  const {
+    user: authUser,
+    signOut,
+    requestPasswordResetOtp,
+    updateProfile,
+    deleteAccount,
+  } = useAuth();
   const { applications, users, bankAccounts, clearAllData, cloudSyncStatus } = useDB();
   const { showConfirm, showSuccess, showError } = useDialog();
 
@@ -213,27 +227,51 @@ export default function SettingsScreen() {
 
   const dataBackupBadge = (() => {
     if (!authUser?.uid) {
-      return { text: 'Local Only', color: '#FFFFFF', bg: '#64748B' };
+      return {
+        text: 'Local Only',
+        color: colors.mutedForeground,
+        bg: isDark ? 'rgba(255,255,255,0.06)' : '#F1F5F9',
+        dotColor: '#64748B',
+      };
     }
     const anyCategoryOn = cloudSyncPrefs
       ? Object.values(cloudSyncPrefs.categories).some(Boolean)
       : true;
     if ((cloudSyncPrefs && !cloudSyncPrefs.cloudSyncEnabled) || !anyCategoryOn) {
-      return { text: 'Sync Off', color: '#FFFFFF', bg: '#64748B' };
+      return {
+        text: 'Sync Off',
+        color: colors.mutedForeground,
+        bg: isDark ? 'rgba(255,255,255,0.06)' : '#F1F5F9',
+        dotColor: '#64748B',
+      };
     }
     if (cloudSyncStatus === 'error') {
-      return { text: 'Sync Error', color: '#FFFFFF', bg: '#EF4444' };
+      return {
+        text: 'Sync Error',
+        color: isDark ? '#FCA5A5' : '#DC2626',
+        bg: isDark ? 'rgba(239, 68, 68, 0.14)' : '#FEF2F2',
+        dotColor: '#EF4444',
+      };
     }
     if (cloudSyncStatus === 'syncing' || cloudSyncStatus === 'restoring') {
-      return { text: 'Syncing', color: '#FFFFFF', bg: '#3B82F6' };
+      return {
+        text: 'Syncing',
+        color: isDark ? '#93C5FD' : '#2563EB',
+        bg: isDark ? 'rgba(59, 130, 246, 0.14)' : '#EFF6FF',
+        dotColor: '#3B82F6',
+      };
     }
-    return { text: 'Cloud Sync On', color: '#FFFFFF', bg: '#10B981' };
+    return {
+      text: 'Synced',
+      color: isDark ? '#34D399' : '#059669',
+      bg: isDark ? 'rgba(16, 185, 129, 0.14)' : '#ECFDF5',
+      dotColor: '#10B981',
+    };
   })();
 
   // Notification Toggle States
   const [ipoUpdates, setIpoUpdates] = useState(true);
   const [allotmentResults, setAllotmentResults] = useState(true);
-  const [priceAlerts, setPriceAlerts] = useState(true);
   const [appUpdates, setAppUpdates] = useState(true);
   const [notificationSound, setNotificationSound] = useState(true);
 
@@ -304,14 +342,15 @@ export default function SettingsScreen() {
               : null;
           setAvatarUri((prev) => (prev === nextAvatar ? prev : nextAvatar));
         });
-        getNotificationPreferences().then((prefs) => {
+        const applyPrefs = (prefs: Awaited<ReturnType<typeof getNotificationPreferences>>) => {
           if (!isMounted) return;
           setIpoUpdates((prev) => (prev === prefs.ipoUpdates ? prev : prefs.ipoUpdates));
           setAllotmentResults((prev) => (prev === prefs.allotmentResults ? prev : prefs.allotmentResults));
-          setPriceAlerts((prev) => (prev === prefs.priceAlerts ? prev : prefs.priceAlerts));
           setAppUpdates((prev) => (prev === prefs.appUpdates ? prev : prefs.appUpdates));
           setNotificationSound((prev) => (prev === prefs.sound ? prev : prefs.sound));
-        });
+        };
+        getNotificationPreferences().then(applyPrefs);
+        syncNotificationPreferencesFromBackend().then(applyPrefs);
       });
       return () => {
         isMounted = false;
@@ -407,23 +446,29 @@ export default function SettingsScreen() {
     }
     showConfirm({
       title: 'Reset Password',
-      message: `Send a password reset email to\n${authUser.email}?`,
-      confirmText: 'Send Email',
+      message: `Send a 6-digit verification code to\n${authUser.email}?`,
+      confirmText: 'Send Code',
       cancelText: 'Cancel',
       onConfirm: async () => {
         setBusy(true);
         try {
-          const res = await resetPassword(authUser.email!);
-          if (res.error) {
-            showError('Password Reset Failed', res.error);
+          const res = await requestPasswordResetOtp(authUser.email!);
+          if (res.error || !res.challengeToken) {
+            showError('Password Reset Failed', res.error || 'Failed to send verification code.');
           } else {
-            showSuccess(
-              'Reset Link Sent',
-              `A password reset link has been sent to\n${authUser.email}\n\nPlease check your email inbox to update your password.`
-            );
+            router.push({
+              pathname: '/reset-password',
+              params: {
+                email: authUser.email!,
+                challengeToken: res.challengeToken,
+                expiresInSeconds: String(res.expiresInSeconds),
+                cooldownSeconds: String(res.cooldownSeconds),
+                fromSettings: '1',
+              },
+            } as any);
           }
         } catch (e: any) {
-          showError('Error', e?.message || 'Failed to send reset email.');
+          showError('Error', e?.message || 'Failed to send verification code.');
         } finally {
           setBusy(false);
         }
@@ -502,6 +547,12 @@ export default function SettingsScreen() {
     <View style={[styles.container, { backgroundColor: colors.background }]}>
       {/* Floating Blurred Header Bar */}
       <View
+        onLayout={(e) => {
+          const h = Math.ceil(e.nativeEvent.layout.height);
+          if (h > 0 && Math.abs(h - measuredHeaderHeight) > 1) {
+            setMeasuredHeaderHeight(h);
+          }
+        }}
         style={[
           styles.floatingHeaderContainer,
           { paddingTop: topPad },
@@ -525,9 +576,32 @@ export default function SettingsScreen() {
           />
         </Animated.View>
 
-        <View style={styles.header}>
-          <View style={{ flex: 1, justifyContent: 'center' }}>
-            <Text style={[styles.headerTitle, { color: colors.foreground }]}>Settings</Text>
+        <View
+          style={[
+            styles.header,
+            {
+              minHeight: responsive.header.minHeight,
+              paddingHorizontal: responsive.header.horizontalPadding,
+            },
+          ]}
+        >
+          <View style={{ flex: 1, minWidth: 0, justifyContent: 'center' }}>
+            <Text
+              style={[
+                styles.headerTitle,
+                {
+                  color: colors.foreground,
+                  fontSize: responsive.header.titleFontSize,
+                  lineHeight: responsive.header.titleLineHeight,
+                },
+              ]}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.8}
+              maxFontSizeMultiplier={1.2}
+            >
+              Settings
+            </Text>
           </View>
         </View>
       </View>
@@ -540,14 +614,20 @@ export default function SettingsScreen() {
         )}
         scrollEventThrottle={16}
         contentContainerStyle={{
-          paddingTop: topPad + 68,
-          paddingBottom: insets.bottom + 100,
-          paddingHorizontal: 16,
+          paddingTop: measuredHeaderHeight > 0 ? measuredHeaderHeight + 8 : topPad + responsive.header.minHeight + 12,
+          paddingBottom: insets.bottom + responsive.nav.capsuleHeight + 36,
+          paddingHorizontal: responsive.header.horizontalPadding,
         }}
       >
-        {/* ── HERO PROFILE CARD ── */}
+        {/* ── PROFILE ROW CARD ── */}
         <AnimatedEntrance delay={0} distance={14}>
-          <View
+          <TouchableOpacity
+            activeOpacity={0.78}
+            onPress={() => {
+              setEditNameInput(usernameStr);
+              setShowEditProfileModal(true);
+            }}
+            accessibilityLabel="Edit Profile"
             style={[
               styles.heroProfileCard,
               {
@@ -556,141 +636,79 @@ export default function SettingsScreen() {
               },
             ]}
           >
-            <View style={[styles.heroProfileTopRow, { marginBottom: 0 }]}>
-              <TouchableOpacity
-                activeOpacity={0.8}
-                onPress={() => setShowEditProfileModal(true)}
-                style={styles.heroAvatarContainer}
+            <View style={styles.heroProfileTopRow}>
+              <View
+                style={[
+                  styles.heroAvatarCircle,
+                  {
+                    backgroundColor: settingIconBg,
+                    borderColor: colors.border,
+                  },
+                ]}
               >
-                <View
-                  style={[
-                    styles.heroAvatarCircle,
-                    {
-                      backgroundColor: isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(0, 0, 0, 0.04)',
-                      borderColor: colors.border,
-                    },
-                  ]}
-                >
-                  {avatarUri && isCustomAvatarUrl(avatarUri) ? (
-                    <Image source={{ uri: avatarUri }} style={styles.heroAvatarImage} resizeMode="cover" />
-                  ) : (
-                    <Text style={[styles.heroAvatarText, { color: colors.foreground }]}>{initial}</Text>
-                  )}
-                </View>
-              </TouchableOpacity>
+                {avatarUri && isCustomAvatarUrl(avatarUri) ? (
+                  <Image source={{ uri: avatarUri }} style={styles.heroAvatarImage} resizeMode="cover" />
+                ) : (
+                  <Text style={[styles.heroAvatarText, { color: colors.foreground }]}>{initial}</Text>
+                )}
+              </View>
 
               <View style={styles.heroProfileInfo}>
-                <Text style={[styles.heroName, { color: colors.foreground }]} numberOfLines={1} ellipsizeMode="tail">
-                  {usernameStr}
-                </Text>
+                <View style={styles.heroNameRow}>
+                  <Text style={[styles.heroName, { color: colors.foreground }]} numberOfLines={1} ellipsizeMode="tail">
+                    {usernameStr}
+                  </Text>
+                  <TierBadge
+                    tier={isUserPro ? (isLaunchPromo ? 'early_access' : 'pro') : 'free'}
+                    label={isUserPro ? (isLaunchPromo ? 'EARLY ACCESS' : 'PRO TIER') : 'NON-PRO'}
+                    size="sm"
+                  />
+                </View>
                 {!!emailStr && (
                   <Text style={[styles.heroEmail, { color: colors.mutedForeground }]} numberOfLines={1} ellipsizeMode="tail">
                     {emailStr}
                   </Text>
                 )}
-                <View
-                  style={[
-                    styles.statusBadge,
-                    {
-                      alignSelf: 'flex-start',
-                      marginTop: 3.5,
-                      backgroundColor: isUserPro
-                        ? '#10B981'
-                        : (isDark ? '#475569' : '#64748B'),
-                    },
-                  ]}
-                >
-                  {isUserPro && (
-                    <Icon name="diamond" size={9} color="#FFFFFF" strokeWidth={2} fill="#FFFFFF" />
-                  )}
-                  <Text
-                    style={[
-                      styles.statusBadgeText,
-                      {
-                        color: '#FFFFFF',
-                      },
-                    ]}
-                  >
-                    {isUserPro ? (isLaunchPromo ? 'EARLY ACCESS' : 'PRO TIER') : 'NON-PRO'}
-                  </Text>
-                </View>
               </View>
 
-              {/* Right Side Action: Edit Profile */}
-              <View style={styles.topCardActions}>
-                <PrimaryCTAButton
-                  onPress={() => {
-                    setEditNameInput(usernameStr);
-                    setShowEditProfileModal(true);
-                  }}
-                  title="Edit"
-                  icon={<Icon name="edit-2" size={11} color="#FFFFFF" strokeWidth={2} />}
-                  accessibilityLabel="Edit Profile"
-                  contentStyle={{ minHeight: 30, paddingHorizontal: 12, paddingVertical: 5 }}
-                  textStyle={styles.topEditProfileText}
-                />
+              <View
+                style={[
+                  styles.topEditProfileBtn,
+                  { backgroundColor: isDark ? 'rgba(255,255,255,0.08)' : '#F1F5F9' },
+                ]}
+              >
+                <Text style={[styles.topEditProfileText, { color: colors.foreground }]}>Edit</Text>
               </View>
             </View>
-
-            {/* Membership Row inside Profile Card */}
-            {showProCard && (
-              <View
-                style={{
-                  borderTopWidth: StyleSheet.hairlineWidth,
-                  borderTopColor: colors.border,
-                  marginTop: 14,
-                  marginHorizontal: -16,
-                  marginBottom: -16,
-                }}
-              >
-                <SettingRow
-                  icon="award"
-                  iconColor={settingIconColor}
-                  iconBg={settingIconBg}
-                  title="IPOVault Pro"
-                  subtitle={proCardSubtitle}
-                  isLast
-                  onPress={() => navigateTo('/pro-details')}
-                />
-              </View>
-            )}
-          </View>
+          </TouchableOpacity>
         </AnimatedEntrance>
 
-        {/* ── PREFERENCES ── */}
+        {/* ── ACCOUNT & PREFERENCES ── */}
         <AnimatedEntrance delay={110} distance={12}>
           <View style={styles.sectionWrap}>
             <View style={styles.sectionHeaderRow}>
-              <Text style={[styles.sectionHeading, { color: colors.mutedForeground }]}>PREFERENCES</Text>
+              <Text style={[styles.sectionHeading, { color: colors.mutedForeground }]}>GENERAL</Text>
             </View>
             <View style={[styles.cardGroup, { backgroundColor: colors.card, borderColor: colors.border }]}>
-              {/* Notifications & Alerts */}
+              {showProCard && (
+                <SettingRow
+                  icon="award"
+                  iconColor={settingIconColor}
+                  title="IPOVault Pro"
+                  subtitle={proCardSubtitle}
+                  onPress={() => navigateTo('/pro-details')}
+                />
+              )}
               <SettingRow
                 icon="bell"
                 iconColor={settingIconColor}
-                iconBg={settingIconBg}
-                title="Notifications & Alerts"
-                subtitle="IPO updates, allotments & sound"
-                isLast
+                title="Notifications"
                 onPress={() => setShowNotificationsSheet(true)}
               />
-            </View>
-          </View>
-        </AnimatedEntrance>
-
-        {/* ── DATA & STORAGE ── */}
-        <AnimatedEntrance delay={160} distance={12}>
-          <View style={styles.sectionWrap}>
-            <View style={styles.sectionHeaderRow}>
-              <Text style={[styles.sectionHeading, { color: colors.mutedForeground }]}>DATA & STORAGE</Text>
-            </View>
-            <View style={[styles.cardGroup, { backgroundColor: colors.card, borderColor: colors.border }]}>
               <SettingRow
                 icon="cloud"
                 iconColor={settingIconColor}
-                iconBg={settingIconBg}
                 title="Data & Backup"
-                subtitle="Cloud sync, Excel & JSON backups"
                 badge={dataBackupBadge}
                 isLast
                 onPress={() => navigateTo('/settings-data-backup')}
@@ -699,35 +717,29 @@ export default function SettingsScreen() {
           </View>
         </AnimatedEntrance>
 
-        {/* ── HELP & COMMUNITY ── */}
-        <AnimatedEntrance delay={210} distance={12}>
+        {/* ── SUPPORT ── */}
+        <AnimatedEntrance delay={190} distance={12}>
           <View style={styles.sectionWrap}>
             <View style={styles.sectionHeaderRow}>
-              <Text style={[styles.sectionHeading, { color: colors.mutedForeground }]}>HELP & COMMUNITY</Text>
+              <Text style={[styles.sectionHeading, { color: colors.mutedForeground }]}>SUPPORT</Text>
             </View>
             <View style={[styles.cardGroup, { backgroundColor: colors.card, borderColor: colors.border }]}>
               <SettingRow
                 icon="compass"
                 iconColor={settingIconColor}
-                iconBg={settingIconBg}
                 title="Help Center"
-                subtitle="Frequently asked questions & guides"
                 onPress={() => navigateTo('/help-center')}
               />
               <SettingRow
                 icon="message-square"
                 iconColor={settingIconColor}
-                iconBg={settingIconBg}
                 title="Send Feedback"
-                subtitle="Share ideas, bugs, or feature requests"
                 onPress={() => setShowFeedbackModal(true)}
               />
               <SettingRow
                 icon="message-circle"
                 iconColor={settingIconColor}
-                iconBg={settingIconBg}
                 title="Contact Support"
-                subtitle="Get direct assistance from our team"
                 isLast
                 onPress={() => navigateTo('/settings-contact-support')}
               />
@@ -735,40 +747,35 @@ export default function SettingsScreen() {
           </View>
         </AnimatedEntrance>
 
-        {/* ── LEGAL & ABOUT ── */}
-        <AnimatedEntrance delay={260} distance={12}>
+        {/* ── LEGAL ── */}
+        <AnimatedEntrance delay={240} distance={12}>
           <View style={styles.sectionWrap}>
             <View style={styles.sectionHeaderRow}>
-              <Text style={[styles.sectionHeading, { color: colors.mutedForeground }]}>LEGAL & ABOUT</Text>
+              <Text style={[styles.sectionHeading, { color: colors.mutedForeground }]}>LEGAL</Text>
             </View>
             <View style={[styles.cardGroup, { backgroundColor: colors.card, borderColor: colors.border }]}>
               <SettingRow
                 icon="shield"
                 iconColor={settingIconColor}
-                iconBg={settingIconBg}
                 title="Privacy Policy"
-                subtitle="How we protect your financial data"
                 onPress={() => setShowPrivacySheet(true)}
               />
               <SettingRow
                 icon="file-text"
                 iconColor={settingIconColor}
-                iconBg={settingIconBg}
                 title="Terms of Service"
-                subtitle="App usage rules & financial disclaimer"
                 onPress={() => setShowTermsSheet(true)}
               />
               <SettingRow
-                icon="shield"
+                icon="sliders"
                 iconColor={settingIconColor}
-                iconBg={settingIconBg}
                 title="Ad Privacy & Consent"
                 subtitle={
                   isUserPro
                     ? isLaunchPromo
-                      ? 'Ad-free in Early Access • Zero ad tracking'
-                      : 'Ad-free on Pro • Zero ad tracking'
-                    : 'Manage ad consent & privacy choices'
+                      ? 'Ad-free in Early Access'
+                      : 'Ad-free on Pro'
+                    : undefined
                 }
                 isLast
                 onPress={async () => {
@@ -797,15 +804,38 @@ export default function SettingsScreen() {
         {/* ── BOTTOM ACTIONS ── */}
         <AnimatedEntrance delay={290} distance={12}>
           <View style={styles.logoutSectionWrap}>
-            <PrimaryCTAButton
-              variant="destructive"
+            <TouchableOpacity
+              activeOpacity={0.72}
               onPress={handleLogout}
-              loading={busy}
-              loadingTitle="Logging Out…"
               disabled={busy}
-              title="Log Out"
-              icon={<Icon name="log-out" size={16} color="#FFFFFF" strokeWidth={2} />}
-            />
+              style={[
+                styles.bottomLogoutBtn,
+                {
+                  backgroundColor: colors.card,
+                  borderColor: colors.border,
+                },
+                busy && { opacity: 0.6 },
+              ]}
+            >
+              {busy ? (
+                <ActivityIndicator size="small" color={isDark ? '#F87171' : '#DC2626'} />
+              ) : (
+                <Icon
+                  name="log-out"
+                  size={16}
+                  color={isDark ? '#F87171' : '#DC2626'}
+                  strokeWidth={1.9}
+                />
+              )}
+              <Text
+                style={[
+                  styles.bottomLogoutText,
+                  { color: isDark ? '#F87171' : '#DC2626' },
+                ]}
+              >
+                {busy ? 'Logging Out…' : 'Log Out'}
+              </Text>
+            </TouchableOpacity>
           </View>
         </AnimatedEntrance>
       </Animated.ScrollView>
@@ -814,7 +844,7 @@ export default function SettingsScreen() {
       <ScoopedBottomSheet
         visible={showEditProfileModal}
         onClose={() => setShowEditProfileModal(false)}
-        maxHeight="86%"
+        maxHeight="84%"
       >
         <View style={styles.editSheetHeader}>
           <Text style={[styles.sheetTitle, { color: colors.foreground }]}>Edit Profile</Text>
@@ -826,7 +856,7 @@ export default function SettingsScreen() {
           contentContainerStyle={styles.editProfileSheetContent}
           keyboardShouldPersistTaps="handled"
         >
-          {/* Avatar + Quick Photo Actions */}
+          {/* Compact Identity Header */}
           <View style={styles.editHeroAvatarSection}>
             <TouchableOpacity
               activeOpacity={0.85}
@@ -858,84 +888,53 @@ export default function SettingsScreen() {
                   },
                 ]}
               >
-                <Icon name="camera" size={12} color={colors.background} strokeWidth={2} />
+                <Icon name="camera" size={11} color={colors.background} strokeWidth={2} />
               </View>
             </TouchableOpacity>
 
-            <View style={styles.editAvatarLinkRow}>
-              <TouchableOpacity
-                activeOpacity={0.7}
-                onPress={pickImage}
-                hitSlop={6}
-              >
-                <Text style={[styles.editPhotoLinkText, { color: colors.primary }]}>
-                  {avatarUri && isCustomAvatarUrl(avatarUri) ? 'Change Photo' : 'Add Photo'}
-                </Text>
-              </TouchableOpacity>
+            {!!emailStr && (
+              <Text style={[styles.editEmailSub, { color: colors.mutedForeground }]} numberOfLines={1}>
+                {emailStr}
+              </Text>
+            )}
+          </View>
 
-              {avatarUri && isCustomAvatarUrl(avatarUri) ? (
+          {/* Display Name Input */}
+          <View style={styles.editFieldBlock}>
+            <Text style={[styles.editFieldLabel, { color: colors.mutedForeground }]}>DISPLAY NAME</Text>
+            <View
+              style={[
+                styles.editInputBox,
+                { backgroundColor: colors.surface, borderColor: colors.border },
+              ]}
+            >
+              <TextInput
+                style={[styles.editTextInput, { color: colors.foreground }]}
+                value={editNameInput}
+                onChangeText={setEditNameInput}
+                placeholder="Enter your name"
+                placeholderTextColor={colors.mutedForeground}
+                autoCapitalize="words"
+                returnKeyType="done"
+                onSubmitEditing={handleSaveProfile}
+              />
+              {editNameInput.length > 0 ? (
                 <TouchableOpacity
-                  activeOpacity={0.7}
-                  onPress={async () => {
-                    setAvatarUri(null);
-                    await updateProfile(usernameStr || defaultDisplayName, null);
-                    showSuccess('Photo Removed', 'Profile photo has been reset.');
-                  }}
-                  hitSlop={6}
+                  onPress={() => setEditNameInput('')}
+                  hitSlop={8}
+                  style={{ padding: 2 }}
                 >
-                  <Text style={[styles.editPhotoLinkText, { color: '#EF4444' }]}>Remove</Text>
+                  <Icon name="x-circle" size={16} color={colors.mutedForeground} strokeWidth={1.8} />
                 </TouchableOpacity>
               ) : null}
             </View>
           </View>
 
-          {/* Profile Fields Group */}
+          {/* Compact Account Actions */}
           <View
             style={[
               styles.editGroupedCard,
-              { backgroundColor: colors.surface, borderColor: colors.border },
-            ]}
-          >
-            <View style={styles.editFieldRow}>
-              <Text style={[styles.editFieldLabel, { color: colors.mutedForeground }]}>Display Name</Text>
-              <View style={styles.editFieldInputRow}>
-                <TextInput
-                  style={[styles.editTextInput, { color: colors.foreground }]}
-                  value={editNameInput}
-                  onChangeText={setEditNameInput}
-                  placeholder="Enter your name"
-                  placeholderTextColor={colors.mutedForeground}
-                  autoCapitalize="words"
-                  returnKeyType="done"
-                  onSubmitEditing={handleSaveProfile}
-                />
-                {editNameInput.length > 0 ? (
-                  <TouchableOpacity
-                    onPress={() => setEditNameInput('')}
-                    hitSlop={8}
-                    style={{ padding: 2 }}
-                  >
-                    <Icon name="x-circle" size={16} color={colors.mutedForeground} strokeWidth={1.8} />
-                  </TouchableOpacity>
-                ) : null}
-              </View>
-            </View>
-
-            {!!emailStr && (
-              <View style={[styles.editFieldRow, styles.editFieldDivider, { borderTopColor: colors.border }]}>
-                <Text style={[styles.editFieldLabel, { color: colors.mutedForeground }]}>Email</Text>
-                <Text style={[styles.editReadOnlyValue, { color: colors.mutedForeground }]} numberOfLines={1}>
-                  {emailStr}
-                </Text>
-              </View>
-            )}
-          </View>
-
-          {/* Account Actions Group */}
-          <View
-            style={[
-              styles.editGroupedCard,
-              { backgroundColor: colors.surface, borderColor: colors.border },
+              { backgroundColor: colors.card, borderColor: colors.border },
             ]}
           >
             <TouchableOpacity
@@ -946,15 +945,8 @@ export default function SettingsScreen() {
               }}
               style={styles.editActionRow}
             >
-              <View style={[styles.sheetRowIcon, { backgroundColor: settingIconBg }]}>
-                <Icon name="lock" size={16} color={settingIconColor} strokeWidth={1.8} />
-              </View>
-              <View style={styles.sheetRowText}>
-                <Text style={[styles.sheetRowTitle, { color: colors.foreground }]}>Change Password</Text>
-                <Text style={[styles.sheetRowDesc, { color: colors.mutedForeground }]} numberOfLines={1}>
-                  Send a reset link to your email
-                </Text>
-              </View>
+              <Icon name="lock" size={16} color={colors.mutedForeground} strokeWidth={1.8} />
+              <Text style={[styles.editActionLabel, { color: colors.foreground }]}>Change Password</Text>
               <Icon name="chevron-right" size={16} color={colors.mutedForeground} />
             </TouchableOpacity>
 
@@ -966,20 +958,8 @@ export default function SettingsScreen() {
                 style={[styles.editActionRow, styles.editFieldDivider, { borderTopColor: colors.border }]}
                 accessibilityLabel="Delete Account"
               >
-                <View
-                  style={[
-                    styles.sheetRowIcon,
-                    { backgroundColor: isDark ? 'rgba(239, 68, 68, 0.14)' : '#FEF2F2' },
-                  ]}
-                >
-                  <Icon name="trash-2" size={16} color="#EF4444" strokeWidth={1.8} />
-                </View>
-                <View style={styles.sheetRowText}>
-                  <Text style={[styles.sheetRowTitle, { color: '#EF4444' }]}>Delete Account</Text>
-                  <Text style={[styles.sheetRowDesc, { color: colors.mutedForeground }]} numberOfLines={1}>
-                    Permanently remove account and cloud data
-                  </Text>
-                </View>
+                <Icon name="trash-2" size={16} color="#EF4444" strokeWidth={1.8} />
+                <Text style={[styles.editActionLabel, { color: '#EF4444' }]}>Delete Account</Text>
                 <Icon name="chevron-right" size={16} color={colors.mutedForeground} />
               </TouchableOpacity>
             )}
@@ -1002,99 +982,67 @@ export default function SettingsScreen() {
 
         <ScrollView
           style={styles.sheetScroll}
-          contentContainerStyle={{ paddingBottom: 12 }}
+          contentContainerStyle={{ paddingBottom: 20 }}
           showsVerticalScrollIndicator={false}
         >
-          <View style={[styles.sheetCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-            {/* IPO Updates */}
-            <View style={[styles.sheetRow, { borderBottomColor: colors.border }]}>
-              <View style={[styles.sheetRowIcon, { backgroundColor: settingIconBg }]}>
-                <Icon name="bar-chart-2" size={16} color={settingIconColor} strokeWidth={1.8} />
-              </View>
-              <View style={styles.sheetRowText}>
-                <Text style={[styles.sheetRowTitle, { color: colors.foreground }]}>IPO Updates</Text>
-                <Text style={[styles.sheetRowDesc, { color: colors.mutedForeground }]}>Opening and closing dates</Text>
-              </View>
-              <IOSToggle
-                value={ipoUpdates}
-                onValueChange={(val) => {
-                  setIpoUpdates(val);
-                  setNotificationPreference('IPO_UPDATES', val);
-                }}
-              />
+          {/* IPO Updates */}
+          <View style={[styles.sheetRow, { borderBottomColor: colors.border }]}>
+            <View style={styles.sheetRowText}>
+              <Text style={[styles.sheetRowTitle, { color: colors.foreground }]}>IPO Updates</Text>
+              <Text style={[styles.sheetRowDesc, { color: colors.mutedForeground }]}>Upcoming, opens, closing &amp; listing prices</Text>
             </View>
+            <IOSToggle
+              value={ipoUpdates}
+              onValueChange={(val) => {
+                setIpoUpdates(val);
+                setNotificationPreference('IPO_UPDATES', val);
+              }}
+            />
+          </View>
 
-            {/* Allotment Results */}
-            <View style={[styles.sheetRow, { borderBottomColor: colors.border }]}>
-              <View style={[styles.sheetRowIcon, { backgroundColor: settingIconBg }]}>
-                <Icon name="award" size={16} color={settingIconColor} strokeWidth={1.8} />
-              </View>
-              <View style={styles.sheetRowText}>
-                <Text style={[styles.sheetRowTitle, { color: colors.foreground }]}>Allotment Results</Text>
-                <Text style={[styles.sheetRowDesc, { color: colors.mutedForeground }]}>Status changes & allocations</Text>
-              </View>
-              <IOSToggle
-                value={allotmentResults}
-                onValueChange={(val) => {
-                  setAllotmentResults(val);
-                  setNotificationPreference('ALLOTMENT_RESULTS', val);
-                }}
-              />
+          {/* Allotment Results */}
+          <View style={[styles.sheetRow, { borderBottomColor: colors.border }]}>
+            <View style={styles.sheetRowText}>
+              <Text style={[styles.sheetRowTitle, { color: colors.foreground }]}>Allotment Results</Text>
+              <Text style={[styles.sheetRowDesc, { color: colors.mutedForeground }]}>Expected today &amp; allotment results</Text>
             </View>
+            <IOSToggle
+              value={allotmentResults}
+              onValueChange={(val) => {
+                setAllotmentResults(val);
+                setNotificationPreference('ALLOTMENT_RESULTS', val);
+              }}
+            />
+          </View>
 
-            {/* Price Alerts */}
-            <View style={[styles.sheetRow, { borderBottomColor: colors.border }]}>
-              <View style={[styles.sheetRowIcon, { backgroundColor: settingIconBg }]}>
-                <Icon name="trending-up" size={16} color={settingIconColor} strokeWidth={1.8} />
-              </View>
-              <View style={styles.sheetRowText}>
-                <Text style={[styles.sheetRowTitle, { color: colors.foreground }]}>Price Alerts</Text>
-                <Text style={[styles.sheetRowDesc, { color: colors.mutedForeground }]}>Significant GMP & market moves</Text>
-              </View>
-              <IOSToggle
-                value={priceAlerts}
-                onValueChange={(val) => {
-                  setPriceAlerts(val);
-                  setNotificationPreference('PRICE_ALERTS', val);
-                }}
-              />
+          {/* App Updates */}
+          <View style={[styles.sheetRow, { borderBottomColor: colors.border }]}>
+            <View style={styles.sheetRowText}>
+              <Text style={[styles.sheetRowTitle, { color: colors.foreground }]}>App Updates</Text>
+              <Text style={[styles.sheetRowDesc, { color: colors.mutedForeground }]}>New releases and improvements</Text>
             </View>
+            <IOSToggle
+              value={appUpdates}
+              onValueChange={(val) => {
+                setAppUpdates(val);
+                setNotificationPreference('APP_UPDATES', val);
+              }}
+            />
+          </View>
 
-            {/* App Updates */}
-            <View style={[styles.sheetRow, { borderBottomColor: colors.border }]}>
-              <View style={[styles.sheetRowIcon, { backgroundColor: settingIconBg }]}>
-                <Icon name="bell" size={16} color={settingIconColor} strokeWidth={1.8} />
-              </View>
-              <View style={styles.sheetRowText}>
-                <Text style={[styles.sheetRowTitle, { color: colors.foreground }]}>App Updates</Text>
-                <Text style={[styles.sheetRowDesc, { color: colors.mutedForeground }]}>New features & improvements</Text>
-              </View>
-              <IOSToggle
-                value={appUpdates}
-                onValueChange={(val) => {
-                  setAppUpdates(val);
-                  setNotificationPreference('APP_UPDATES', val);
-                }}
-              />
+          {/* Notification Sound */}
+          <View style={[styles.sheetRow, { borderBottomWidth: 0 }]}>
+            <View style={styles.sheetRowText}>
+              <Text style={[styles.sheetRowTitle, { color: colors.foreground }]}>Notification Sound</Text>
+              <Text style={[styles.sheetRowDesc, { color: colors.mutedForeground }]}>Play tone on alerts</Text>
             </View>
-
-            {/* Notification Sound */}
-            <View style={[styles.sheetRow, { borderBottomWidth: 0 }]}>
-              <View style={[styles.sheetRowIcon, { backgroundColor: settingIconBg }]}>
-                <Icon name="volume-2" size={16} color={settingIconColor} strokeWidth={1.8} />
-              </View>
-              <View style={styles.sheetRowText}>
-                <Text style={[styles.sheetRowTitle, { color: colors.foreground }]}>Notification Sound</Text>
-                <Text style={[styles.sheetRowDesc, { color: colors.mutedForeground }]}>Play tone on important alerts</Text>
-              </View>
-              <IOSToggle
-                value={notificationSound}
-                onValueChange={(val) => {
-                  setNotificationSound(val);
-                  setNotificationPreference('SOUND', val);
-                }}
-              />
-            </View>
+            <IOSToggle
+              value={notificationSound}
+              onValueChange={(val) => {
+                setNotificationSound(val);
+                setNotificationPreference('SOUND', val);
+              }}
+            />
           </View>
         </ScrollView>
       </ScoopedBottomSheet>
@@ -1282,7 +1230,8 @@ const styles = StyleSheet.create({
   },
   header: {
     paddingHorizontal: 16,
-    height: 56,
+    minHeight: 48,
+    paddingVertical: 4,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
@@ -1295,34 +1244,33 @@ const styles = StyleSheet.create({
     marginBottom: 2,
   },
   headerTitle: {
-    fontSize: 30,
+    fontSize: 28,
     fontFamily: 'GoogleSansFlex_700Bold',
-    letterSpacing: -0.8,
-    lineHeight: 34,
+    letterSpacing: -0.7,
+    lineHeight: 33,
   },
 
-  // ── Hero Profile Card (Matches App Card Architecture) ──
   heroProfileCard: {
     borderRadius: 16,
     borderWidth: 1,
-    padding: 16,
+    paddingHorizontal: 16,
+    paddingVertical: 14,
     marginBottom: 20,
     overflow: 'hidden',
   },
   heroProfileTopRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 14,
-    marginBottom: 6,
+    gap: 13,
   },
   heroAvatarContainer: {
     position: 'relative',
   },
   heroAvatarCircle: {
-    width: 52,
-    height: 52,
-    borderRadius: 26,
-    borderWidth: 1.5,
+    width: 50,
+    height: 50,
+    borderRadius: 25,
+    borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
     overflow: 'hidden',
@@ -1332,7 +1280,7 @@ const styles = StyleSheet.create({
     height: '100%',
   },
   heroAvatarText: {
-    fontSize: 21,
+    fontSize: 20,
     fontFamily: 'GoogleSansFlex_700Bold',
   },
   avatarCameraBadge: {
@@ -1354,24 +1302,25 @@ const styles = StyleSheet.create({
   heroProfileInfo: {
     flex: 1,
     minWidth: 0,
-    gap: 1.5,
+    gap: 2,
   },
   heroNameRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: 7,
+    flexWrap: 'wrap',
   },
   heroName: {
-    fontSize: 16.5,
+    flexShrink: 1,
+    fontSize: 16,
     fontFamily: 'GoogleSansFlex_600SemiBold',
     letterSpacing: -0.2,
   },
   statusBadge: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
     paddingHorizontal: 6,
-    paddingVertical: 1.5,
+    paddingVertical: 2,
     borderRadius: 5,
   },
   statusDotGreen: {
@@ -1382,12 +1331,11 @@ const styles = StyleSheet.create({
   },
   statusBadgeText: {
     fontSize: 9.5,
-    fontFamily: 'GoogleSansFlex_700Bold',
-    color: '#10B981',
-    letterSpacing: 0.5,
+    fontFamily: 'GoogleSansFlex_600SemiBold',
+    letterSpacing: 0.4,
   },
   heroEmail: {
-    fontSize: 12,
+    fontSize: 12.5,
     fontFamily: 'GoogleSansFlex_400Regular',
   },
 
@@ -1400,35 +1348,32 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 5,
-    height: 28,
+    height: 30,
     paddingHorizontal: 13,
     borderRadius: 9999,
   },
   topEditProfileText: {
-    fontSize: 12,
-    fontFamily: 'GoogleSansFlex_700Bold',
-    letterSpacing: -0.1,
+    fontSize: 12.5,
+    fontFamily: 'GoogleSansFlex_600SemiBold',
   },
 
   // ── Bottom Log Out Button ──
   logoutSectionWrap: {
-    marginTop: 10,
+    marginTop: 4,
     marginBottom: 8,
   },
   bottomLogoutBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    height: 48,
-    borderRadius: 9999,
+    height: 50,
+    borderRadius: 16,
+    borderWidth: 1,
     gap: 8,
-    backgroundColor: '#EF4444',
   },
   bottomLogoutText: {
-    fontSize: 14.5,
-    fontFamily: 'GoogleSansFlex_700Bold',
-    color: '#FFFFFF',
+    fontSize: 15,
+    fontFamily: 'GoogleSansFlex_600SemiBold',
     letterSpacing: -0.1,
   },
 
@@ -1440,21 +1385,22 @@ const styles = StyleSheet.create({
   },
   editProfileSheetContent: {
     paddingHorizontal: 20,
-    paddingTop: 8,
+    paddingTop: 6,
     paddingBottom: 20,
     gap: 16,
   },
   editHeroAvatarSection: {
     alignItems: 'center',
-    paddingVertical: 4,
+    paddingTop: 2,
+    gap: 8,
   },
   editAvatarTouchable: {
     position: 'relative',
   },
   editAvatarMainCircle: {
-    width: 80,
-    height: 80,
-    borderRadius: 40,
+    width: 68,
+    height: 68,
+    borderRadius: 34,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
@@ -1465,72 +1411,71 @@ const styles = StyleSheet.create({
     height: '100%',
   },
   editAvatarLargeInitial: {
-    fontSize: 30,
+    fontSize: 26,
     fontFamily: 'GoogleSansFlex_700Bold',
   },
   editAvatarCameraPill: {
     position: 'absolute',
     bottom: -1,
     right: -1,
-    width: 26,
-    height: 26,
-    borderRadius: 13,
+    width: 24,
+    height: 24,
+    borderRadius: 12,
     borderWidth: 2,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  editAvatarLinkRow: {
+  editEmailSub: {
+    fontSize: 12.5,
+    fontFamily: 'GoogleSansFlex_400Regular',
+  },
+  editFieldBlock: {
+    gap: 6,
+  },
+  editFieldLabel: {
+    fontSize: 11,
+    fontFamily: 'GoogleSansFlex_600SemiBold',
+    letterSpacing: 0.7,
+    paddingLeft: 2,
+  },
+  editInputBox: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    gap: 16,
-    marginTop: 10,
+    borderRadius: 12,
+    borderWidth: 1,
+    paddingHorizontal: 14,
+    height: 48,
+    gap: 8,
   },
-  editPhotoLinkText: {
-    fontSize: 13,
-    fontFamily: 'GoogleSansFlex_600SemiBold',
+  editTextInput: {
+    flex: 1,
+    minWidth: 0,
+    fontSize: 15,
+    fontFamily: 'GoogleSansFlex_500Medium',
+    padding: 0,
+    paddingVertical: 0,
+    includeFontPadding: false,
+    textAlignVertical: 'center',
   },
   editGroupedCard: {
-    borderRadius: 16,
+    borderRadius: 14,
     borderWidth: 1,
     overflow: 'hidden',
-  },
-  editFieldRow: {
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    gap: 4,
   },
   editFieldDivider: {
     borderTopWidth: StyleSheet.hairlineWidth,
   },
-  editFieldLabel: {
-    fontSize: 11.5,
-    fontFamily: 'GoogleSansFlex_500Medium',
-  },
-  editFieldInputRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    minHeight: 28,
-  },
-  editTextInput: {
-    flex: 1,
-    fontSize: 15,
-    fontFamily: 'GoogleSansFlex_600SemiBold',
-    paddingVertical: 2,
-    paddingHorizontal: 0,
-  },
-  editReadOnlyValue: {
-    fontSize: 14,
-    fontFamily: 'GoogleSansFlex_400Regular',
-    paddingVertical: 2,
-  },
   editActionRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 16,
-    paddingVertical: 13,
+    paddingHorizontal: 14,
+    minHeight: 48,
     gap: 12,
+  },
+  editActionLabel: {
+    flex: 1,
+    fontSize: 14.5,
+    fontFamily: 'GoogleSansFlex_500Medium',
   },
 
   // ── Sections & Clean Grouped Cards ──
@@ -1557,53 +1502,47 @@ const styles = StyleSheet.create({
   navItemRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: 13,
+    paddingVertical: 14,
     paddingHorizontal: 16,
-    gap: 13,
+    gap: 12,
+    minHeight: 50,
   },
   navItemIconWrap: {
-    width: 38,
-    height: 38,
-    borderRadius: 12,
+    width: 24,
     alignItems: 'center',
     justifyContent: 'center',
   },
   navItemTextWrap: {
     flex: 1,
+    minWidth: 0,
     gap: 2,
   },
-  titleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
   navItemTitle: {
-    fontSize: 14.5,
-    fontFamily: 'GoogleSansFlex_600SemiBold',
+    fontSize: 15,
+    fontFamily: 'GoogleSansFlex_500Medium',
     letterSpacing: -0.1,
   },
   navItemSubtitle: {
-    fontSize: 11.5,
+    fontSize: 12,
     fontFamily: 'GoogleSansFlex_400Regular',
-    lineHeight: 15,
+    lineHeight: 16,
   },
   inlineBadge: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 6,
-    paddingVertical: 1.5,
-    borderRadius: 5,
+    gap: 5,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 9999,
   },
   badgeDot: {
-    width: 5,
-    height: 5,
-    borderRadius: 2.5,
+    width: 6,
+    height: 6,
+    borderRadius: 3,
   },
   badgeText: {
-    fontSize: 9.5,
-    fontFamily: 'GoogleSansFlex_700Bold',
-    letterSpacing: 0.3,
+    fontSize: 11,
+    fontFamily: 'GoogleSansFlex_600SemiBold',
   },
   chevronWrap: {
     alignItems: 'center',
@@ -1689,28 +1628,21 @@ const styles = StyleSheet.create({
   sheetRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: 13,
-    borderBottomWidth: 1,
+    paddingVertical: 14,
+    borderBottomWidth: StyleSheet.hairlineWidth,
     gap: 12,
-  },
-  sheetRowIcon: {
-    width: 36,
-    height: 36,
-    borderRadius: 11,
-    alignItems: 'center',
-    justifyContent: 'center',
   },
   sheetRowText: {
     flex: 1,
-    gap: 1.5,
+    gap: 2,
   },
   sheetRowTitle: {
-    fontSize: 14,
-    fontFamily: 'GoogleSansFlex_600SemiBold',
+    fontSize: 15,
+    fontFamily: 'GoogleSansFlex_500Medium',
     letterSpacing: -0.1,
   },
   sheetRowDesc: {
-    fontSize: 11.5,
+    fontSize: 12,
     fontFamily: 'GoogleSansFlex_400Regular',
   },
   sheetFooter: {

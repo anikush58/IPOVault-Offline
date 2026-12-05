@@ -9,7 +9,6 @@ import path from 'path';
 
 type ApplicationStatus =
   | 'Applied'
-  | 'Mandate Approved'
   | 'Allotted'
   | 'Partially Allotted'
   | 'Not Allotted'
@@ -329,7 +328,7 @@ async function runAllTests() {
   // ── TEST 4: Applications Tab Filtering & Count Accuracy ──────
   await test('4.1: Applications tab filter and counts properly separate Allotted and Holding', () => {
     function isAppliedStatus(st: string) {
-      return st === 'Applied' || st === 'Mandate Approved';
+      return st === 'Applied';
     }
     function isAllottedStatus(st: string) {
       return st === 'Allotted' || st === 'Partially Allotted';
@@ -340,7 +339,7 @@ async function runAllTests() {
 
     const testApps: { id: string; status: ApplicationStatus }[] = [
       { id: '1', status: 'Applied' },
-      { id: '2', status: 'Mandate Approved' },
+      { id: '2', status: 'Applied' },
       { id: '3', status: 'Allotted' },
       { id: '4', status: 'Partially Allotted' },
       { id: '5', status: 'Holding' },

@@ -22,11 +22,14 @@ import * as Haptics from 'expo-haptics';
 import { useRouter } from 'expo-router';
 import { useColors } from '@/hooks/useColors';
 import { useColorScheme } from '@/hooks/use-color-scheme';
+import { useResponsiveDimensions } from '@/hooks/useResponsiveDimensions';
+import { getIpoCardLogoMetrics } from '@/utils/responsive';
 import { IconButton } from '@/components/ui/IconButton';
 import { ScoopedBottomSheet } from '@/components/ui/ScoopedBottomSheet';
 import { PrimaryCTAButton } from '@/components/ui/PrimaryCTAButton';
 import { MergeOfficialBanner } from '@/components/ipo/MergeOfficialBanner';
 import { AnimatedEntrance } from '@/components/ui/AnimatedEntrance';
+import { IpoSegmentBadge, IpoStatusBadge } from '@/components/ipo/IpoBadges';
 import * as WebBrowser from 'expo-web-browser';
 import { calculateNormalizedIPOStatus } from '@/services/ipo/statusNormalizer';
 import { getRegistrarConfig } from '@/services/allotment/registrarConfig';
@@ -248,6 +251,8 @@ export function IPODetailsLayout({
   const isDark = colorScheme === 'dark';
   const insets = useSafeAreaInsets();
   const router = useRouter();
+  const { card } = useResponsiveDimensions();
+  const logoMetrics = getIpoCardLogoMetrics(card.logoSize);
 
   const [logoError, setLogoError] = useState(false);
   const [activeModal, setActiveModal] = useState<string | null>(null);
@@ -268,17 +273,8 @@ export function IPODetailsLayout({
     String(ipo.issueType || '').toUpperCase().includes('SME') ||
     companyName.toLowerCase().includes('sme');
 
-  const segmentLabel = isSme ? 'SME' : 'MAINBOARD';
-
-  const typeText =
-    sector ||
-    (ipo.issue_type && String(ipo.issue_type).trim() !== '' && String(ipo.issue_type).trim() !== '-'
-      ? String(ipo.issue_type).trim()
-      : null) ||
-    (ipo.issueType && String(ipo.issueType).trim() !== '' && String(ipo.issueType).trim() !== '-'
-      ? String(ipo.issueType).trim()
-      : null) ||
-    (isSme ? 'SME' : 'Mainboard');
+  const sectorText =
+    sector && !/^(mainboard|sme|general|n\/a|na|tba)$/i.test(sector) ? sector : null;
 
   // Status mapping
   const openDate = ipo.openDate || ipo.open_date || ipo.lifecycle?.openDate || null;
@@ -314,20 +310,6 @@ export function IPODetailsLayout({
   const isLive = isOpen || isClosingToday;
   const isAllotmentCheckable = isAllotmentOut || isListed || isAllotmentPending || isClosed;
   const hasBottomCta = isLive || isAllotmentCheckable;
-
-  const statusLabel = isClosingToday
-    ? 'CLOSING TODAY'
-    : isOpen
-    ? 'OPEN'
-    : isAllotmentPending
-    ? 'ALLOTMENT AWAITED'
-    : isAllotmentOut
-    ? 'ALLOTMENT OUT'
-    : isListed
-    ? 'LISTED'
-    : isClosed
-    ? 'CLOSED'
-    : 'UPCOMING';
 
   // Logo, Avatar Gradient & Initials
   const rawLogo = ipo.company?.logoUrl || ipo.logoUrl || ipo.logo_url || null;
@@ -1216,6 +1198,9 @@ export function IPODetailsLayout({
                 style={[
                   styles.logoCircle,
                   {
+                    width: logoMetrics.size,
+                    height: logoMetrics.size,
+                    borderRadius: logoMetrics.radius,
                     backgroundColor: '#FFFFFF',
                     borderColor: isDark ? '#334155' : '#E5E7EB',
                   },
@@ -1235,103 +1220,33 @@ export function IPODetailsLayout({
                     end={{ x: 1, y: 1 }}
                     style={styles.avatarGradient}
                   >
-                    <Text style={styles.avatarText}>{initials}</Text>
+                    <Text style={[styles.avatarText, { fontSize: logoMetrics.avatarFontSize }]}>{initials}</Text>
                   </LinearGradient>
                 )}
               </View>
 
-              {/* Title, Type & Badges */}
-              <View style={styles.heroMeta}>
-                <Text style={[styles.companyTitle, { color: colors.foreground }]} numberOfLines={2}>
+              {/* Title, Segment & Sector */}
+              <View style={[styles.heroMeta, { minWidth: 0 }]}>
+                <Text
+                  style={[styles.companyTitle, { color: colors.foreground }]}
+                  numberOfLines={1}
+                  ellipsizeMode="tail"
+                >
                   {companyName}
                 </Text>
 
-                {/* IPO Type / Sector Text */}
-                {typeText ? (
-                  <Text style={[styles.sectorText, { color: colors.mutedForeground }]} numberOfLines={1}>
-                    {typeText}
-                  </Text>
-                ) : null}
-
-                {/* Status Row */}
-                <View style={styles.badgesRow}>
-                  {/* Market Segment Badge */}
-                  <View
-                    style={[
-                      styles.badgePill,
-                      {
-                        backgroundColor: colors.surface,
-                        borderWidth: 1,
-                        borderColor: colors.border,
-                      },
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        styles.badgePillText,
-                        {
-                          color: colors.foreground,
-                        },
-                      ]}
-                    >
-                      {segmentLabel}
+                <View style={styles.heroSubRow}>
+                  <IpoSegmentBadge isSme={isSme} />
+                  {sectorText ? (
+                    <Text style={[styles.sectorText, { color: colors.mutedForeground }]} numberOfLines={1}>
+                      {sectorText}
                     </Text>
-                  </View>
-
-                  {/* Status Badge */}
-                  <View
-                    style={[
-                      styles.badgePill,
-                      {
-                        backgroundColor: isClosingToday
-                          ? (isDark ? 'rgba(245, 158, 11, 0.16)' : '#FFFBEB')
-                          : isOpen
-                          ? (isDark ? 'rgba(16, 185, 129, 0.16)' : '#ECFDF5')
-                          : isAllotmentOut
-                          ? (isDark ? 'rgba(6, 182, 212, 0.16)' : '#ECFEFF')
-                          : isClosed
-                          ? (isDark ? 'rgba(239, 68, 68, 0.16)' : '#FEF2F2')
-                          : isListed
-                          ? (isDark ? 'rgba(139, 92, 246, 0.16)' : '#F5F3FF')
-                          : (isDark ? 'rgba(59, 130, 246, 0.16)' : '#EFF6FF'),
-                        borderWidth: 1,
-                        borderColor: isClosingToday
-                          ? (isDark ? 'rgba(251, 191, 36, 0.35)' : '#FDE68A')
-                          : isOpen
-                          ? (isDark ? 'rgba(52, 211, 153, 0.35)' : '#A7F3D0')
-                          : isAllotmentOut
-                          ? (isDark ? 'rgba(34, 211, 238, 0.35)' : '#A5F3FC')
-                          : isClosed
-                          ? (isDark ? 'rgba(248, 113, 113, 0.35)' : '#FECACA')
-                          : isListed
-                          ? (isDark ? 'rgba(167, 139, 250, 0.35)' : '#DDD6FE')
-                          : (isDark ? 'rgba(96, 165, 250, 0.35)' : '#BFDBFE'),
-                      },
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        styles.badgePillText,
-                        {
-                          color: isClosingToday
-                            ? (isDark ? '#FBBF24' : '#B45309')
-                            : isOpen
-                            ? (isDark ? '#34D399' : '#059669')
-                            : isAllotmentOut
-                            ? (isDark ? '#22D3EE' : '#0E7490')
-                            : isClosed
-                            ? (isDark ? '#F87171' : '#DC2626')
-                            : isListed
-                            ? (isDark ? '#A78BFA' : '#6D28D9')
-                            : (isDark ? '#60A5FA' : '#2563EB'),
-                        },
-                      ]}
-                    >
-                      {statusLabel}
-                    </Text>
-                  </View>
+                  ) : null}
                 </View>
               </View>
+
+              {/* Status Badge aligned on the right side of the card */}
+              <IpoStatusBadge status={normStatus} style={{ flexShrink: 0, alignSelf: 'flex-start', marginTop: 2 }} />
             </View>
 
             {/* Horizontal Card Divider */}
@@ -2356,11 +2271,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     position: 'relative',
+    flexShrink: 0,
   },
   logoImg: {
     ...StyleSheet.absoluteFillObject,
-    width: 48,
-    height: 48,
     resizeMode: 'contain',
   },
   avatarGradient: {
@@ -2376,27 +2290,18 @@ const styles = StyleSheet.create({
   },
   heroMeta: {
     flex: 1,
-    gap: 4,
+    gap: 5,
+  },
+  heroSubRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 6,
   },
   companyTitle: {
     fontSize: 17,
     fontFamily: 'GoogleSansFlex_700Bold',
     lineHeight: 22,
-  },
-  badgesRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  badgePill: {
-    paddingHorizontal: 6,
-    paddingVertical: 1.5,
-    borderRadius: 5,
-  },
-  badgePillText: {
-    fontSize: 9.5,
-    fontFamily: 'GoogleSansFlex_700Bold',
-    letterSpacing: 0.4,
   },
   sectorText: {
     fontSize: 12,

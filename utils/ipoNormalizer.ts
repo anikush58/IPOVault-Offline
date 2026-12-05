@@ -314,6 +314,20 @@ export function findSafeMatchingIpo<
   if (exactMatches.length === 1) return exactMatches[0];
   if (exactMatches.length > 1) return undefined; // fail closed if ambiguous
 
+  // 3.5 Single-token unambiguous normalized exact match (e.g. "Swiggy IPO" <-> "Swiggy Limited")
+  // Skips truncated strings (ending in ... / …) and defers multi-token names to Step 4 prefix disambiguation.
+  const isTruncatedName = rawName.endsWith('...') || rawName.endsWith('…');
+  const targetClean = !isTruncatedName ? normalizeSearchTerm(rawName) : '';
+  if (targetClean && targetClean.split(' ').filter(Boolean).length === 1) {
+    const exactNormMatches = ipoList.filter((i) => {
+      const compClean = normalizeSearchTerm(i.company_name || '');
+      const ipoClean = normalizeSearchTerm(i.ipo_name || '');
+      return compClean === targetClean || ipoClean === targetClean;
+    });
+    if (exactNormMatches.length === 1) return exactNormMatches[0];
+    if (exactNormMatches.length > 1) return undefined; // fail closed if ambiguous
+  }
+
   // Helper to extract significant tokens
   const noiseWords = new Set([
     'ltd',
@@ -337,9 +351,54 @@ export function findSafeMatchingIpo<
 
   const targetTokens = tokenize(rawName);
 
-  // Generic or single-token names fail closed (e.g. "Adani", "Reliance")
-  if (targetTokens.length < 2) {
+  // Generic conglomerate/country words or short tokens fail closed when alone
+  const genericSingleTokens = new Set([
+    'adani',
+    'reliance',
+    'tata',
+    'bajaj',
+    'birla',
+    'mahindra',
+    'hdfc',
+    'icici',
+    'sbi',
+    'axis',
+    'kotak',
+    'india',
+    'indian',
+    'bharat',
+    'hindustan',
+    'national',
+    'global',
+    'premier',
+    'united',
+    'shree',
+    'shri',
+    'sri',
+  ]);
+
+  if (targetTokens.length === 0) {
     return undefined;
+  }
+
+  if (targetTokens.length === 1) {
+    const singleToken = targetTokens[0];
+    if (
+      isTruncatedName ||
+      singleToken.length < 5 ||
+      genericSingleTokens.has(singleToken)
+    ) {
+      return undefined;
+    }
+
+    // Allow an unambiguous specific leading token match (e.g. "Karamtara IPO" -> "Karamtara Engineering Limited")
+    const singleTokenMatches = ipoList.filter((i) => {
+      const candTokens1 = tokenize(i.company_name || '');
+      const candTokens2 = tokenize(i.ipo_name || '');
+      return candTokens1[0] === singleToken || candTokens2[0] === singleToken;
+    });
+
+    return singleTokenMatches.length === 1 ? singleTokenMatches[0] : undefined;
   }
 
   // 4. Token prefix matching

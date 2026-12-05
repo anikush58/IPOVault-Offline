@@ -14,6 +14,8 @@ import { useRouter } from 'expo-router';
 import * as Haptics from 'expo-haptics';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useColors } from '@/hooks/useColors';
+import { useResponsiveDimensions } from '@/hooks/useResponsiveDimensions';
+import { getIpoCardLogoMetrics } from '@/utils/responsive';
 import { IPOMasterRecord } from '@/services/ipo/types';
 import { useCompare } from '@/context/CompareContext';
 import { SegmentedTabControl } from '@/components/ui/SegmentedTabControl';
@@ -60,6 +62,8 @@ export function IPOExploreTab({
 }: IPOExploreTabProps) {
   const router = useRouter();
   const colors = useColors();
+  const { card } = useResponsiveDimensions();
+  const logoMetrics = getIpoCardLogoMetrics(card.logoSize);
   const insets = useSafeAreaInsets();
   const bottomPad = Math.max(insets.bottom + 110, 135);
   const { selectedIds } = useCompare();
@@ -200,7 +204,14 @@ export function IPOExploreTab({
                   {resolvedLogo ? (
                     <Image
                       source={{ uri: resolvedLogo }}
-                      style={styles.logoImageSmall}
+                      style={[
+                        styles.logoImageSmall,
+                        {
+                          width: logoMetrics.size,
+                          height: logoMetrics.size,
+                          borderRadius: logoMetrics.radius,
+                        },
+                      ]}
                       resizeMode="contain"
                     />
                   ) : (
@@ -208,9 +219,16 @@ export function IPOExploreTab({
                       colors={getAvatarGradient(companyNameStr)}
                       start={{ x: 0, y: 0 }}
                       end={{ x: 1, y: 1 }}
-                      style={styles.avatarSmall}
+                      style={[
+                        styles.avatarSmall,
+                        {
+                          width: logoMetrics.size,
+                          height: logoMetrics.size,
+                          borderRadius: logoMetrics.radius,
+                        },
+                      ]}
                     >
-                      <Text style={styles.avatarTextSmall}>{initials}</Text>
+                      <Text style={[styles.avatarTextSmall, { fontSize: logoMetrics.avatarFontSize }]}>{initials}</Text>
                     </LinearGradient>
                   )}
 

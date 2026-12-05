@@ -279,7 +279,7 @@ const deleteHdfcCheck = canDeleteBank('HDFC Bank', [
     id: 'app-active',
     user_id: 'user-2',
     ipo_id: 'ipo-2',
-    status: 'Mandate Approved',
+    status: 'Applied',
     sell_price: null,
     sale_date: null,
     tax: 0,

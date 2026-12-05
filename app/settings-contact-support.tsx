@@ -69,14 +69,11 @@ export default function SettingsContactSupportScreen() {
             activeOpacity={0.7}
             onPress={() => setShowInAppFeedbackModal(true)}
           >
-            <View style={[styles.iconWrap, { backgroundColor: settingIconBg }]}>
-              <Icon name="message-square" size={17} color={settingIconColor} />
+            <View style={styles.iconSlot}>
+              <Icon name="message-square" size={18} color={settingIconColor} />
             </View>
             <View style={styles.textWrap}>
               <Text style={[styles.rowTitle, { color: colors.foreground }]}>In-App Support</Text>
-              <Text style={[styles.rowSub, { color: colors.mutedForeground }]}>
-                Send us a message from within the app
-              </Text>
             </View>
             <Icon name="chevron-right" size={16} color={colors.mutedForeground} />
           </TouchableOpacity>
@@ -87,8 +84,8 @@ export default function SettingsContactSupportScreen() {
             activeOpacity={0.7}
             onPress={handleEmailSupport}
           >
-            <View style={[styles.iconWrap, { backgroundColor: settingIconBg }]}>
-              <Icon name="mail" size={17} color={settingIconColor} />
+            <View style={styles.iconSlot}>
+              <Icon name="mail" size={18} color={settingIconColor} />
             </View>
             <View style={styles.textWrap}>
               <Text style={[styles.rowTitle, { color: colors.foreground }]}>Email Support</Text>
@@ -105,14 +102,11 @@ export default function SettingsContactSupportScreen() {
             activeOpacity={0.7}
             onPress={handleWhatsAppSupport}
           >
-            <View style={[styles.iconWrap, { backgroundColor: settingIconBg }]}>
-              <Icon name="message-circle" size={17} color={settingIconColor} />
+            <View style={styles.iconSlot}>
+              <Icon name="message-circle" size={18} color={settingIconColor} />
             </View>
             <View style={styles.textWrap}>
               <Text style={[styles.rowTitle, { color: colors.foreground }]}>WhatsApp Support</Text>
-              <Text style={[styles.rowSub, { color: colors.mutedForeground }]}>
-                Chat with our support team
-              </Text>
             </View>
             <Icon name="chevron-right" size={16} color={colors.mutedForeground} />
           </TouchableOpacity>
@@ -151,26 +145,25 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingHorizontal: 16,
     paddingVertical: 14,
-    borderBottomWidth: 1,
+    borderBottomWidth: StyleSheet.hairlineWidth,
     gap: 12,
+    minHeight: 52,
   },
-  iconWrap: {
-    width: 38,
-    height: 38,
-    borderRadius: 12,
+  iconSlot: {
+    width: 24,
     alignItems: 'center',
     justifyContent: 'center',
   },
   textWrap: { flex: 1 },
   rowTitle: {
-    fontSize: 14.5,
-    fontFamily: 'GoogleSansFlex_700Bold',
-    letterSpacing: -0.2,
+    fontSize: 15,
+    fontFamily: 'GoogleSansFlex_500Medium',
+    letterSpacing: -0.1,
   },
   rowSub: {
-    fontSize: 11.5,
+    fontSize: 12,
     fontFamily: 'GoogleSansFlex_400Regular',
-    marginTop: 1,
+    marginTop: 2,
   },
 
   footerNote: {

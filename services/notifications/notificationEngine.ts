@@ -1,12 +1,13 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
 import { IPOMasterRecord } from '@/services/ipo/types';
-import { evaluateIPORadarScore } from '@/services/ipo/radarScoringEngine';
 import { safeRunAsync, safeGetFirstAsync, safeGetAllAsync } from '@/utils/sqliteDebug';
 import { safeAsyncStorage } from '@/utils/safeAsyncStorage';
 import { concurrencyTelemetry } from '@/utils/concurrencyTelemetry';
 import { ApiClient } from '@/services/api/ApiClient';
+import { API_BASE_URL } from '@/constants/apiConfig';
 import { ENDPOINTS } from '@/services/api/Endpoints';
 import { getAuthHeaders } from '@/services/api/authHeaders';
+import { backendSyncEmitter } from '@/services/ipo/BackendSyncEmitter';
 
 function generateUUID(): string {
   try {
@@ -26,6 +27,9 @@ export type NotificationType =
   | 'IPO_OPEN'
   | 'IPO_CLOSING_SOON'
   | 'IPO_CLOSING_TODAY'
+  | 'IPO_ALLOTMENT_EXPECTED'
+  | 'IPO_LISTING_TODAY'
+  | 'IPO_LISTED_PRICE'
   | 'ALLOTTED'
   | 'PARTIALLY_ALLOTTED'
   | 'NOT_ALLOTTED'
@@ -48,15 +52,6 @@ export interface NotificationRecord {
 export const GMP_THRESHOLD_CONFIG = {
   MIN_ABS_CHANGE: 10,  // ₹10 change
   MIN_PCT_CHANGE: 15,  // 15% change
-};
-
-const RADAR_CATEGORY_RANK: Record<string, number> = {
-  AVOID: 0,
-  LOW_PRIORITY: 1,
-  NEUTRAL: 2,
-  MOMENTUM_CANDIDATE: 3,
-  WATCH: 4,
-  HIGH_CONVICTION: 5,
 };
 
 // ── Native Module Accessor & Test Mock Injection ─────────────────────────────
@@ -209,6 +204,8 @@ export interface NotificationPreferences {
   sound: boolean;
 }
 
+let cachedSoundEnabled: boolean | null = null;
+
 export async function getNotificationPreferences(): Promise<NotificationPreferences> {
   try {
     const [ipo, allotment, price, app, sound] = await Promise.all([
@@ -218,12 +215,13 @@ export async function getNotificationPreferences(): Promise<NotificationPreferen
       safeAsyncStorage.getItem(NOTIFICATION_PREF_KEYS.APP_UPDATES),
       safeAsyncStorage.getItem(NOTIFICATION_PREF_KEYS.SOUND),
     ]);
+    cachedSoundEnabled = sound !== 'false';
     return {
       ipoUpdates: ipo !== 'false',
       allotmentResults: allotment !== 'false',
       priceAlerts: price !== 'false',
       appUpdates: app !== 'false',
-      sound: sound !== 'false',
+      sound: cachedSoundEnabled,
     };
   } catch {
     return {
@@ -236,16 +234,108 @@ export async function getNotificationPreferences(): Promise<NotificationPreferen
   }
 }
 
+const BACKEND_PREF_MAPPING: Partial<
+  Record<keyof typeof NOTIFICATION_PREF_KEYS, string[]>
+> = {
+  IPO_UPDATES: ['IPO_OPENED', 'IPO_CLOSED', 'IPO_LISTING_SOON', 'IPO_DATA_CHANGED'],
+  ALLOTMENT_RESULTS: ['ALLOTTED_RESULT_AVAILABLE'],
+};
+
+async function syncPreferenceToBackend(
+  key: keyof typeof NOTIFICATION_PREF_KEYS,
+  enabled: boolean,
+): Promise<void> {
+  const backendTypes = BACKEND_PREF_MAPPING[key];
+  if (!backendTypes || backendTypes.length === 0) return;
+
+  try {
+    const authHeaders = await getAuthHeaders();
+    if (!authHeaders.Authorization) return;
+
+    const apiClient = new ApiClient({
+      baseUrl: API_BASE_URL || 'https://api.getipovault.in',
+      timeoutMs: 8000,
+    });
+    await Promise.all(
+      backendTypes.map((type) =>
+        apiClient.put(
+          ENDPOINTS.NOTIFICATION_PREFERENCE_BY_TYPE(type),
+          { enabled },
+          authHeaders,
+        ),
+      ),
+    );
+  } catch (err) {
+    if (__DEV__) {
+      console.warn('[Notifications] syncPreferenceToBackend error:', err);
+    }
+  }
+}
+
+export async function syncNotificationPreferencesFromBackend(): Promise<NotificationPreferences> {
+  const localPrefs = await getNotificationPreferences();
+  try {
+    const authHeaders = await getAuthHeaders();
+    if (!authHeaders.Authorization) return localPrefs;
+
+    const apiClient = new ApiClient({
+      baseUrl: API_BASE_URL || 'https://api.getipovault.in',
+      timeoutMs: 8000,
+    });
+    const res = await apiClient.get<{
+      preferences?: Array<{ type: string; enabled: boolean; isDefault?: boolean }>;
+    }>(ENDPOINTS.NOTIFICATION_PREFERENCES, undefined, authHeaders);
+
+    const list = res.data?.preferences;
+    if (!Array.isArray(list) || list.length === 0) return localPrefs;
+
+    const explicitByType = new Map<string, { enabled: boolean; isDefault: boolean }>();
+    for (const p of list) {
+      explicitByType.set(p.type, {
+        enabled: p.enabled,
+        isDefault: Boolean(p.isDefault),
+      });
+    }
+
+    const updated: NotificationPreferences = { ...localPrefs };
+    const ipoOpenPref = explicitByType.get('IPO_OPENED');
+    if (ipoOpenPref && !ipoOpenPref.isDefault) {
+      updated.ipoUpdates = ipoOpenPref.enabled;
+      await safeAsyncStorage.setItem(
+        NOTIFICATION_PREF_KEYS.IPO_UPDATES,
+        ipoOpenPref.enabled ? 'true' : 'false',
+      );
+    }
+    const allotPref = explicitByType.get('ALLOTTED_RESULT_AVAILABLE');
+    if (allotPref && !allotPref.isDefault) {
+      updated.allotmentResults = allotPref.enabled;
+      await safeAsyncStorage.setItem(
+        NOTIFICATION_PREF_KEYS.ALLOTMENT_RESULTS,
+        allotPref.enabled ? 'true' : 'false',
+      );
+    }
+
+    return updated;
+  } catch {
+    return localPrefs;
+  }
+}
+
 export async function setNotificationPreference(
   key: keyof typeof NOTIFICATION_PREF_KEYS,
   value: boolean
 ): Promise<void> {
   try {
+    if (key === 'SOUND') {
+      cachedSoundEnabled = value;
+    }
     await safeAsyncStorage.setItem(NOTIFICATION_PREF_KEYS[key], value ? 'true' : 'false');
     if (value) {
       // User explicitly turned on an alert type; request notification permissions if not yet granted
       await requestNotificationPermission(true);
     }
+    // Propagate preference change to backend so server push notifications honor it too
+    void syncPreferenceToBackend(key, value);
   } catch (err) {
     if (__DEV__) console.warn('[Notifications] setNotificationPreference error:', err);
   }
@@ -267,14 +357,17 @@ export async function scheduleLocalNotification(
         type === 'NEW_IPO' ||
         type === 'IPO_OPEN' ||
         type === 'IPO_CLOSING_SOON' ||
-        type === 'IPO_CLOSING_TODAY'
+        type === 'IPO_CLOSING_TODAY' ||
+        type === 'IPO_LISTING_TODAY' ||
+        type === 'IPO_LISTED_PRICE'
       ) {
         const pref = await safeAsyncStorage.getItem(NOTIFICATION_PREF_KEYS.IPO_UPDATES);
         if (pref === 'false') return null;
       } else if (
         type === 'ALLOTTED' ||
         type === 'PARTIALLY_ALLOTTED' ||
-        type === 'NOT_ALLOTTED'
+        type === 'NOT_ALLOTTED' ||
+        type === 'IPO_ALLOTMENT_EXPECTED'
       ) {
         const pref = await safeAsyncStorage.getItem(NOTIFICATION_PREF_KEYS.ALLOTMENT_RESULTS);
         if (pref === 'false') return null;
@@ -339,6 +432,8 @@ export async function scheduleLocalNotification(
   return null;
 }
 
+const inFlightNotificationDedupeKeys = new Set<string>();
+
 // Generate deduplicated notification in SQLite
 export async function createDeduplicatedNotification(
   db: SQLiteDatabase,
@@ -355,71 +450,82 @@ export async function createDeduplicatedNotification(
   },
   existingDedupeKeys?: Set<string>
 ): Promise<NotificationRecord | null> {
-  if (existingDedupeKeys) {
-    if (existingDedupeKeys.has(params.dedupe_key)) {
-      return null; // Already generated! Instant $O(1)$ memory check
+  if (inFlightNotificationDedupeKeys.has(params.dedupe_key)) {
+    return null;
+  }
+  inFlightNotificationDedupeKeys.add(params.dedupe_key);
+
+  try {
+    if (existingDedupeKeys) {
+      if (existingDedupeKeys.has(params.dedupe_key)) {
+        return null; // Already generated! Instant $O(1)$ memory check
+      }
+    } else {
+      const existing = await safeGetFirstAsync<NotificationRecord>(
+        db,
+        'SELECT * FROM notifications WHERE dedupe_key = ?',
+        [params.dedupe_key],
+        'createDeduplicatedNotification.check'
+      );
+
+      if (existing) {
+        return null; // Already generated! Prevents duplicates from repeated syncs
+      }
     }
-  } else {
-    const existing = await safeGetFirstAsync<NotificationRecord>(
+
+    const id = generateUUID();
+    const now = new Date().toISOString();
+
+    await safeRunAsync(
       db,
-      'SELECT * FROM notifications WHERE dedupe_key = ?',
-      [params.dedupe_key],
-      'createDeduplicatedNotification.check'
+      `INSERT INTO notifications (id, type, ipo_id, application_id, title, body, created_at, read_at, delivered_at, dedupe_key)
+       VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)`,
+      [
+        id,
+        params.type,
+        params.ipo_id || null,
+        params.application_id || null,
+        params.title,
+        params.body,
+        now,
+        now, // delivered timestamp
+        params.dedupe_key,
+      ],
+      'createDeduplicatedNotification.insert'
     );
 
-    if (existing) {
-      return null; // Already generated! Prevents duplicates from repeated syncs
+    if (existingDedupeKeys) {
+      existingDedupeKeys.add(params.dedupe_key);
     }
-  }
 
-  const id = generateUUID();
-  const now = new Date().toISOString();
+    backendSyncEmitter.notifyChange('notifications');
 
-  await safeRunAsync(
-    db,
-    `INSERT INTO notifications (id, type, ipo_id, application_id, title, body, created_at, read_at, delivered_at, dedupe_key)
-     VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)`,
-    [
+    // Trigger local device alert unless explicitly skipped (e.g. pre-scheduled native alarm)
+    if (!params.skipNativeAlert) {
+      await scheduleLocalNotification(
+        params.title,
+        params.body,
+        { ipoId: params.ipo_id, type: params.type },
+        params.trigger,
+        params.identifier
+      );
+    }
+
+    return {
       id,
-      params.type,
-      params.ipo_id || null,
-      params.application_id || null,
-      params.title,
-      params.body,
-      now,
-      now, // delivered timestamp
-      params.dedupe_key,
-    ],
-    'createDeduplicatedNotification.insert'
-  );
-
-  if (existingDedupeKeys) {
-    existingDedupeKeys.add(params.dedupe_key);
+      type: params.type,
+      ipo_id: params.ipo_id || null,
+      application_id: params.application_id || null,
+      title: params.title,
+      body: params.body,
+      created_at: now,
+      read_at: null,
+      delivered_at: now,
+      dedupe_key: params.dedupe_key,
+    };
+  } finally {
+    inFlightNotificationDedupeKeys.delete(params.dedupe_key);
   }
-
-  // Trigger local device alert unless explicitly skipped (e.g. pre-scheduled native alarm)
-  if (!params.skipNativeAlert) {
-    await scheduleLocalNotification(
-      params.title,
-      params.body,
-      { ipoId: params.ipo_id, type: params.type },
-      params.trigger,
-      params.identifier
-    );
-  }
-
-  return {
-    id,
-    type: params.type,
-    ipo_id: params.ipo_id || null,
-    application_id: params.application_id || null,
-    title: params.title,
-    body: params.body,
-    created_at: now,
-    read_at: null,
-    delivered_at: now,
-    dedupe_key: params.dedupe_key,
-  };
 }
 
 /**
@@ -517,9 +623,6 @@ export async function scheduleAdvanceIPONotifications(
   }
 
   const todayStr = new Date().toISOString().split('T')[0];
-  const tomorrow = new Date();
-  tomorrow.setDate(tomorrow.getDate() + 1);
-  const tomorrowStr = tomorrow.toISOString().split('T')[0];
 
   const newlyScheduledKeys: string[] = [];
   let scheduledCount = 0;
@@ -529,11 +632,11 @@ export async function scheduleAdvanceIPONotifications(
     const ipoName = ipo.company_name || ipo.ipo_name || 'IPO';
     const copy = formatIpoLifecycleCopy(ipoName);
 
-    // 1. Advance schedule for IPO OPEN (10:00 AM IST on open_date)
+    // 1. Advance schedule for IPO OPEN (09:30 AM IST on open_date)
     if (ipo.open_date && ipo.open_date > todayStr) {
       const openSchedDedupe = `sched_open_${ipo.id}_${ipo.open_date}`;
       if (!keysSet.has(openSchedDedupe)) {
-        const targetOpenDate = new Date(`${ipo.open_date}T10:00:00+05:30`);
+        const targetOpenDate = new Date(`${ipo.open_date}T09:30:00+05:30`);
         if (targetOpenDate.getTime() > Date.now()) {
           const schedId = await scheduleLocalNotification(
             copy.open.title,
@@ -551,30 +654,7 @@ export async function scheduleAdvanceIPONotifications(
       }
     }
 
-    // 2. Advance schedule for IPO CLOSING SOON (10:00 AM IST on day before close_date)
-    if (ipo.close_date && ipo.close_date > tomorrowStr) {
-      const closeSoonSchedDedupe = `sched_close_soon_${ipo.id}_${ipo.close_date}`;
-      if (!keysSet.has(closeSoonSchedDedupe)) {
-        const closeDateObj = new Date(`${ipo.close_date}T10:00:00+05:30`);
-        const oneDayBefore = new Date(closeDateObj.getTime() - 24 * 60 * 60 * 1000);
-        if (oneDayBefore.getTime() > Date.now()) {
-          const schedId = await scheduleLocalNotification(
-            copy.closingSoon.title,
-            copy.closingSoon.body,
-            { ipoId: ipo.id, type: 'IPO_CLOSING_SOON' },
-            oneDayBefore,
-            closeSoonSchedDedupe
-          );
-          if (schedId) {
-            keysSet.add(closeSoonSchedDedupe);
-            newlyScheduledKeys.push(closeSoonSchedDedupe);
-            scheduledCount++;
-          }
-        }
-      }
-    }
-
-    // 3. Advance schedule for IPO CLOSING TODAY (09:30 AM IST on close_date)
+    // 2. Advance schedule for IPO CLOSING TODAY (09:30 AM IST on close_date)
     if (ipo.close_date && ipo.close_date > todayStr) {
       const closeTodaySchedDedupe = `sched_close_today_${ipo.id}_${ipo.close_date}`;
       if (!keysSet.has(closeTodaySchedDedupe)) {
@@ -596,16 +676,16 @@ export async function scheduleAdvanceIPONotifications(
       }
     }
 
-    // 4. Advance schedule for ALLOTMENT EXPECTED (11:00 AM IST on allotment_date)
+    // 3. Advance schedule for ALLOTMENT EXPECTED TODAY (09:30 AM IST on allotment_date)
     if (ipo.allotment_date && ipo.allotment_date > todayStr) {
       const allotmentSchedDedupe = `sched_allotment_${ipo.id}_${ipo.allotment_date}`;
       if (!keysSet.has(allotmentSchedDedupe)) {
-        const targetAllotmentDate = new Date(`${ipo.allotment_date}T11:00:00+05:30`);
+        const targetAllotmentDate = new Date(`${ipo.allotment_date}T09:30:00+05:30`);
         if (targetAllotmentDate.getTime() > Date.now()) {
           const schedId = await scheduleLocalNotification(
             copy.allotmentExpected.title,
             copy.allotmentExpected.body,
-            { ipoId: ipo.id, type: 'ALLOTTED' },
+            { ipoId: ipo.id, type: 'IPO_ALLOTMENT_EXPECTED' },
             targetAllotmentDate,
             allotmentSchedDedupe
           );
@@ -618,16 +698,16 @@ export async function scheduleAdvanceIPONotifications(
       }
     }
 
-    // 5. Advance schedule for LISTING DATE (09:45 AM IST on listing_date)
+    // 4. Advance schedule for LISTING DATE (09:30 AM IST on listing_date)
     if (ipo.listing_date && ipo.listing_date > todayStr) {
       const listingSchedDedupe = `sched_listing_${ipo.id}_${ipo.listing_date}`;
       if (!keysSet.has(listingSchedDedupe)) {
-        const targetListingDate = new Date(`${ipo.listing_date}T09:45:00+05:30`);
+        const targetListingDate = new Date(`${ipo.listing_date}T09:30:00+05:30`);
         if (targetListingDate.getTime() > Date.now()) {
           const schedId = await scheduleLocalNotification(
             copy.listingToday.title,
             copy.listingToday.body,
-            { ipoId: ipo.id, type: 'NEW_IPO' },
+            { ipoId: ipo.id, type: 'IPO_LISTING_TODAY' },
             targetListingDate,
             listingSchedDedupe
           );
@@ -805,32 +885,18 @@ export async function runNotificationEngine(
   }
   const newlyScheduledKeys: string[] = [];
 
-  // Pre-load all existing tracker records in ONE single query (avoids 80+ separate queries in the loop)
-  const trackerRows = await safeGetAllAsync<{
-    ipo_id: string;
-    last_notified_gmp: number | null;
-    last_notified_radar_category: string | null;
-  }>(
-    db,
-    'SELECT ipo_id, last_notified_gmp, last_notified_radar_category FROM notification_tracker',
-    [],
-    'runNotificationEngine.preloadTrackers'
-  );
-  const trackerMap = new Map<string, {
-    ipo_id: string;
-    last_notified_gmp: number | null;
-    last_notified_radar_category: string | null;
-  }>();
-  for (const tr of trackerRows || []) {
-    trackerMap.set(tr.ipo_id, tr);
-  }
-
   let generatedCount = 0;
   const todayStr = new Date().toISOString().split('T')[0];
 
-  const tomorrow = new Date();
-  tomorrow.setDate(tomorrow.getDate() + 1);
-  const tomorrowStr = tomorrow.toISOString().split('T')[0];
+  // Check whether user has an authenticated push session; when signed in, backend push
+  // orchestrates New IPO, Open, Closing Today, Listing Soon, and Allotment Out/Allotted alerts.
+  let hasAuthenticatedPushSession = false;
+  try {
+    const authHeaders = await getAuthHeaders();
+    hasAuthenticatedPushSession = Boolean(authHeaders?.Authorization);
+  } catch {
+    hasAuthenticatedPushSession = false;
+  }
 
   // Check notification permission once before evaluating 80+ IPOs
   const permStatus = await getNotificationPermissionStatus();
@@ -883,7 +949,7 @@ export async function runNotificationEngine(
 
     const isEligibleNewIpo = !isPastStatus && !isListingPast && !isClosePast && isRecentlyOpenedOrUpcoming;
 
-    if (isEligibleNewIpo) {
+    if (!hasAuthenticatedPushSession && isEligibleNewIpo) {
       const newIpoDedupe = `new_ipo_${ipo.id}`;
       const notifNew = await createDeduplicatedNotification(db, {
         type: 'NEW_IPO',
@@ -895,252 +961,211 @@ export async function runNotificationEngine(
       if (notifNew) generatedCount++;
     }
 
-    // 2. EVENT: IPO OPENING
-    if (ipo.open_date === todayStr) {
-      const openSchedDedupe = `sched_open_${ipo.id}_${todayStr}`;
-      const openDedupe = `ipo_open_${ipo.id}_${todayStr}`;
-      const wasPreScheduled = existingDedupeKeys.has(openSchedDedupe);
+    // 2. EVENT: IPO OPENING, CLOSING TODAY, LISTING TODAY & LISTED PRICE
+    // (Local fallback only when unauthenticated; backend owns real-time pushes when signed in)
+    if (!hasAuthenticatedPushSession) {
+      if (ipo.open_date === todayStr) {
+        const openSchedDedupe = `sched_open_${ipo.id}_${todayStr}`;
+        const openDedupe = `ipo_open_${ipo.id}_${todayStr}`;
+        const wasPreScheduled = existingDedupeKeys.has(openSchedDedupe);
 
-      const notifOpen = await createDeduplicatedNotification(
-        db,
-        {
-          type: 'IPO_OPEN',
-          ipo_id: ipo.id,
-          title: copy.open.title,
-          body: copy.open.body,
-          dedupe_key: openDedupe,
-          skipNativeAlert: wasPreScheduled,
-        },
-        existingDedupeKeys
-      );
-      if (notifOpen) generatedCount++;
-    } else if (hasPermission && ipo.open_date && ipo.open_date > todayStr) {
-      // Advance native OS schedule for 10:00 AM IST on open_date (deduplicated)
-      const openSchedDedupe = `sched_open_${ipo.id}_${ipo.open_date}`;
-      if (!existingDedupeKeys.has(openSchedDedupe)) {
-        const targetOpenDate = new Date(`${ipo.open_date}T10:00:00+05:30`);
-        if (targetOpenDate.getTime() > Date.now()) {
-          const schedId = await scheduleLocalNotification(
-            copy.open.title,
-            copy.open.body,
-            { ipoId: ipo.id, type: 'IPO_OPEN' },
-            targetOpenDate,
-            openSchedDedupe
-          );
-          if (schedId) {
-            existingDedupeKeys.add(openSchedDedupe);
-            newlyScheduledKeys.push(openSchedDedupe);
-          }
-        }
-      }
-    }
-
-    // 3. EVENT: IPO CLOSING SOON (1 Day Before)
-    if (ipo.close_date === tomorrowStr) {
-      const closeSoonSchedDedupe = `sched_close_soon_${ipo.id}_${ipo.close_date}`;
-      const closeSoonDedupe = `ipo_closing_soon_${ipo.id}_${tomorrowStr}`;
-      const wasPreScheduled = existingDedupeKeys.has(closeSoonSchedDedupe);
-
-      const notifCloseSoon = await createDeduplicatedNotification(
-        db,
-        {
-          type: 'IPO_CLOSING_SOON',
-          ipo_id: ipo.id,
-          title: copy.closingSoon.title,
-          body: copy.closingSoon.body,
-          dedupe_key: closeSoonDedupe,
-          skipNativeAlert: wasPreScheduled,
-        },
-        existingDedupeKeys
-      );
-      if (notifCloseSoon) generatedCount++;
-    } else if (hasPermission && ipo.close_date && ipo.close_date > tomorrowStr) {
-      // Advance native OS schedule for 10:00 AM IST on day before close_date (deduplicated)
-      const closeSoonSchedDedupe = `sched_close_soon_${ipo.id}_${ipo.close_date}`;
-      if (!existingDedupeKeys.has(closeSoonSchedDedupe)) {
-        const closeDateObj = new Date(`${ipo.close_date}T10:00:00+05:30`);
-        const oneDayBefore = new Date(closeDateObj.getTime() - 24 * 60 * 60 * 1000);
-        if (oneDayBefore.getTime() > Date.now()) {
-          const schedId = await scheduleLocalNotification(
-            copy.closingSoon.title,
-            copy.closingSoon.body,
-            { ipoId: ipo.id, type: 'IPO_CLOSING_SOON' },
-            oneDayBefore,
-            closeSoonSchedDedupe
-          );
-          if (schedId) {
-            existingDedupeKeys.add(closeSoonSchedDedupe);
-            newlyScheduledKeys.push(closeSoonSchedDedupe);
-          }
-        }
-      }
-    }
-
-    // 4. EVENT: IPO CLOSING TODAY
-    if (ipo.close_date === todayStr) {
-      const closeTodaySchedDedupe = `sched_close_today_${ipo.id}_${ipo.close_date}`;
-      const closeTodayDedupe = `ipo_closing_today_${ipo.id}_${todayStr}`;
-      const wasPreScheduled = existingDedupeKeys.has(closeTodaySchedDedupe);
-
-      const notifCloseToday = await createDeduplicatedNotification(
-        db,
-        {
-          type: 'IPO_CLOSING_TODAY',
-          ipo_id: ipo.id,
-          title: copy.closingToday.title,
-          body: copy.closingToday.body,
-          dedupe_key: closeTodayDedupe,
-          skipNativeAlert: wasPreScheduled,
-        },
-        existingDedupeKeys
-      );
-      if (notifCloseToday) generatedCount++;
-    } else if (hasPermission && ipo.close_date && ipo.close_date > todayStr) {
-      // Advance native OS schedule for 09:30 AM IST on close_date (deduplicated)
-      const closeTodaySchedDedupe = `sched_close_today_${ipo.id}_${ipo.close_date}`;
-      if (!existingDedupeKeys.has(closeTodaySchedDedupe)) {
-        const targetCloseDate = new Date(`${ipo.close_date}T09:30:00+05:30`);
-        if (targetCloseDate.getTime() > Date.now()) {
-          const schedId = await scheduleLocalNotification(
-            copy.closingToday.title,
-            copy.closingToday.body,
-            { ipoId: ipo.id, type: 'IPO_CLOSING_TODAY' },
-            targetCloseDate,
-            closeTodaySchedDedupe
-          );
-          if (schedId) {
-            existingDedupeKeys.add(closeTodaySchedDedupe);
-            newlyScheduledKeys.push(closeTodaySchedDedupe);
-          }
-        }
-      }
-    }
-
-    // Tracker in-memory lookup for GMP & Radar comparison
-    const trackerRow = trackerMap.get(ipo.id);
-    const prevGmp = trackerRow?.last_notified_gmp ?? null;
-    const prevRadarCat = trackerRow?.last_notified_radar_category ?? null;
-
-    // 5. EVENT: SIGNIFICANT GMP CHANGE
-    const currentGmp = ipo.gmp_amount;
-    if (currentGmp != null && !isNaN(currentGmp)) {
-      let shouldNotifyGmp = false;
-      let gmpTitle = `${ipoName} GMP Updated`;
-      let gmpBody = '';
-
-      if (prevGmp === null) {
-        // Initial GMP available
-        shouldNotifyGmp = true;
-        const formattedGmp = currentGmp >= 0 ? `+₹${currentGmp}` : `-₹${Math.abs(currentGmp)}`;
-        gmpTitle = `${ipoName} GMP: ${formattedGmp}`;
-        gmpBody = `Estimated grey market premium${ipo.gmp_percent != null ? ` (${ipo.gmp_percent >= 0 ? '+' : ''}${ipo.gmp_percent.toFixed(1)}%)` : ''}.`;
-      } else {
-        const absDiff = Math.abs(currentGmp - prevGmp);
-        const pctDiff = prevGmp !== 0 ? (absDiff / Math.abs(prevGmp)) * 100 : 100;
-
-        if (absDiff >= GMP_THRESHOLD_CONFIG.MIN_ABS_CHANGE || pctDiff >= GMP_THRESHOLD_CONFIG.MIN_PCT_CHANGE) {
-          shouldNotifyGmp = true;
-          const directionLabel = currentGmp > prevGmp ? 'Up' : 'Down';
-          gmpTitle = `${ipoName} GMP ${directionLabel} to ₹${currentGmp}`;
-          gmpBody = `Grey market premium moved from ₹${prevGmp} to ₹${currentGmp}.`;
-        }
-      }
-
-      if (shouldNotifyGmp) {
-        const gmpDedupe = `gmp_change_${ipo.id}_${currentGmp}`;
-        const notifGmp = await createDeduplicatedNotification(db, {
-          type: 'GMP_CHANGE',
-          ipo_id: ipo.id,
-          title: gmpTitle,
-          body: gmpBody,
-          dedupe_key: gmpDedupe,
-        }, existingDedupeKeys);
-
-        if (notifGmp) {
-          generatedCount++;
-          const nowIso = new Date().toISOString();
-          trackerMap.set(ipo.id, {
+        const notifOpen = await createDeduplicatedNotification(
+          db,
+          {
+            type: 'IPO_OPEN',
             ipo_id: ipo.id,
-            last_notified_gmp: currentGmp,
-            last_notified_radar_category: prevRadarCat,
-          });
-          await safeRunAsync(
-            db,
-            `INSERT INTO notification_tracker (ipo_id, last_notified_gmp, updated_at)
-             VALUES (?, ?, ?)
-             ON CONFLICT(ipo_id) DO UPDATE SET last_notified_gmp=excluded.last_notified_gmp, updated_at=excluded.updated_at`,
-            [ipo.id, currentGmp, nowIso],
-            'runNotificationEngine.updateGmpTracker'
-          );
+            title: copy.open.title,
+            body: copy.open.body,
+            dedupe_key: openDedupe,
+            skipNativeAlert: wasPreScheduled,
+          },
+          existingDedupeKeys
+        );
+        if (notifOpen) generatedCount++;
+      } else if (hasPermission && ipo.open_date && ipo.open_date > todayStr) {
+        const openSchedDedupe = `sched_open_${ipo.id}_${ipo.open_date}`;
+        if (!existingDedupeKeys.has(openSchedDedupe)) {
+          const targetOpenDate = new Date(`${ipo.open_date}T09:30:00+05:30`);
+          if (targetOpenDate.getTime() > Date.now()) {
+            const schedId = await scheduleLocalNotification(
+              copy.open.title,
+              copy.open.body,
+              { ipoId: ipo.id, type: 'IPO_OPEN' },
+              targetOpenDate,
+              openSchedDedupe
+            );
+            if (schedId) {
+              existingDedupeKeys.add(openSchedDedupe);
+              newlyScheduledKeys.push(openSchedDedupe);
+            }
+          }
         }
       }
-    }
 
-    // 6. EVENT: RADAR CATEGORY UPGRADE & DOWNGRADE TRANSITIONS
-    const radarScore = evaluateIPORadarScore(ipo);
-    const currentCategory = radarScore.category;
-    const currentRank = RADAR_CATEGORY_RANK[currentCategory] ?? 1;
-    const prevRank = prevRadarCat ? (RADAR_CATEGORY_RANK[prevRadarCat] ?? 1) : 0;
+      // 3. EVENT: IPO CLOSING TODAY
+      if (ipo.close_date === todayStr) {
+        const closeTodaySchedDedupe = `sched_close_today_${ipo.id}_${ipo.close_date}`;
+        const closeTodayDedupe = `ipo_closing_today_${ipo.id}_${todayStr}`;
+        const wasPreScheduled = existingDedupeKeys.has(closeTodaySchedDedupe);
 
-    if (prevRadarCat && currentRank > prevRank && currentRank >= 3) {
-      const radarDedupe = `radar_upgrade_${ipo.id}_${currentCategory}`;
-      const notifRadar = await createDeduplicatedNotification(db, {
-        type: 'RADAR_UPGRADE',
-        ipo_id: ipo.id,
-        title: `${ipoName}: ${radarScore.categoryLabel}`,
-        body: `Conviction score rose to ${radarScore.score}/100.`,
-        dedupe_key: radarDedupe,
-      }, existingDedupeKeys);
-
-      if (notifRadar) {
-        generatedCount++;
-        const nowIso = new Date().toISOString();
-        trackerMap.set(ipo.id, {
-          ipo_id: ipo.id,
-          last_notified_gmp: prevGmp,
-          last_notified_radar_category: currentCategory,
-        });
-        await safeRunAsync(
+        const notifCloseToday = await createDeduplicatedNotification(
           db,
-          `INSERT INTO notification_tracker (ipo_id, last_notified_radar_category, updated_at)
-           VALUES (?, ?, ?)
-           ON CONFLICT(ipo_id) DO UPDATE SET last_notified_radar_category=excluded.last_notified_radar_category, updated_at=excluded.updated_at`,
-          [ipo.id, currentCategory, nowIso],
-          'runNotificationEngine.updateRadarTracker'
+          {
+            type: 'IPO_CLOSING_TODAY',
+            ipo_id: ipo.id,
+            title: copy.closingToday.title,
+            body: copy.closingToday.body,
+            dedupe_key: closeTodayDedupe,
+            skipNativeAlert: wasPreScheduled,
+          },
+          existingDedupeKeys
         );
+        if (notifCloseToday) generatedCount++;
+      } else if (hasPermission && ipo.close_date && ipo.close_date > todayStr) {
+        const closeTodaySchedDedupe = `sched_close_today_${ipo.id}_${ipo.close_date}`;
+        if (!existingDedupeKeys.has(closeTodaySchedDedupe)) {
+          const targetCloseDate = new Date(`${ipo.close_date}T09:30:00+05:30`);
+          if (targetCloseDate.getTime() > Date.now()) {
+            const schedId = await scheduleLocalNotification(
+              copy.closingToday.title,
+              copy.closingToday.body,
+              { ipoId: ipo.id, type: 'IPO_CLOSING_TODAY' },
+              targetCloseDate,
+              closeTodaySchedDedupe
+            );
+            if (schedId) {
+              existingDedupeKeys.add(closeTodaySchedDedupe);
+              newlyScheduledKeys.push(closeTodaySchedDedupe);
+            }
+          }
+        }
       }
-    } else if (prevRadarCat && currentRank < prevRank) {
-      const isAvoidDrop = currentCategory === 'AVOID';
-      const dedupeKey = isAvoidDrop ? `radar_avoid_${ipo.id}_${currentCategory}` : `radar_downgrade_${ipo.id}_${currentCategory}`;
-      const title = isAvoidDrop ? `${ipoName} Downgraded to Avoid` : `${ipoName} Conviction Weakened`;
-      const body = isAvoidDrop
-        ? 'Moved to Avoid due to weak demand or negative market cues.'
-        : `Conviction rating moved from ${prevRadarCat} to ${radarScore.categoryLabel}.`;
 
-      const notifDowngrade = await createDeduplicatedNotification(db, {
-        type: 'RADAR_UPGRADE',
-        ipo_id: ipo.id,
-        title,
-        body,
-        dedupe_key: dedupeKey,
-      }, existingDedupeKeys);
+      // 4. EVENT: ALLOTMENT EXPECTED TODAY (when allotment not already declared/listed)
+      const isAlreadyAllotmentDeclaredOrListed =
+        rawStatus === 'ALLOTMENT_COMPLETED' ||
+        rawStatus === 'ALLOTMENT_OUT' ||
+        rawStatus === 'LISTED';
 
-      if (notifDowngrade) {
-        generatedCount++;
-        const nowIso = new Date().toISOString();
-        trackerMap.set(ipo.id, {
-          ipo_id: ipo.id,
-          last_notified_gmp: prevGmp,
-          last_notified_radar_category: currentCategory,
-        });
-        await safeRunAsync(
+      if (ipo.allotment_date === todayStr && !isAlreadyAllotmentDeclaredOrListed) {
+        const allotmentSchedDedupe = `sched_allotment_${ipo.id}_${ipo.allotment_date}`;
+        const allotmentExpectedDedupe = `ipo_allotment_expected_${ipo.id}`;
+        const wasPreScheduled = existingDedupeKeys.has(allotmentSchedDedupe);
+
+        const notifAllotmentExpected = await createDeduplicatedNotification(
           db,
-          `INSERT INTO notification_tracker (ipo_id, last_notified_radar_category, updated_at)
-           VALUES (?, ?, ?)
-           ON CONFLICT(ipo_id) DO UPDATE SET last_notified_radar_category=excluded.last_notified_radar_category, updated_at=excluded.updated_at`,
-          [ipo.id, currentCategory, nowIso],
-          'runNotificationEngine.updateRadarTrackerDowngrade'
+          {
+            type: 'IPO_ALLOTMENT_EXPECTED',
+            ipo_id: ipo.id,
+            title: copy.allotmentExpected.title,
+            body: copy.allotmentExpected.body,
+            dedupe_key: allotmentExpectedDedupe,
+            skipNativeAlert: wasPreScheduled,
+          },
+          existingDedupeKeys
         );
+        if (notifAllotmentExpected) generatedCount++;
+      } else if (hasPermission && ipo.allotment_date && ipo.allotment_date > todayStr) {
+        const allotmentSchedDedupe = `sched_allotment_${ipo.id}_${ipo.allotment_date}`;
+        if (!existingDedupeKeys.has(allotmentSchedDedupe)) {
+          const targetAllotmentDate = new Date(`${ipo.allotment_date}T09:30:00+05:30`);
+          if (targetAllotmentDate.getTime() > Date.now()) {
+            const schedId = await scheduleLocalNotification(
+              copy.allotmentExpected.title,
+              copy.allotmentExpected.body,
+              { ipoId: ipo.id, type: 'IPO_ALLOTMENT_EXPECTED' },
+              targetAllotmentDate,
+              allotmentSchedDedupe
+            );
+            if (schedId) {
+              existingDedupeKeys.add(allotmentSchedDedupe);
+              newlyScheduledKeys.push(allotmentSchedDedupe);
+            }
+          }
+        }
+      }
+
+      // 5. EVENT: IPO LISTING TODAY (only when listing price is not yet available)
+      const listingPriceVal = (ipo as { listing_price?: number | null }).listing_price;
+      const hasListingPrice =
+        typeof listingPriceVal === 'number' && Number.isFinite(listingPriceVal) && listingPriceVal > 0;
+
+      if (ipo.listing_date === todayStr && !hasListingPrice) {
+        const listingSchedDedupe = `sched_listing_${ipo.id}_${ipo.listing_date}`;
+        const listingTodayDedupe = `ipo_listing_today_${ipo.id}`;
+        const wasPreScheduled = existingDedupeKeys.has(listingSchedDedupe);
+
+        const notifListToday = await createDeduplicatedNotification(
+          db,
+          {
+            type: 'IPO_LISTING_TODAY',
+            ipo_id: ipo.id,
+            title: copy.listingToday.title,
+            body: copy.listingToday.body,
+            dedupe_key: listingTodayDedupe,
+            skipNativeAlert: wasPreScheduled,
+          },
+          existingDedupeKeys
+        );
+        if (notifListToday) generatedCount++;
+      } else if (hasPermission && ipo.listing_date && ipo.listing_date > todayStr) {
+        const listingSchedDedupe = `sched_listing_${ipo.id}_${ipo.listing_date}`;
+        if (!existingDedupeKeys.has(listingSchedDedupe)) {
+          const targetListingDate = new Date(`${ipo.listing_date}T09:30:00+05:30`);
+          if (targetListingDate.getTime() > Date.now()) {
+            const schedId = await scheduleLocalNotification(
+              copy.listingToday.title,
+              copy.listingToday.body,
+              { ipoId: ipo.id, type: 'IPO_LISTING_TODAY' },
+              targetListingDate,
+              listingSchedDedupe
+            );
+            if (schedId) {
+              existingDedupeKeys.add(listingSchedDedupe);
+              newlyScheduledKeys.push(listingSchedDedupe);
+            }
+          }
+        }
+      }
+
+      // 5. EVENT: IPO LISTED PRICE & % GAIN (recent listings within last 2 days only)
+      const twoDaysAgoDate = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000)
+        .toISOString()
+        .split('T')[0];
+      const isRecentListingForAlert =
+        !ipo.listing_date || (ipo.listing_date >= twoDaysAgoDate && ipo.listing_date <= todayStr);
+
+      if (hasListingPrice && isRecentListingForAlert) {
+        const lp = Number(listingPriceVal);
+        const formattedPrice = Number(lp.toFixed(2)).toString();
+        const issuePrice =
+          ipo.price_band_max && ipo.price_band_max > 0
+            ? ipo.price_band_max
+            : ipo.price_band_min && ipo.price_band_min > 0
+            ? ipo.price_band_min
+            : 0;
+        const pct =
+          issuePrice > 0 ? Number((((lp - issuePrice) / issuePrice) * 100).toFixed(2)) : null;
+        const pctText =
+          pct !== null
+            ? ` (${pct > 0 ? '+' : ''}${pct}%, ${
+                pct > 0 ? 'listing gain' : pct < 0 ? 'listing discount' : 'flat vs issue price'
+              })`
+            : '';
+
+        const listedPriceDedupe = `ipo_listed_price_${ipo.id}`;
+        const notifListedPrice = await createDeduplicatedNotification(
+          db,
+          {
+            type: 'IPO_LISTED_PRICE',
+            ipo_id: ipo.id,
+            title: `${ipoName} Listed at ₹${formattedPrice}`,
+            body: `${ipoName} listed at ₹${formattedPrice}${pctText}.`,
+            dedupe_key: listedPriceDedupe,
+          },
+          existingDedupeKeys
+        );
+        if (notifListedPrice) generatedCount++;
       }
     }
 
@@ -1151,7 +1176,7 @@ export async function runNotificationEngine(
       statusUpper === 'ALLOTMENT_OUT' ||
       statusUpper === 'ALLOTMENT OUT';
 
-    if (isAllotmentOut) {
+    if (!hasAuthenticatedPushSession && isAllotmentOut) {
       const localApps = await safeGetAllAsync<{
         id: string;
         user_id: string;
@@ -1173,18 +1198,7 @@ export async function runNotificationEngine(
       );
 
       if (localApps && localApps.length > 0) {
-        // 7a. Allotment Out notification
-        const allotmentOutDedupe = `ipo_allotment_out_${ipo.id}`;
-        const notifAllotmentOut = await createDeduplicatedNotification(db, {
-          type: 'ALLOTTED',
-          ipo_id: ipo.id,
-          title: `${ipoName} Allotment Out`,
-          body: 'Registrar results are live. Tap to check your applications.',
-          dedupe_key: allotmentOutDedupe,
-        }, existingDedupeKeys);
-        if (notifAllotmentOut) generatedCount++;
-
-        // 7b. Check if one or more managed accounts received allotment
+        // Check if one or more managed accounts received allotment
         const allottedApps = localApps.filter((app) => {
           const altStatus = (app.allotment_status || '').toUpperCase();
           const appStatus = (app.status || '').toLowerCase();
@@ -1196,23 +1210,52 @@ export async function runNotificationEngine(
           );
         });
 
-        if (allottedApps.length > 0) {
-          const allottedDedupe = `ipo_allotment_received_${ipo.id}`;
+        const canonicalNotifIpoId =
+          ((ipo as { backend_ipo_id?: string | null }).backend_ipo_id || '').trim() || ipo.id;
+        const alreadyHasAllottedNotif =
+          existingDedupeKeys.has(`ipo_allotment_received_${canonicalNotifIpoId}`) ||
+          existingDedupeKeys.has(`ipo_allotment_received_${ipo.id}`);
+        const alreadyHasAllotmentOutNotif =
+          existingDedupeKeys.has(`ipo_allotment_out_${canonicalNotifIpoId}`) ||
+          existingDedupeKeys.has(`ipo_allotment_out_${ipo.id}`);
+
+        if (allottedApps.length > 0 && !alreadyHasAllottedNotif) {
+          const allottedDedupe = `ipo_allotment_received_${canonicalNotifIpoId}`;
           const notifAllotted = await createDeduplicatedNotification(db, {
             type: 'ALLOTTED',
-            ipo_id: ipo.id,
+            ipo_id: canonicalNotifIpoId,
             title: `${ipoName}: Allotment Confirmed`,
             body: `Shares allotted across ${allottedApps.length} tracked application${allottedApps.length === 1 ? '' : 's'}.`,
             dedupe_key: allottedDedupe,
           }, existingDedupeKeys);
           if (notifAllotted) generatedCount++;
+        } else if (allottedApps.length === 0) {
+          // Only notify "Allotment Out" once per IPO when none of the tracked applications are already resolved
+          const hasAlreadyCheckedApps = localApps.some((app) => {
+            const altStatus = (app.allotment_status || '').toUpperCase();
+            const appStatus = (app.status || '').toLowerCase();
+            return altStatus === 'NOT_ALLOTTED' || appStatus === 'not allotted';
+          });
+          if (!hasAlreadyCheckedApps && !alreadyHasAllottedNotif && !alreadyHasAllotmentOutNotif) {
+            const allotmentOutDedupe = `ipo_allotment_out_${canonicalNotifIpoId}`;
+            const notifAllotmentOut = await createDeduplicatedNotification(db, {
+              type: 'ALLOTTED',
+              ipo_id: canonicalNotifIpoId,
+              title: `${ipoName} Allotment Out`,
+              body: 'Registrar results are live. Tap to check your applications.',
+              dedupe_key: allotmentOutDedupe,
+            }, existingDedupeKeys);
+            if (notifAllotmentOut) generatedCount++;
+          }
         }
       }
     }
   }
 
-  // Advance schedule all future calendar milestones for all synced IPOs (open, close soon, close today, allotment, listing)
-  await scheduleAdvanceIPONotifications(db, syncedIPOs, existingDedupeKeys);
+  // Advance schedule all future calendar milestones only when unauthenticated (server pushes handle signed-in users)
+  if (!hasAuthenticatedPushSession) {
+    await scheduleAdvanceIPONotifications(db, syncedIPOs, existingDedupeKeys);
+  }
 
     if (newlyScheduledKeys.length > 0) {
       try {
@@ -1236,7 +1279,7 @@ export async function runNotificationEngine(
   }
 }
 
-// Allotment Result Notification Trigger (Called by Allotment Checker)
+// Allotment Result Notification Trigger (Strictly 1 per IPO and only when allotted)
 export async function triggerAllotmentNotification(
   db: SQLiteDatabase,
   params: {
@@ -1250,30 +1293,22 @@ export async function triggerAllotmentNotification(
 ): Promise<NotificationRecord | null> {
   const statusUpper = params.allotmentStatus.toUpperCase();
 
-  // Safety check: Never generate notification on technical errors!
-  if (!['ALLOTTED', 'PARTIALLY_ALLOTTED', 'NOT_ALLOTTED'].includes(statusUpper)) {
+  // Never emit notifications for NOT_ALLOTTED, UNKNOWN, or technical errors
+  if (!['ALLOTTED', 'PARTIALLY_ALLOTTED'].includes(statusUpper)) {
     return null;
   }
 
-  let type: NotificationType = 'NOT_ALLOTTED';
-  let title = `${params.ipoName}: Allotment Result`;
-  let body = '';
+  let type: NotificationType = 'ALLOTTED';
+  let title = `${params.ipoName}: Allotment Confirmed`;
+  let body = `${params.userName} was allotted ${params.allottedShares || 'their'} shares.`;
 
-  if (statusUpper === 'ALLOTTED') {
-    type = 'ALLOTTED';
-    title = `${params.ipoName}: Allotment Confirmed`;
-    body = `${params.userName} was allotted ${params.allottedShares || 'their'} shares.`;
-  } else if (statusUpper === 'PARTIALLY_ALLOTTED') {
+  if (statusUpper === 'PARTIALLY_ALLOTTED') {
     type = 'PARTIALLY_ALLOTTED';
     title = `${params.ipoName}: Partially Allotted`;
     body = `${params.userName} received partial allotment of ${params.allottedShares || 'some'} shares.`;
-  } else {
-    type = 'NOT_ALLOTTED';
-    title = `${params.ipoName}: Not Allotted`;
-    body = `No shares allotted for ${params.userName}.`;
   }
 
-  const dedupeKey = `allotment_${params.applicationId}_${statusUpper}`;
+  const dedupeKey = `ipo_allotment_received_${params.ipoId}`;
 
   return await createDeduplicatedNotification(db, {
     type,
@@ -1290,16 +1325,23 @@ export async function triggerAllotmentNotification(
  */
 export function setupNotificationPresentation() {
   try {
+    void getNotificationPreferences();
     const Notifications = getNotificationsModule();
     if (Notifications && typeof Notifications.setNotificationHandler === 'function') {
       Notifications.setNotificationHandler({
-        handleNotification: async () => ({
-          shouldShowAlert: true,
-          shouldPlaySound: true,
-          shouldSetBadge: false,
-          shouldShowBanner: true,
-          shouldShowList: true,
-        }),
+        handleNotification: async () => {
+          const soundPref =
+            cachedSoundEnabled !== null
+              ? cachedSoundEnabled
+              : (await safeAsyncStorage.getItem(NOTIFICATION_PREF_KEYS.SOUND)) !== 'false';
+          return {
+            shouldShowAlert: true,
+            shouldPlaySound: soundPref,
+            shouldSetBadge: false,
+            shouldShowBanner: true,
+            shouldShowList: true,
+          };
+        },
       });
     }
   } catch (err) {
@@ -1372,7 +1414,7 @@ export async function registerDevicePushTokenAsync(
     if (authHeaders.Authorization) {
       try {
         const apiClient = new ApiClient({
-          baseUrl: process.env.EXPO_PUBLIC_BACKEND_URL || 'https://api.getipovault.in',
+          baseUrl: API_BASE_URL || 'https://api.getipovault.in',
         });
         await apiClient.post(
           ENDPOINTS.PUSH_TOKEN,
@@ -1430,7 +1472,7 @@ export async function unregisterDevicePushTokenAsync(userId?: string): Promise<b
     const authHeaders = await getAuthHeaders();
     if (authHeaders.Authorization) {
       const apiClient = new ApiClient({
-        baseUrl: process.env.EXPO_PUBLIC_BACKEND_URL || 'https://api.getipovault.in',
+        baseUrl: API_BASE_URL || 'https://api.getipovault.in',
       });
       await apiClient.delete(
         `${ENDPOINTS.PUSH_TOKEN}/${encodeURIComponent(token)}`,
@@ -1473,7 +1515,10 @@ export function resolveNotificationRoute(data?: Record<string, any> | null): Not
   const isAllotmentType =
     rawType === 'ALLOTTED' ||
     rawType === 'PARTIALLY_ALLOTTED' ||
-    rawType === 'NOT_ALLOTTED';
+    rawType === 'NOT_ALLOTTED' ||
+    rawType === 'ALLOTTED_RESULT_AVAILABLE' ||
+    rawType === 'IPO_ALLOTMENT_OUT' ||
+    rawType === 'IPO_ALLOTMENT_EXPECTED';
 
   if (isAllotmentType) {
     if (rawIpoId) {
@@ -1488,8 +1533,14 @@ export function resolveNotificationRoute(data?: Record<string, any> | null): Not
   const isIpoType =
     rawType === 'NEW_IPO' ||
     rawType === 'IPO_OPEN' ||
+    rawType === 'IPO_OPENED' ||
+    rawType === 'IPO_CLOSED' ||
     rawType === 'IPO_CLOSING_SOON' ||
     rawType === 'IPO_CLOSING_TODAY' ||
+    rawType === 'IPO_LISTING_SOON' ||
+    rawType === 'IPO_LISTING_TODAY' ||
+    rawType === 'IPO_LISTED_PRICE' ||
+    rawType === 'IPO_DATA_CHANGED' ||
     rawType === 'GMP_CHANGE' ||
     rawType === 'RADAR_UPGRADE';
 
@@ -1636,5 +1687,231 @@ export function setupNotificationResponseListener(router: any) {
     if (__DEV__) console.warn('[Notifications] setupNotificationResponseListener error:', err);
   }
   return null;
+}
+
+/**
+ * Listens for arriving push notifications while app is running and triggers
+ * an inbox sync refresh so remote notifications appear immediately in the Inbox.
+ */
+export function setupForegroundNotificationReceivedListener(onReceive?: () => void) {
+  try {
+    const Notifications = getNotificationsModule();
+    if (Notifications && typeof Notifications.addNotificationReceivedListener === 'function') {
+      return Notifications.addNotificationReceivedListener(() => {
+        backendSyncEmitter.notifyChange('push_received');
+        onReceive?.();
+      });
+    }
+  } catch (err) {
+    if (__DEV__) console.warn('[Notifications] setupForegroundNotificationReceivedListener error:', err);
+  }
+  return null;
+}
+
+function mapBackendNotificationTypeToLocal(
+  backendType: string,
+  metadata?: Record<string, any> | null,
+  title?: string,
+): NotificationType {
+  const eventKind = typeof metadata?.eventKind === 'string' ? metadata.eventKind.toUpperCase() : '';
+  const titleLower = (title || '').toLowerCase();
+
+  if (eventKind === 'NEW_IPO' || titleLower.startsWith('new ipo:')) {
+    return 'NEW_IPO';
+  }
+  if (eventKind === 'IPO_CLOSING_TODAY' || titleLower.startsWith('last day:')) {
+    return 'IPO_CLOSING_TODAY';
+  }
+  if (eventKind === 'IPO_ALLOTMENT_EXPECTED' || titleLower.includes('allotment expected')) {
+    return 'IPO_ALLOTMENT_EXPECTED';
+  }
+  if (eventKind === 'IPO_LISTED_PRICE' || titleLower.includes('listed at ₹')) {
+    return 'IPO_LISTED_PRICE';
+  }
+  if (eventKind === 'IPO_LISTING_TODAY' || titleLower.endsWith('lists today')) {
+    return 'IPO_LISTING_TODAY';
+  }
+
+  switch ((backendType || '').toUpperCase()) {
+    case 'ALLOTTED_RESULT_AVAILABLE':
+      return 'ALLOTTED';
+    case 'IPO_OPENED':
+      return 'IPO_OPEN';
+    case 'IPO_CLOSED':
+      return 'IPO_CLOSING_TODAY';
+    case 'IPO_LISTING_SOON':
+      return 'IPO_LISTING_TODAY';
+    default:
+      return 'NEW_IPO';
+  }
+}
+
+/**
+ * Pulls recent backend notifications into local SQLite cleanly (deduplicated against local entries),
+ * prunes old read entries (> 60 days), and refreshes NotificationContext.
+ */
+export async function syncBackendNotificationsToLocal(db: SQLiteDatabase): Promise<number> {
+  if (!db) return 0;
+  try {
+    const authHeaders = await getAuthHeaders();
+    if (!authHeaders.Authorization) return 0;
+
+    const apiClient = new ApiClient({
+      baseUrl: API_BASE_URL || 'https://api.getipovault.in',
+      timeoutMs: 8000,
+    });
+    const res = await apiClient.get<{
+      items?: Array<{
+        id: string;
+        type: string;
+        title: string;
+        message: string;
+        relatedEntityId?: string | null;
+        metadata?: Record<string, any> | null;
+        isRead?: boolean;
+        readAt?: string | null;
+        createdAt?: string;
+      }>;
+    }>(ENDPOINTS.NOTIFICATIONS, { limit: 50 }, authHeaders);
+
+    const remoteItems = res.data?.items;
+    if (!Array.isArray(remoteItems)) return 0;
+
+    const existingRows = await safeGetAllAsync<{ id: string; dedupe_key: string; read_at: string | null }>(
+      db,
+      'SELECT id, dedupe_key, read_at FROM notifications',
+      [],
+      'syncBackendNotificationsToLocal.existing',
+    );
+    const existingIds = new Set((existingRows || []).map((r) => r.id));
+    const existingDedupe = new Set((existingRows || []).map((r) => r.dedupe_key));
+
+    let insertedCount = 0;
+    let updatedCount = 0;
+
+    for (const item of remoteItems) {
+      if (!item?.id) continue;
+      const ipoId =
+        item.relatedEntityId ||
+        (item.metadata && typeof item.metadata.ipoId === 'string' ? item.metadata.ipoId : null);
+
+      const localType = mapBackendNotificationTypeToLocal(
+        item.type,
+        item.metadata,
+        item.title,
+      );
+      const isAllotmentOutTitle = (item.title || '').toLowerCase().includes('allotment out');
+      const semanticDedupeKey =
+        localType === 'IPO_ALLOTMENT_EXPECTED' && ipoId
+          ? `ipo_allotment_expected_${ipoId}`
+          : item.type === 'ALLOTTED_RESULT_AVAILABLE' && ipoId
+            ? isAllotmentOutTitle
+              ? `ipo_allotment_out_${ipoId}`
+              : `ipo_allotment_received_${ipoId}`
+          : localType === 'NEW_IPO' && ipoId
+            ? `new_ipo_${ipoId}`
+            : localType === 'IPO_LISTING_TODAY' && ipoId
+              ? `ipo_listing_today_${ipoId}`
+              : localType === 'IPO_LISTED_PRICE' && ipoId
+                ? `ipo_listed_price_${ipoId}`
+                : `backend_${item.id}`;
+
+      if (existingIds.has(item.id)) {
+        if (item.isRead && item.readAt) {
+          const cur = existingRows.find((r) => r.id === item.id);
+          if (cur && !cur.read_at) {
+            await safeRunAsync(
+              db,
+              'UPDATE notifications SET read_at = ? WHERE id = ?',
+              [item.readAt, item.id],
+              'syncBackendNotificationsToLocal.markRead',
+            );
+            updatedCount++;
+          }
+        }
+        continue;
+      }
+
+      if (existingDedupe.has(semanticDedupeKey) || existingDedupe.has(`backend_${item.id}`)) {
+        continue;
+      }
+
+      if (
+        isAllotmentOutTitle &&
+        ipoId &&
+        existingDedupe.has(`ipo_allotment_received_${ipoId}`)
+      ) {
+        continue;
+      }
+
+      const createdAt = item.createdAt || new Date().toISOString();
+      const readAt = item.isRead ? item.readAt || createdAt : null;
+
+      await safeRunAsync(
+        db,
+        `INSERT OR IGNORE INTO notifications (id, type, ipo_id, application_id, title, body, created_at, read_at, delivered_at, dedupe_key)
+         VALUES (?, ?, ?, NULL, ?, ?, ?, ?, ?, ?)`,
+        [
+          item.id,
+          localType,
+          ipoId,
+          item.title || 'Notification',
+          item.message || '',
+          createdAt,
+          readAt,
+          createdAt,
+          semanticDedupeKey,
+        ],
+        'syncBackendNotificationsToLocal.insert',
+      );
+      existingIds.add(item.id);
+      existingDedupe.add(semanticDedupeKey);
+      insertedCount++;
+    }
+
+    // Prune read notifications older than 60 days to keep SQLite small
+    const sixtyDaysAgoIso = new Date(Date.now() - 60 * 24 * 60 * 60 * 1000).toISOString();
+    await safeRunAsync(
+      db,
+      'DELETE FROM notifications WHERE read_at IS NOT NULL AND created_at < ?',
+      [sixtyDaysAgoIso],
+      'syncBackendNotificationsToLocal.prune',
+    ).catch(() => {});
+
+    if (insertedCount > 0 || updatedCount > 0) {
+      backendSyncEmitter.notifyChange('notifications');
+    }
+    return insertedCount;
+  } catch (err) {
+    if (__DEV__) console.warn('[Notifications] syncBackendNotificationsToLocal error:', err);
+    return 0;
+  }
+}
+
+export async function markBackendNotificationRead(id: string): Promise<void> {
+  if (!id || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
+    return;
+  }
+  try {
+    const authHeaders = await getAuthHeaders();
+    if (!authHeaders.Authorization) return;
+    const apiClient = new ApiClient({
+      baseUrl: API_BASE_URL || 'https://api.getipovault.in',
+      timeoutMs: 8000,
+    });
+    await apiClient.post(ENDPOINTS.NOTIFICATION_READ(id), {}, authHeaders);
+  } catch {}
+}
+
+export async function markAllBackendNotificationsRead(): Promise<void> {
+  try {
+    const authHeaders = await getAuthHeaders();
+    if (!authHeaders.Authorization) return;
+    const apiClient = new ApiClient({
+      baseUrl: API_BASE_URL || 'https://api.getipovault.in',
+      timeoutMs: 8000,
+    });
+    await apiClient.post(ENDPOINTS.NOTIFICATION_READ_ALL, {}, authHeaders);
+  } catch {}
 }
 

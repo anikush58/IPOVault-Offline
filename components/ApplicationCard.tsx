@@ -7,6 +7,8 @@ import { formatCurrency, getResolvedLogoUrl } from '@/utils/formatters';
 import { calcBuyValue, calcNetProfit, calcProfitLoss, calcSaleValue } from '@/utils/calculations';
 import { useColors } from '@/hooks/useColors';
 import { useTheme } from '@/context/ThemeContext';
+import { useResponsiveDimensions } from '@/hooks/useResponsiveDimensions';
+import { getIpoCardLogoMetrics } from '@/utils/responsive';
 import type { ApplicationStatus, ApplicationWithDetails } from '@/context/DBContext';
 
 type Props = {
@@ -56,6 +58,11 @@ export const ApplicationCard = React.memo(function ApplicationCard({
   const colors = useColors();
   const { resolvedScheme } = useTheme();
   const isDark = resolvedScheme === 'dark';
+  const responsive = useResponsiveDimensions();
+  const { card, isNarrow } = responsive;
+  const logoMetrics = getIpoCardLogoMetrics(card.logoSize);
+  const appDataLabelSize = Math.max(9, Math.round((card.dataLabelSize - 1.5) * 10) / 10);
+  const appDataValSize = card.dataValSize;
 
   // Collapsed by default for ALL cards (including Holding & Sold)
   const [expanded, setExpanded] = useState<boolean>(false);
@@ -67,7 +74,6 @@ export const ApplicationCard = React.memo(function ApplicationCard({
   const showFavStar =
     Boolean(onToggleFavorite) &&
     app.status !== 'Applied' &&
-    app.status !== 'Mandate Approved' &&
     app.status !== 'Not Allotted';
 
   // Values calculation
@@ -98,12 +104,20 @@ export const ApplicationCard = React.memo(function ApplicationCard({
   const holdingValue = calcSaleValue(holdingPrice, effectiveQty);
   const currentProfit = holdingValue - buyValue;
 
-  const [logoError, setLogoError] = useState(false);
-  const ipoLogoUrl = getResolvedLogoUrl(app.ipo_logo_url) || app.ipo_logo_url || null;
+  const primaryLogoUrl = getResolvedLogoUrl(app.ipo_logo_url) || app.ipo_logo_url?.trim() || null;
+  const fallbackLogoUrl = getResolvedLogoUrl(app.ipo_logo_fallback_url) || app.ipo_logo_fallback_url?.trim() || null;
+  const [logoAttempt, setLogoAttempt] = useState(0);
 
   useEffect(() => {
-    setLogoError(false);
-  }, [ipoLogoUrl]);
+    setLogoAttempt(0);
+  }, [primaryLogoUrl, fallbackLogoUrl]);
+
+  const ipoLogoUrl =
+    logoAttempt === 0
+      ? primaryLogoUrl || fallbackLogoUrl
+      : logoAttempt === 1 && primaryLogoUrl && fallbackLogoUrl && fallbackLogoUrl !== primaryLogoUrl
+        ? fallbackLogoUrl
+        : null;
 
   const avatarGradient = getAvatarGradient(app.ipo_name || 'IPO');
   const avatarInitial = (app.ipo_name || 'I').replace(/[^a-zA-Z0-9]/g, '').trim().charAt(0).toUpperCase() || 'I';
@@ -117,12 +131,11 @@ export const ApplicationCard = React.memo(function ApplicationCard({
   // Status Badge Styling
   const getBadgeStyle = (status: ApplicationStatus) => {
     switch (status) {
-      case 'Mandate Approved':
       case 'Applied':
         return {
           bg: colors.statusAppliedBg,
           text: colors.statusApplied,
-          label: status === 'Mandate Approved' ? 'Mandate Approved' : 'Applied',
+          label: 'Applied',
           hasChevron: false,
         };
       case 'Allotted':
@@ -234,7 +247,7 @@ export const ApplicationCard = React.memo(function ApplicationCard({
   ).current;
 
   return (
-    <View style={styles.outerWrapper}>
+    <View style={[styles.outerWrapper, { marginHorizontal: card.marginHorizontal, marginBottom: card.marginBottom - 2 }]}>
       {/* Background Action Panels for Swipe with Instant Fade */}
       {isSwipeEnabled && (
         <View style={StyleSheet.absoluteFill}>
@@ -267,7 +280,7 @@ export const ApplicationCard = React.memo(function ApplicationCard({
           styles.cardContainer,
           {
             backgroundColor: colors.card,
-            borderColor: isSelectionMode && isSelected ? (isDark ? 'rgba(255, 255, 255, 0.4)' : colors.primary) : colors.border,
+            borderColor: isSelectionMode && isSelected ? '#10B981' : colors.border,
             borderWidth: isSelectionMode && isSelected ? 1.5 : 1,
             transform: [{ translateX: pan.x }, { rotate: cardRotate }],
           },
@@ -277,121 +290,143 @@ export const ApplicationCard = React.memo(function ApplicationCard({
           onPress={isSelectionMode && onSelectToggle ? onSelectToggle : onPress}
           activeOpacity={0.88}
         >
-          {/* Top Header Row: Logo/Avatar + Title & User Details on Left, Badges & Actions on Right */}
+          {/* Top Header Row: Logo/Avatar + (Title & Badges on top, User Details spanning full width below) */}
           <View style={styles.cardHeaderRow}>
-            <View style={styles.headerLeftWrap}>
-              <View
-                style={[
-                  styles.logoWrap,
-                  {
-                    backgroundColor: '#FFFFFF',
-                    borderColor: isDark ? '#334155' : '#E2E8F0',
-                  },
-                ]}
-              >
-                {ipoLogoUrl && !logoError ? (
-                  <Image
-                    source={{ uri: ipoLogoUrl }}
-                    style={styles.logoImage}
-                    resizeMode="contain"
-                    onError={() => setLogoError(true)}
-                  />
-                ) : (
-                  <LinearGradient
-                    colors={avatarGradient}
-                    start={{ x: 0, y: 0 }}
-                    end={{ x: 1, y: 1 }}
-                    style={styles.avatarGradient}
-                  >
-                    <Text style={styles.avatarText}>
-                      {avatarInitial}
-                    </Text>
-                  </LinearGradient>
-                )}
-              </View>
+            <View
+              style={[
+                styles.logoWrap,
+                {
+                  width: logoMetrics.size,
+                  height: logoMetrics.size,
+                  borderRadius: logoMetrics.radius,
+                  marginRight: isNarrow ? 9 : 11,
+                  backgroundColor: '#FFFFFF',
+                  borderColor: isDark ? '#334155' : '#E2E8F0',
+                },
+              ]}
+            >
+              {ipoLogoUrl ? (
+                <Image
+                  source={{ uri: ipoLogoUrl }}
+                  style={styles.logoImage}
+                  resizeMode="contain"
+                  onError={() => setLogoAttempt((prev) => prev + 1)}
+                />
+              ) : (
+                <LinearGradient
+                  colors={avatarGradient}
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 1, y: 1 }}
+                  style={styles.avatarGradient}
+                >
+                  <Text style={[styles.avatarText, { fontSize: logoMetrics.avatarFontSize }]}>
+                    {avatarInitial}
+                  </Text>
+                </LinearGradient>
+              )}
+            </View>
 
-              <View style={styles.titleAndPriceWrap}>
+            <View style={styles.titleAndPriceWrap}>
+              <View style={styles.titleAndBadgesRow}>
                 <Text
-                  style={[styles.companyTitle, { color: colors.foreground }]}
+                  style={[styles.companyTitle, { color: colors.foreground, fontSize: Math.max(14, card.titleFontSize - 1) }]}
                   numberOfLines={1}
+                  maxFontSizeMultiplier={1.2}
                 >
                   {app.ipo_name}
                 </Text>
-                <View style={styles.subDetailRow}>
-                  <Text style={[styles.subDetailText, { color: isDark ? '#94A3B8' : '#64748B' }]} numberOfLines={1}>
-                    {app.user_name}{brokerBankDetails ? ` • ${brokerBankDetails}` : ''}
-                  </Text>
+
+                {/* Right Badges & Controls */}
+                <View style={[styles.badgesRow, { gap: isNarrow ? 3.5 : 5 }]}>
+                  {/* Category Pill */}
+                  {app.category && app.category !== 'RETAIL' && (
+                    <View
+                      style={[
+                        styles.categoryPill,
+                        {
+                          paddingHorizontal: card.badgePaddingH,
+                          paddingVertical: card.badgePaddingV,
+                          backgroundColor:
+                            app.category === 'SHAREHOLDER'
+                              ? '#8B5CF6'
+                              : '#F59E0B',
+                          borderColor:
+                            app.category === 'SHAREHOLDER' ? '#8B5CF6' : '#F59E0B',
+                        },
+                      ]}
+                    >
+                      <Text
+                        style={[styles.badgeTextWhite, { fontSize: card.badgeFontSize }]}
+                        numberOfLines={1}
+                        maxFontSizeMultiplier={1.12}
+                      >
+                        {app.category === 'SHAREHOLDER' ? 'Shareholder' : app.category}
+                      </Text>
+                    </View>
+                  )}
+
+                  {/* Status Pill (Full fill solid color) */}
+                  <View
+                    style={[
+                      styles.statusPill,
+                      {
+                        paddingHorizontal: card.badgePaddingH,
+                        paddingVertical: card.badgePaddingV,
+                        backgroundColor: badgeStyle.bg,
+                        borderColor: badgeStyle.bg,
+                      },
+                    ]}
+                  >
+                    <Text
+                      style={[styles.badgeTextWhite, { fontSize: card.badgeFontSize }]}
+                      numberOfLines={1}
+                      maxFontSizeMultiplier={1.12}
+                    >
+                      {badgeStyle.label}
+                    </Text>
+                  </View>
+
+                  {/* Selection Checkbox */}
+                  {isSelectionMode ? (
+                    <TouchableOpacity
+                      onPress={onSelectToggle}
+                      hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                      style={styles.actionIconTouch}
+                    >
+                      {isSelected ? (
+                        <View style={[styles.selectedCircle, { backgroundColor: '#10B981' }]}>
+                          <Icon name="check" size={11} color="#FFFFFF" strokeWidth={2.5} />
+                        </View>
+                      ) : (
+                        <View style={[styles.unselectedCircle, { borderColor: isDark ? '#64748B' : '#94A3B8' }]} />
+                      )}
+                    </TouchableOpacity>
+                  ) : showFavStar ? (
+                    <TouchableOpacity
+                      onPress={() => onToggleFavorite?.(app.id, !isFav)}
+                      hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                      style={styles.actionIconTouch}
+                    >
+                      <Icon
+                        name="star"
+                        size={16}
+                        color={isFav ? '#EAB308' : isDark ? colors.mutedForeground : '#CBD5E1'}
+                        fill={isFav ? '#EAB308' : 'none'}
+                      />
+                    </TouchableOpacity>
+                  ) : null}
                 </View>
               </View>
-            </View>
 
-            {/* Right Badges & Controls */}
-            <View style={styles.badgesRow}>
-              {/* Category Pill */}
-              {app.category && app.category !== 'RETAIL' && (
-                <View
-                  style={[
-                    styles.categoryPill,
-                    {
-                      backgroundColor:
-                        app.category === 'SHAREHOLDER'
-                          ? '#8B5CF6'
-                          : '#F59E0B',
-                      borderColor:
-                        app.category === 'SHAREHOLDER' ? '#8B5CF6' : '#F59E0B',
-                    },
-                  ]}
+              <View style={styles.subDetailRow}>
+                <Text
+                  style={[styles.subDetailText, { color: isDark ? '#94A3B8' : '#64748B', fontSize: Math.max(10.5, card.bidFontSize - 1) }]}
+                  numberOfLines={1}
+                  maxFontSizeMultiplier={1.15}
                 >
-                  <Text style={styles.badgeTextWhite}>
-                    {app.category === 'SHAREHOLDER' ? 'Shareholder' : app.category}
-                  </Text>
-                </View>
-              )}
-
-              {/* Status Pill (Full fill solid color) */}
-              <View
-                style={[
-                  styles.statusPill,
-                  {
-                    backgroundColor: badgeStyle.bg,
-                    borderColor: badgeStyle.bg,
-                  },
-                ]}
-              >
-                <Text style={styles.badgeTextWhite}>
-                  {badgeStyle.label}
+                  {app.user_name}{brokerBankDetails ? ` • ${brokerBankDetails}` : ''}
                 </Text>
               </View>
-
-              {/* Selection Checkbox */}
-              {isSelectionMode ? (
-                <TouchableOpacity
-                  onPress={onSelectToggle}
-                  hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-                  style={styles.actionIconTouch}
-                >
-                  {isSelected ? (
-                    <View style={[styles.selectedCircle, { backgroundColor: '#10B981' }]}>
-                      <Icon name="check" size={11} color="#FFFFFF" strokeWidth={2.5} />
-                    </View>
-                  ) : (
-                    <View style={[styles.unselectedCircle, { borderColor: isDark ? '#64748B' : '#94A3B8' }]} />
-                  )}
-                </TouchableOpacity>
-              ) : showFavStar ? (
-                <TouchableOpacity
-                  onPress={() => onToggleFavorite?.(app.id, !isFav)}
-                  hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-                  style={styles.actionIconTouch}
-                >
-                  <Icon
-                    name="star"
-                    size={16}
-                    color={isFav ? '#EAB308' : isDark ? colors.mutedForeground : '#CBD5E1'}
-                    fill={isFav ? '#EAB308' : 'none'}
-                  />
-                </TouchableOpacity>
-              ) : null}
             </View>
           </View>
 
@@ -400,46 +435,48 @@ export const ApplicationCard = React.memo(function ApplicationCard({
             style={[
               styles.innerDataCard,
               {
+                paddingVertical: Math.max(8, card.innerPadV - 2),
+                paddingHorizontal: card.innerPadH,
                 backgroundColor: colors.cardAlt,
                 borderColor: colors.border,
               },
             ]}
           >
-            <View style={styles.dataRow}>
-              {app.status === 'Applied' || app.status === 'Mandate Approved' ? (
+            <View style={[styles.dataRow, { gap: card.colGap }]}>
+              {app.status === 'Applied' ? (
                 <>
                   <View style={styles.dataColFirst}>
-                    <Text style={[styles.dataLabel, { color: isDark ? '#94A3B8' : '#64748B' }]}>
+                    <Text style={[styles.dataLabel, { fontSize: appDataLabelSize, color: isDark ? '#94A3B8' : '#64748B' }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.72} maxFontSizeMultiplier={1.15}>
                       QUANTITY
                     </Text>
-                    <Text style={[styles.dataVal, { color: colors.foreground }]} numberOfLines={1}>
+                    <Text style={[styles.dataVal, { fontSize: appDataValSize, color: colors.foreground }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.72} maxFontSizeMultiplier={1.15}>
                       {app.quantity || 1} Shares
                     </Text>
                   </View>
 
                   <View style={styles.dataColMiddle}>
-                    <Text style={[styles.dataLabel, { color: isDark ? '#94A3B8' : '#64748B' }]}>
+                    <Text style={[styles.dataLabel, { fontSize: appDataLabelSize, color: isDark ? '#94A3B8' : '#64748B' }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.72} maxFontSizeMultiplier={1.15}>
                       BID PRICE
                     </Text>
-                    <Text style={[styles.dataVal, { color: colors.foreground }]} numberOfLines={1}>
+                    <Text style={[styles.dataVal, { fontSize: appDataValSize, color: colors.foreground }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.72} maxFontSizeMultiplier={1.15}>
                       {formatCurrency(app.buy_price || 0)}
                     </Text>
                   </View>
 
                   <View style={styles.dataColMiddle}>
-                    <Text style={[styles.dataLabel, { color: isDark ? '#94A3B8' : '#64748B' }]}>
+                    <Text style={[styles.dataLabel, { fontSize: appDataLabelSize, color: isDark ? '#94A3B8' : '#64748B' }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.72} maxFontSizeMultiplier={1.15}>
                       AMOUNT
                     </Text>
-                    <Text style={[styles.dataVal, { color: colors.foreground }]} numberOfLines={1}>
+                    <Text style={[styles.dataVal, { fontSize: appDataValSize, color: colors.foreground }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.72} maxFontSizeMultiplier={1.15}>
                       {formatCurrency(buyValue)}
                     </Text>
                   </View>
 
                   <View style={styles.dataColLast}>
-                    <Text style={[styles.dataLabel, { color: isDark ? '#94A3B8' : '#64748B' }]}>
+                    <Text style={[styles.dataLabel, { fontSize: appDataLabelSize, color: isDark ? '#94A3B8' : '#64748B', textAlign: 'right' }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.72} maxFontSizeMultiplier={1.15}>
                       CATEGORY
                     </Text>
-                    <Text style={[styles.dataVal, { color: colors.foreground }]} numberOfLines={1}>
+                    <Text style={[styles.dataVal, { fontSize: appDataValSize, color: colors.foreground, textAlign: 'right' }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.72} maxFontSizeMultiplier={1.15}>
                       {app.category === 'SHAREHOLDER' ? 'Shareholder' : app.category || 'Retail'}
                     </Text>
                   </View>
@@ -447,42 +484,45 @@ export const ApplicationCard = React.memo(function ApplicationCard({
               ) : app.status === 'Allotted' || app.status === 'Partially Allotted' ? (
                 <>
                   <View style={styles.dataColFirst}>
-                    <Text style={[styles.dataLabel, { color: isDark ? '#94A3B8' : '#64748B' }]}>
+                    <Text style={[styles.dataLabel, { fontSize: appDataLabelSize, color: isDark ? '#94A3B8' : '#64748B' }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.72} maxFontSizeMultiplier={1.15}>
                       ALLOTTED QTY
                     </Text>
-                    <Text style={[styles.dataVal, { color: colors.foreground }]} numberOfLines={1}>
+                    <Text style={[styles.dataVal, { fontSize: appDataValSize, color: colors.foreground }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.72} maxFontSizeMultiplier={1.15}>
                       {effectiveQty} Shares
                     </Text>
                   </View>
 
                   <View style={styles.dataColMiddle}>
-                    <Text style={[styles.dataLabel, { color: isDark ? '#94A3B8' : '#64748B' }]}>
+                    <Text style={[styles.dataLabel, { fontSize: appDataLabelSize, color: isDark ? '#94A3B8' : '#64748B' }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.72} maxFontSizeMultiplier={1.15}>
                       ISSUE PRICE
                     </Text>
-                    <Text style={[styles.dataVal, { color: colors.foreground }]} numberOfLines={1}>
+                    <Text style={[styles.dataVal, { fontSize: appDataValSize, color: colors.foreground }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.72} maxFontSizeMultiplier={1.15}>
                       {formatCurrency(app.buy_price || 0)}
                     </Text>
                   </View>
 
                   <View style={styles.dataColMiddle}>
-                    <Text style={[styles.dataLabel, { color: isDark ? '#94A3B8' : '#64748B' }]}>
+                    <Text style={[styles.dataLabel, { fontSize: appDataLabelSize, color: isDark ? '#94A3B8' : '#64748B' }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.72} maxFontSizeMultiplier={1.15}>
                       INVESTED
                     </Text>
-                    <Text style={[styles.dataVal, { color: colors.foreground }]} numberOfLines={1}>
+                    <Text style={[styles.dataVal, { fontSize: appDataValSize, color: colors.foreground }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.72} maxFontSizeMultiplier={1.15}>
                       {formatCurrency(buyValue)}
                     </Text>
                   </View>
 
                   <View style={styles.dataColLast}>
-                    <Text style={[styles.dataLabel, { color: isDark ? '#94A3B8' : '#64748B' }]}>
+                    <Text style={[styles.dataLabel, { fontSize: appDataLabelSize, color: isDark ? '#94A3B8' : '#64748B', textAlign: 'right' }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.72} maxFontSizeMultiplier={1.15}>
                       STATUS
                     </Text>
                     <Text
                       style={[
                         styles.dataVal,
-                        { color: app.status === 'Partially Allotted' ? '#D97706' : '#10B981' },
+                        { fontSize: appDataValSize, color: app.status === 'Partially Allotted' ? '#D97706' : '#10B981', textAlign: 'right' },
                       ]}
                       numberOfLines={1}
+                      adjustsFontSizeToFit
+                      minimumFontScale={0.72}
+                      maxFontSizeMultiplier={1.15}
                     >
                       {app.status === 'Partially Allotted' ? 'Partial' : 'Allotted'}
                     </Text>
@@ -491,42 +531,45 @@ export const ApplicationCard = React.memo(function ApplicationCard({
               ) : app.status === 'Holding' ? (
                 <>
                   <View style={styles.dataColFirst}>
-                    <Text style={[styles.dataLabel, { color: isDark ? '#94A3B8' : '#64748B' }]}>
+                    <Text style={[styles.dataLabel, { fontSize: appDataLabelSize, color: isDark ? '#94A3B8' : '#64748B' }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.72} maxFontSizeMultiplier={1.15}>
                       ISSUE PRICE
                     </Text>
-                    <Text style={[styles.dataVal, { color: colors.foreground }]} numberOfLines={1}>
+                    <Text style={[styles.dataVal, { fontSize: appDataValSize, color: colors.foreground }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.72} maxFontSizeMultiplier={1.15}>
                       {formatCurrency(app.buy_price || 0)}
                     </Text>
                   </View>
 
                   <View style={styles.dataColMiddle}>
-                    <Text style={[styles.dataLabel, { color: isDark ? '#94A3B8' : '#64748B' }]}>
+                    <Text style={[styles.dataLabel, { fontSize: appDataLabelSize, color: isDark ? '#94A3B8' : '#64748B' }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.72} maxFontSizeMultiplier={1.15}>
                       CURRENT PRICE
                     </Text>
-                    <Text style={[styles.dataVal, { color: colors.foreground }]} numberOfLines={1}>
+                    <Text style={[styles.dataVal, { fontSize: appDataValSize, color: colors.foreground }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.72} maxFontSizeMultiplier={1.15}>
                       {formatCurrency(holdingPrice)}
                     </Text>
                   </View>
 
                   <View style={styles.dataColMiddle}>
-                    <Text style={[styles.dataLabel, { color: isDark ? '#94A3B8' : '#64748B' }]}>
+                    <Text style={[styles.dataLabel, { fontSize: appDataLabelSize, color: isDark ? '#94A3B8' : '#64748B' }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.72} maxFontSizeMultiplier={1.15}>
                       INVESTED
                     </Text>
-                    <Text style={[styles.dataVal, { color: colors.foreground }]} numberOfLines={1}>
+                    <Text style={[styles.dataVal, { fontSize: appDataValSize, color: colors.foreground }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.72} maxFontSizeMultiplier={1.15}>
                       {formatCurrency(buyValue)}
                     </Text>
                   </View>
 
                   <View style={styles.dataColLast}>
-                    <Text style={[styles.dataLabel, { color: isDark ? '#94A3B8' : '#64748B' }]}>
+                    <Text style={[styles.dataLabel, { fontSize: appDataLabelSize, color: isDark ? '#94A3B8' : '#64748B', textAlign: 'right' }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.72} maxFontSizeMultiplier={1.15}>
                       EST. P&L
                     </Text>
                     <Text
                       style={[
                         styles.dataVal,
-                        { color: currentProfit >= 0 ? '#10B981' : '#EF4444' },
+                        { fontSize: appDataValSize, color: currentProfit >= 0 ? '#10B981' : '#EF4444', textAlign: 'right' },
                       ]}
                       numberOfLines={1}
+                      adjustsFontSizeToFit
+                      minimumFontScale={0.72}
+                      maxFontSizeMultiplier={1.15}
                     >
                       {currentProfit >= 0 ? '+' : ''}{formatCurrency(currentProfit)}
                     </Text>
@@ -535,42 +578,45 @@ export const ApplicationCard = React.memo(function ApplicationCard({
               ) : app.status === 'Sold' ? (
                 <>
                   <View style={styles.dataColFirst}>
-                    <Text style={[styles.dataLabel, { color: isDark ? '#94A3B8' : '#64748B' }]}>
+                    <Text style={[styles.dataLabel, { fontSize: appDataLabelSize, color: isDark ? '#94A3B8' : '#64748B' }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.72} maxFontSizeMultiplier={1.15}>
                       BUY PRICE
                     </Text>
-                    <Text style={[styles.dataVal, { color: colors.foreground }]} numberOfLines={1}>
+                    <Text style={[styles.dataVal, { fontSize: appDataValSize, color: colors.foreground }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.72} maxFontSizeMultiplier={1.15}>
                       {formatCurrency(app.buy_price || 0)}
                     </Text>
                   </View>
 
                   <View style={styles.dataColMiddle}>
-                    <Text style={[styles.dataLabel, { color: isDark ? '#94A3B8' : '#64748B' }]}>
+                    <Text style={[styles.dataLabel, { fontSize: appDataLabelSize, color: isDark ? '#94A3B8' : '#64748B' }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.72} maxFontSizeMultiplier={1.15}>
                       SELL PRICE
                     </Text>
-                    <Text style={[styles.dataVal, { color: colors.foreground }]} numberOfLines={1}>
+                    <Text style={[styles.dataVal, { fontSize: appDataValSize, color: colors.foreground }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.72} maxFontSizeMultiplier={1.15}>
                       {formatCurrency(app.sell_price || 0)}
                     </Text>
                   </View>
 
                   <View style={styles.dataColMiddle}>
-                    <Text style={[styles.dataLabel, { color: isDark ? '#94A3B8' : '#64748B' }]}>
+                    <Text style={[styles.dataLabel, { fontSize: appDataLabelSize, color: isDark ? '#94A3B8' : '#64748B' }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.72} maxFontSizeMultiplier={1.15}>
                       INVESTED
                     </Text>
-                    <Text style={[styles.dataVal, { color: colors.foreground }]} numberOfLines={1}>
+                    <Text style={[styles.dataVal, { fontSize: appDataValSize, color: colors.foreground }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.72} maxFontSizeMultiplier={1.15}>
                       {formatCurrency(buyValue)}
                     </Text>
                   </View>
 
                   <View style={styles.dataColLast}>
-                    <Text style={[styles.dataLabel, { color: isDark ? '#94A3B8' : '#64748B' }]}>
+                    <Text style={[styles.dataLabel, { fontSize: appDataLabelSize, color: isDark ? '#94A3B8' : '#64748B', textAlign: 'right' }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.72} maxFontSizeMultiplier={1.15}>
                       NET PROFIT
                     </Text>
                     <Text
                       style={[
                         styles.dataVal,
-                        { color: (netProfit ?? 0) >= 0 ? '#10B981' : '#EF4444' },
+                        { fontSize: appDataValSize, color: (netProfit ?? 0) >= 0 ? '#10B981' : '#EF4444', textAlign: 'right' },
                       ]}
                       numberOfLines={1}
+                      adjustsFontSizeToFit
+                      minimumFontScale={0.72}
+                      maxFontSizeMultiplier={1.15}
                     >
                       {(netProfit ?? 0) >= 0 ? '+' : ''}{formatCurrency(netProfit || 0)}
                     </Text>
@@ -579,37 +625,37 @@ export const ApplicationCard = React.memo(function ApplicationCard({
               ) : (
                 <>
                   <View style={styles.dataColFirst}>
-                    <Text style={[styles.dataLabel, { color: isDark ? '#94A3B8' : '#64748B' }]}>
+                    <Text style={[styles.dataLabel, { fontSize: appDataLabelSize, color: isDark ? '#94A3B8' : '#64748B' }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.72} maxFontSizeMultiplier={1.15}>
                       BID QTY
                     </Text>
-                    <Text style={[styles.dataVal, { color: colors.foreground }]} numberOfLines={1}>
+                    <Text style={[styles.dataVal, { fontSize: appDataValSize, color: colors.foreground }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.72} maxFontSizeMultiplier={1.15}>
                       {app.quantity || 1} Shares
                     </Text>
                   </View>
 
                   <View style={styles.dataColMiddle}>
-                    <Text style={[styles.dataLabel, { color: isDark ? '#94A3B8' : '#64748B' }]}>
+                    <Text style={[styles.dataLabel, { fontSize: appDataLabelSize, color: isDark ? '#94A3B8' : '#64748B' }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.72} maxFontSizeMultiplier={1.15}>
                       BID PRICE
                     </Text>
-                    <Text style={[styles.dataVal, { color: colors.foreground }]} numberOfLines={1}>
+                    <Text style={[styles.dataVal, { fontSize: appDataValSize, color: colors.foreground }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.72} maxFontSizeMultiplier={1.15}>
                       {formatCurrency(app.buy_price || 0)}
                     </Text>
                   </View>
 
                   <View style={styles.dataColMiddle}>
-                    <Text style={[styles.dataLabel, { color: isDark ? '#94A3B8' : '#64748B' }]}>
+                    <Text style={[styles.dataLabel, { fontSize: appDataLabelSize, color: isDark ? '#94A3B8' : '#64748B' }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.72} maxFontSizeMultiplier={1.15}>
                       REFUND AMT
                     </Text>
-                    <Text style={[styles.dataVal, { color: colors.foreground }]} numberOfLines={1}>
+                    <Text style={[styles.dataVal, { fontSize: appDataValSize, color: colors.foreground }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.72} maxFontSizeMultiplier={1.15}>
                       {formatCurrency(buyValue)}
                     </Text>
                   </View>
 
                   <View style={styles.dataColLast}>
-                    <Text style={[styles.dataLabel, { color: isDark ? '#94A3B8' : '#64748B' }]}>
+                    <Text style={[styles.dataLabel, { fontSize: appDataLabelSize, color: isDark ? '#94A3B8' : '#64748B', textAlign: 'right' }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.72} maxFontSizeMultiplier={1.15}>
                       CATEGORY
                     </Text>
-                    <Text style={[styles.dataVal, { color: colors.foreground }]} numberOfLines={1}>
+                    <Text style={[styles.dataVal, { fontSize: appDataValSize, color: colors.foreground, textAlign: 'right' }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.72} maxFontSizeMultiplier={1.15}>
                       {app.category === 'SHAREHOLDER' ? 'Shareholder' : app.category || 'Retail'}
                     </Text>
                   </View>
@@ -667,38 +713,27 @@ const styles = StyleSheet.create({
     paddingBottom: 6,
   },
 
-  // Header Row: Avatar + Title/Sub on Left, Badges on Right
+  // Header Row: Avatar + Title/Badges on top, Sub on bottom
   cardHeaderRow: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
+    justifyContent: 'flex-start',
     alignItems: 'center',
     paddingHorizontal: 8,
     marginBottom: 10,
-    minHeight: 40,
-  },
-  headerLeftWrap: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    flex: 1,
-    marginRight: 8,
+    minHeight: 38,
   },
   logoWrap: {
-    width: 40,
-    height: 40,
     borderRadius: 12,
     borderWidth: 1,
     overflow: 'hidden',
-    marginRight: 10,
     alignItems: 'center',
     justifyContent: 'center',
     padding: 0,
-    margin: 0,
     position: 'relative',
+    flexShrink: 0,
   },
   logoImage: {
     ...StyleSheet.absoluteFillObject,
-    width: 40,
-    height: 40,
     borderRadius: 12,
     resizeMode: 'contain',
   },
@@ -716,19 +751,29 @@ const styles = StyleSheet.create({
   },
   titleAndPriceWrap: {
     flex: 1,
+    minWidth: 0,
     justifyContent: 'center',
   },
+  titleAndBadgesRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 6,
+    marginBottom: 2,
+  },
   companyTitle: {
+    flex: 1,
+    minWidth: 0,
     fontSize: 15,
     fontFamily: 'GoogleSansFlex_700Bold',
     letterSpacing: -0.2,
-    marginBottom: 2,
   },
   subDetailRow: {
     flexDirection: 'row',
     alignItems: 'center',
   },
   subDetailText: {
+    flexShrink: 1,
     fontSize: 11.5,
     fontFamily: 'GoogleSansFlex_400Regular',
   },
@@ -737,6 +782,7 @@ const styles = StyleSheet.create({
   badgesRow: {
     flexDirection: 'row',
     alignItems: 'center',
+    flexShrink: 0,
     gap: 5,
   },
   categoryPill: {
@@ -793,14 +839,17 @@ const styles = StyleSheet.create({
   },
   dataColFirst: {
     flex: 1.1,
+    minWidth: 0,
     alignItems: 'flex-start',
   },
   dataColMiddle: {
     flex: 1,
+    minWidth: 0,
     alignItems: 'flex-start',
   },
   dataColLast: {
     flex: 1.1,
+    minWidth: 0,
     alignItems: 'flex-end',
   },
   dataLabel: {

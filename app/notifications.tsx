@@ -114,7 +114,12 @@ export default function NotificationCenterScreen() {
     }
 
     // Deep-linking logic
-    if (item.type === 'ALLOTTED' || item.type === 'PARTIALLY_ALLOTTED' || item.type === 'NOT_ALLOTTED') {
+    if (
+      item.type === 'ALLOTTED' ||
+      item.type === 'PARTIALLY_ALLOTTED' ||
+      item.type === 'NOT_ALLOTTED' ||
+      item.type === 'IPO_ALLOTMENT_EXPECTED'
+    ) {
       if (item.ipo_id) {
         router.push({ pathname: '/allotment-checker', params: { ipoId: item.ipo_id } } as any);
       } else {
@@ -146,6 +151,21 @@ export default function NotificationCenterScreen() {
         return {
           name: 'alert-circle',
           color: isDark ? '#F87171' : '#DC2626',
+        };
+      case 'IPO_ALLOTMENT_EXPECTED':
+        return {
+          name: 'clock',
+          color: isDark ? '#FBBF24' : '#D97706',
+        };
+      case 'IPO_LISTING_TODAY':
+        return {
+          name: 'calendar',
+          color: isDark ? '#FBBF24' : '#D97706',
+        };
+      case 'IPO_LISTED_PRICE':
+        return {
+          name: 'trending-up',
+          color: isDark ? '#4ADE80' : '#16A34A',
         };
       case 'ALLOTTED':
         return {
@@ -274,7 +294,7 @@ export default function NotificationCenterScreen() {
         <AnimatedFlatList
           data={filteredNotifications}
           keyExtractor={(item: any) => item.id}
-          contentContainerStyle={[styles.listContainer, { paddingTop: topPad + 115 }]}
+          contentContainerStyle={[styles.listContainer, { paddingTop: topPad + 112 }]}
           ListHeaderComponent={renderPermissionBanner}
           onScroll={Animated.event(
             [{ nativeEvent: { contentOffset: { y: scrollY } } }],
@@ -286,27 +306,43 @@ export default function NotificationCenterScreen() {
             const isUnread = !item.read_at;
 
             return (
-              <AnimatedEntrance delay={Math.min(index, 8) * 40} distance={12}>
+              <AnimatedEntrance delay={Math.min(index, 8) * 30} distance={8}>
                 <TouchableOpacity
                   onPress={() => handleNotificationPress(item)}
                   style={[
-                    styles.card,
+                    styles.rowItem,
                     {
-                      backgroundColor: isUnread ? colors.surface : colors.card,
-                      borderColor: colors.border,
+                      backgroundColor: isUnread
+                        ? isDark
+                          ? 'rgba(255, 255, 255, 0.035)'
+                          : 'rgba(15, 23, 42, 0.025)'
+                        : 'transparent',
+                      borderBottomColor: colors.border,
                     },
                   ]}
-                  activeOpacity={0.8}
+                  activeOpacity={0.75}
                 >
                   <View style={styles.iconWrap}>
-                    <Icon name={iconConfig.name as any} size={20} color={iconConfig.color} />
+                    <Icon name={iconConfig.name as any} size={18} color={iconConfig.color} />
                   </View>
 
                   <View style={styles.cardBody}>
                     <View style={styles.cardHeaderRow}>
-                      <Text style={[styles.cardTitle, { color: colors.foreground }]} numberOfLines={1}>
-                        {item.title}
-                      </Text>
+                      <View style={styles.titleLine}>
+                        {isUnread && <View style={[styles.dotIndicator, { backgroundColor: colors.primary }]} />}
+                        <Text
+                          style={[
+                            styles.cardTitle,
+                            {
+                              color: colors.foreground,
+                              fontFamily: isUnread ? 'GoogleSansFlex_600SemiBold' : 'GoogleSansFlex_500Medium',
+                            },
+                          ]}
+                          numberOfLines={1}
+                        >
+                          {item.title}
+                        </Text>
+                      </View>
                       <Text style={[styles.timeText, { color: colors.mutedForeground }]}>
                         {formatRelativeTime(item.created_at)}
                       </Text>
@@ -317,14 +353,13 @@ export default function NotificationCenterScreen() {
                     </Text>
                   </View>
 
-                  {isUnread && <View style={styles.dotIndicator} />}
-
                   <TouchableOpacity
                     onPress={() => deleteNotification(item.id)}
                     style={styles.deleteBtn}
-                    hitSlop={8}
+                    hitSlop={10}
+                    accessibilityLabel="Dismiss notification"
                   >
-                    <Icon name="trash-2" size={14} color={colors.mutedForeground} />
+                    <Icon name="x" size={14} color={colors.mutedForeground} />
                   </TouchableOpacity>
                 </TouchableOpacity>
               </AnimatedEntrance>
@@ -391,37 +426,38 @@ const styles = StyleSheet.create({
   emptyTitle: { fontSize: 17, fontFamily: 'GoogleSansFlex_700Bold', marginBottom: 6 },
   emptySub: { fontSize: 13, fontFamily: 'GoogleSansFlex_400Regular', textAlign: 'center', lineHeight: 18 },
 
-  listContainer: { padding: 16, gap: 10, paddingBottom: 60 },
-  card: {
+  listContainer: { paddingBottom: 60 },
+  rowItem: {
     flexDirection: 'row',
     alignItems: 'flex-start',
-    padding: 14,
-    borderRadius: 16,
-    borderWidth: 1,
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+    borderBottomWidth: StyleSheet.hairlineWidth,
     gap: 12,
   },
-  iconWrap: { width: 26, alignItems: 'center', justifyContent: 'flex-start', paddingTop: 2 },
+  iconWrap: { width: 22, alignItems: 'center', justifyContent: 'flex-start', paddingTop: 2 },
   cardBody: { flex: 1, gap: 3 },
-  cardHeaderRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  cardTitle: { fontSize: 14, fontFamily: 'GoogleSansFlex_700Bold', flex: 1, marginRight: 8 },
-  timeText: { fontSize: 11, fontFamily: 'GoogleSansFlex_400Regular' },
-  cardText: { fontSize: 12.5, fontFamily: 'GoogleSansFlex_400Regular', lineHeight: 17 },
+  cardHeaderRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 },
+  titleLine: { flexDirection: 'row', alignItems: 'center', gap: 6, flex: 1, minWidth: 0 },
+  cardTitle: { fontSize: 14.5, flex: 1 },
+  timeText: { fontSize: 11.5, fontFamily: 'GoogleSansFlex_400Regular' },
+  cardText: { fontSize: 13, fontFamily: 'GoogleSansFlex_400Regular', lineHeight: 18 },
   dotIndicator: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-    backgroundColor: '#EF4444',
-    marginTop: 6,
+    width: 6,
+    height: 6,
+    borderRadius: 3,
   },
-  deleteBtn: { padding: 4, marginLeft: 2 },
+  deleteBtn: { paddingTop: 2, paddingLeft: 2 },
   permissionBanner: {
     flexDirection: 'row',
     alignItems: 'center',
     padding: 12,
-    borderRadius: 16,
+    marginHorizontal: 16,
+    marginTop: 8,
+    marginBottom: 8,
+    borderRadius: 14,
     borderWidth: 1,
     gap: 12,
-    marginBottom: 12,
   },
   permissionBannerIconWrap: {
     width: 24,

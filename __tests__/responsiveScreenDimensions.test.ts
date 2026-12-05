@@ -12,6 +12,7 @@
 
 import fs from 'fs';
 import path from 'path';
+import { getResponsiveDimensions } from '../utils/responsive';
 
 let passCount = 0;
 let failCount = 0;
@@ -63,7 +64,7 @@ function runTests() {
     'screens/Onboarding detects narrow horizontal screens (< 360px)'
   );
   assert(
-    onboardingSource.includes('isSmallScreen ? 72 : 84'),
+    onboardingSource.includes('isSmallScreen ? 108 : 126'),
     'Test 1.5',
     'FloatingStationaryLogo scales logo responsively for small viewports'
   );
@@ -90,6 +91,14 @@ function runTests() {
     'Test 2.4',
     'OnboardingSlide provides minimumFontScale constraint for clean downscaling'
   );
+  assert(
+    !onboardingSource.includes('BackgroundLayers') &&
+      slideSource.includes('illustrationSlot') &&
+      slideSource.includes('heroFrame') &&
+      !slideSource.includes('borderRadius: heroRadius'),
+    'Test 2.5',
+    'Onboarding removes full-screen background overlap and rounded square graphic box, blending compact illustration seamlessly'
+  );
 
   // ── TEST 3: PageIndicator & PrimaryButton Elasticity ─────────────────────────
   console.log('\n--- 3. PageIndicator & PrimaryButton Scalability ---');
@@ -112,6 +121,15 @@ function runTests() {
     buttonSource.includes('numberOfLines={1}'),
     'Test 3.4',
     'PrimaryButton enforces single-line text constraint'
+  );
+  assert(
+    onboardingSource.includes('morphProgress') &&
+      onboardingSource.includes('morphButtonContainerStyle') &&
+      onboardingSource.includes('[halfButtonWidth, fullButtonWidth]') &&
+      buttonSource.includes('morphLabel') &&
+      buttonSource.includes('secondaryLabelAnimStyle'),
+    'Test 3.5',
+    'Continue pill smoothly morphs from half-width to full-width Let’s Get Started CTA on slide 3'
   );
 
   // ── TEST 4: Auth Screen Multi-Device Adaptive Fit ─────────────────────────────
@@ -165,27 +183,76 @@ function runTests() {
     'ScreenHeader title defines minimumFontScale={0.8}'
   );
 
-  // ── TEST 6: CustomFloatingTabBar Narrow Device Scaling ───────────────────────
-  console.log('\n--- 6. Floating Navigation Bar Responsive Width Scaling ---');
+  // ── TEST 6: CustomFloatingTabBar Dynamic Device Scaling ──────────────────────
+  console.log('\n--- 6. Floating Navigation Bar Dynamic Responsive Scaling ---');
   assert(
-    tabLayoutSource.includes('useWindowDimensions'),
+    tabLayoutSource.includes('useResponsiveDimensions'),
     'Test 6.1',
-    'app/(tabs)/_layout.tsx uses useWindowDimensions'
+    'app/(tabs)/_layout.tsx uses useResponsiveDimensions'
   );
   assert(
-    tabLayoutSource.includes('isNarrow ? 8 : 16'),
+    !tabLayoutSource.includes('height: 66') && !tabLayoutSource.includes('height: 60'),
     'Test 6.2',
-    'FloatingTabBar margins scale to 8px on narrow screens'
+    'FloatingTabBar removes hardcoded fixed capsule heights (66/60) in favor of dynamic minHeight'
   );
   assert(
-    tabLayoutSource.includes('isNarrow && { height: 60, padding: 4 }'),
+    tabLayoutSource.includes('minHeight: nav.capsuleHeight') && tabLayoutSource.includes('width: nav.fabSize'),
     'Test 6.3',
-    'Main capsule reduces height and padding on narrow viewports'
+    'Main capsule and FAB derive height and size dynamically from device dimensions'
   );
   assert(
     tabLayoutSource.includes('tabLabel') && tabLayoutSource.includes('adjustsFontSizeToFit'),
     'Test 6.4',
     'Tab labels apply adjustsFontSizeToFit and minimumFontScale to prevent wrapping'
+  );
+
+  // ── TEST 7: Dynamic Dimension Utility Verification ───────────────────────────
+  console.log('\n--- 7. Dynamic Dimension Scaling Across Device Sizes ---');
+  const smallPhone = getResponsiveDimensions({ width: 320, height: 640, fontScale: 1 });
+  const narrowPhone = getResponsiveDimensions({ width: 360, height: 760, fontScale: 1.3 });
+  const standardPhone = getResponsiveDimensions({ width: 390, height: 844, fontScale: 1 });
+  const largePhone = getResponsiveDimensions({ width: 428, height: 926, fontScale: 1 });
+
+  assert(
+    smallPhone.nav.capsuleHeight < standardPhone.nav.capsuleHeight &&
+      standardPhone.nav.capsuleHeight <= largePhone.nav.capsuleHeight &&
+      largePhone.nav.capsuleHeight <= 58,
+    'Test 7.1',
+    `Nav bar capsule height scales dynamically (${smallPhone.nav.capsuleHeight} <= ${narrowPhone.nav.capsuleHeight} <= ${standardPhone.nav.capsuleHeight} <= ${largePhone.nav.capsuleHeight} <= 58)`
+  );
+  assert(
+    smallPhone.card.logoSize < standardPhone.card.logoSize &&
+      smallPhone.card.innerPadH < standardPhone.card.innerPadH &&
+      smallPhone.header.titleFontSize < largePhone.header.titleFontSize,
+    'Test 7.2',
+    'Card logo, inner padding, and header title scale dynamically with device width'
+  );
+
+  // ── TEST 8: Card Overlap & Tab Clipping Guards ───────────────────────────────
+  console.log('\n--- 8. Card Overlap & Pill Tab Clipping Guards ---');
+  const newIposSource = fs.readFileSync(path.join(__dirname, '../app/new-ipos.tsx'), 'utf8');
+  const ipoCardSource = fs.readFileSync(path.join(__dirname, '../components/ipo/IPOCard.tsx'), 'utf8');
+  const appCardSource = fs.readFileSync(path.join(__dirname, '../components/ApplicationCard.tsx'), 'utf8');
+  const tabsSource = fs.readFileSync(path.join(__dirname, '../components/ui/Tabs.tsx'), 'utf8');
+
+  assert(
+    !newIposSource.includes('width: 85') && !ipoCardSource.includes('width: 94'),
+    'Test 8.1',
+    'IPO Hub and IPOCard removed fixed-width (85/94) inner grid column wrappers that caused overlaps'
+  );
+  assert(
+    newIposSource.includes('headerTitleAndBadgesRow') &&
+      ipoCardSource.includes('titleAndBadgesRow') &&
+      appCardSource.includes('titleAndBadgesRow'),
+    'Test 8.2',
+    'Cards isolate company title + badges from bid/subtitle row to prevent header text/badge collisions'
+  );
+  assert(
+    tabsSource.includes('flexGrow: 1') &&
+      tabsSource.includes('flexShrink: 1') &&
+      !tabsSource.includes('flex: 1,\n  },\n  pillTabBtnActive'),
+    'Test 8.3',
+    'Pill tabs distribute width proportionally with flexShrink so labels like Upcoming are not clipped'
   );
 
   console.log('\n===============================================================');

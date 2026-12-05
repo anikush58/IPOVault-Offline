@@ -47,6 +47,10 @@ export function formatAuthError(error: any): string {
       return 'Access to this account has been temporarily disabled due to many failed login attempts. Please reset your password or try again later.';
     case 'auth/network-request-failed':
       return 'Network error. Please check your internet connection and try again.';
+    case 'auth/expired-action-code':
+      return 'This password reset link has expired. Please request a new one.';
+    case 'auth/invalid-action-code':
+      return 'This password reset link is invalid or has already been used. Please request a new one.';
     case 'auth/popup-closed-by-user':
     case 'auth/cancelled-popup-request':
       return 'Sign-in window was closed.';
@@ -278,6 +282,180 @@ export async function signInWithGoogleNative(): Promise<{
     console.error('[firebaseAuthService] Google Sign-In error:', err);
     return { user: null, error: formatAuthError(err) };
   }
+}
+
+export interface RequestPasswordResetOtpResult {
+  sent: boolean;
+  challengeToken: string | null;
+  expiresInSeconds: number;
+  cooldownSeconds: number;
+  error: string | null;
+}
+
+export interface VerifyPasswordResetOtpResult {
+  verified: boolean;
+  email: string | null;
+  resetToken: string | null;
+  expiresInSeconds: number;
+  error: string | null;
+}
+
+export interface ConfirmPasswordResetResult {
+  success: boolean;
+  email: string | null;
+  error: string | null;
+}
+
+async function postPublicAuthJson<T>(
+  endpoint: string,
+  payload: Record<string, unknown>,
+): Promise<{ data: T | null; error: string | null; status?: number }> {
+  const cleanBase = API_BASE_URL.replace(/\/+$/, '');
+  const cleanPath = endpoint.startsWith('/') ? endpoint : `/${endpoint}`;
+  const url = `${cleanBase}${cleanPath}`;
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 15000);
+
+  try {
+    const response = await fetch(url, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+      },
+      body: JSON.stringify(payload),
+      signal: controller.signal,
+    });
+
+    const rawText = await response.text().catch(() => '');
+    let parsed: any = null;
+    if (rawText) {
+      try {
+        parsed = JSON.parse(rawText);
+      } catch {
+        parsed = null;
+      }
+    }
+
+    if (!response.ok) {
+      const apiErrMessage =
+        parsed?.error?.message ||
+        parsed?.message ||
+        (response.status === 404
+          ? 'Password reset service is not yet available on this server. Please update the backend or try again later.'
+          : 'Unable to process your request right now. Please try again.');
+      return { data: null, error: apiErrMessage, status: response.status };
+    }
+
+    const unwrapped = (parsed && typeof parsed === 'object' && 'data' in parsed
+      ? parsed.data
+      : parsed) as T;
+    return { data: unwrapped, error: null, status: response.status };
+  } catch (err: any) {
+    if (err?.name === 'AbortError') {
+      return {
+        data: null,
+        error: 'Request timed out. Please check your internet connection and try again.',
+      };
+    }
+    return {
+      data: null,
+      error: 'Unable to reach IPOVault servers. Please check your internet connection and try again.',
+    };
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+export async function requestPasswordResetOtp(
+  email: string,
+): Promise<RequestPasswordResetOtpResult> {
+  const cleanEmail = email.trim();
+  const res = await postPublicAuthJson<{
+    sent?: boolean;
+    challengeToken?: string;
+    expiresInSeconds?: number;
+    cooldownSeconds?: number;
+  }>(ENDPOINTS.PASSWORD_RESET_REQUEST_OTP, { email: cleanEmail });
+
+  if (res.error || !res.data?.challengeToken) {
+    return {
+      sent: false,
+      challengeToken: null,
+      expiresInSeconds: 0,
+      cooldownSeconds: 0,
+      error: res.error || 'Failed to send verification code.',
+    };
+  }
+
+  return {
+    sent: Boolean(res.data.sent),
+    challengeToken: res.data.challengeToken,
+    expiresInSeconds: res.data.expiresInSeconds ?? 300,
+    cooldownSeconds: res.data.cooldownSeconds ?? 45,
+    error: null,
+  };
+}
+
+export async function verifyPasswordResetOtp(
+  challengeToken: string,
+  otp: string,
+): Promise<VerifyPasswordResetOtpResult> {
+  const res = await postPublicAuthJson<{
+    verified?: boolean;
+    email?: string;
+    resetToken?: string;
+    expiresInSeconds?: number;
+  }>(ENDPOINTS.PASSWORD_RESET_VERIFY_OTP, {
+    challengeToken: challengeToken.trim(),
+    otp: otp.trim(),
+  });
+
+  if (res.error || !res.data?.resetToken) {
+    return {
+      verified: false,
+      email: null,
+      resetToken: null,
+      expiresInSeconds: 0,
+      error: res.error || 'Invalid or expired verification code.',
+    };
+  }
+
+  return {
+    verified: Boolean(res.data.verified),
+    email: res.data.email || null,
+    resetToken: res.data.resetToken,
+    expiresInSeconds: res.data.expiresInSeconds ?? 300,
+    error: null,
+  };
+}
+
+export async function confirmPasswordResetWithOtp(
+  resetToken: string,
+  newPassword: string,
+): Promise<ConfirmPasswordResetResult> {
+  const res = await postPublicAuthJson<{
+    success?: boolean;
+    email?: string;
+  }>(ENDPOINTS.PASSWORD_RESET_CONFIRM, {
+    resetToken: resetToken.trim(),
+    newPassword,
+  });
+
+  if (res.error || !res.data?.success) {
+    return {
+      success: false,
+      email: null,
+      error: res.error || 'Failed to update password.',
+    };
+  }
+
+  return {
+    success: true,
+    email: res.data.email || null,
+    error: null,
+  };
 }
 
 export async function sendPasswordReset(

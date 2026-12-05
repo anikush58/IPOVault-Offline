@@ -53,6 +53,7 @@ export default function UsersScreen() {
   const [activeTab, setActiveTab] = useState<'active' | 'archived'>('active');
 
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [showSensitive, setShowSensitive] = useState(false);
 
   const handleRefresh = useCallback(async () => {
     setIsRefreshing(true);
@@ -176,6 +177,7 @@ export default function UsersScreen() {
           applied={stats.applied}
           allotted={stats.allotted}
           decided={stats.decided}
+          showSensitive={showSensitive}
           onEdit={handleEdit}
           onArchive={activeTab === 'active' ? handleArchive : undefined}
           onUnarchive={activeTab === 'archived' ? handleUnarchive : undefined}
@@ -183,7 +185,7 @@ export default function UsersScreen() {
         />
       );
     },
-    [statsByUser, handleEdit, activeTab, handleArchive, handleUnarchive, handleDelete]
+    [statsByUser, showSensitive, handleEdit, activeTab, handleArchive, handleUnarchive, handleDelete]
   );
 
   const topPad = Platform.OS === 'web' ? 20 : insets.top;
@@ -239,12 +241,20 @@ export default function UsersScreen() {
             </Text>
           </View>
 
-          <IconButton
-            name="plus"
-            variant="surface"
-            size="md"
-            onPress={openAddUser}
-          />
+          <View style={styles.headerRightActions}>
+            <IconButton
+              name={showSensitive ? 'eye' : 'eye-off'}
+              variant={showSensitive ? 'primary' : 'surface'}
+              size="md"
+              onPress={() => setShowSensitive((v) => !v)}
+            />
+            <IconButton
+              name="plus"
+              variant="surface"
+              size="md"
+              onPress={openAddUser}
+            />
+          </View>
         </View>
 
         {/* Pill Style Tab Control Bar */}
@@ -302,13 +312,12 @@ export default function UsersScreen() {
         removeClippedSubviews={Platform.OS !== 'web'}
         ListEmptyComponent={() => (
           <View style={styles.emptyContainer}>
-            <View style={[styles.emptyIconCircle, { backgroundColor: colors.surface }]}>
-              <Feather
-                name={activeTab === 'archived' ? 'archive' : 'users'}
-                size={28}
-                color={colors.mutedForeground}
-              />
-            </View>
+            <Feather
+              name={activeTab === 'archived' ? 'archive' : 'users'}
+              size={26}
+              color={colors.mutedForeground}
+              style={{ marginBottom: 12 }}
+            />
             <Text style={[styles.emptyTitle, { color: colors.foreground }]}>
               {activeTab === 'archived' ? 'No Archived Users' : 'No Users Added'}
             </Text>
@@ -370,9 +379,14 @@ const styles = StyleSheet.create({
     position: 'absolute',
     left: 0,
     right: 0,
-    paddingHorizontal: 64,
+    paddingHorizontal: 108,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  headerRightActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
   },
   headerEyebrow: {
     fontSize: 11,
@@ -406,14 +420,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingVertical: 56,
     paddingHorizontal: 36,
-  },
-  emptyIconCircle: {
-    width: 64,
-    height: 64,
-    borderRadius: 32,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 16,
   },
   emptyTitle: {
     fontSize: 17,

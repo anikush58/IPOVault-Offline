@@ -100,7 +100,7 @@ function parseAppDate(dateStr: string | null | undefined): Date | null {
   // Main Counts
   const totalApps = useMemo(() => filteredApps.length, [filteredApps]);
   const waitingCount = useMemo(
-    () => filteredApps.filter((a) => isStatus(a.status, 'Applied', 'Mandate Approved')).length,
+    () => filteredApps.filter((a) => isStatus(a.status, 'Applied')).length,
     [filteredApps]
   );
   const allottedTotalCount = useMemo(

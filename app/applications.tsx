@@ -724,21 +724,7 @@ function ApplicationsScreenContent() {
               </>
             ) : (
               <>
-                {/* 1. Mandate */}
-                <TouchableOpacity
-                  onPress={() => handleBulkStatusUpdate('Mandate Approved')}
-                  disabled={bulkActionLoading || selectedAppIds.length === 0}
-                  style={[
-                    styles.bulk4Btn,
-                    { backgroundColor: '#1E40AF' },
-                    selectedAppIds.length === 0 && { opacity: 0.5 },
-                  ]}
-                >
-                  <Icon name="clock" size={13} color="#FFFFFF" />
-                  <Text style={styles.bulk4BtnText}>Mandate</Text>
-                </TouchableOpacity>
-
-                {/* 2. Allotted */}
+                {/* 1. Allotted */}
                 <TouchableOpacity
                   onPress={() => handleBulkStatusUpdate('Allotted')}
                   disabled={bulkActionLoading || selectedAppIds.length === 0}

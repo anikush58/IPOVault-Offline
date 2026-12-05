@@ -50,30 +50,27 @@ export default function SettingsAboutScreen() {
           paddingBottom: insets.bottom + 40,
         }}
       >
-        {/* App Version Card */}
-        <View style={[styles.appHeaderCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
+        {/* App Version Header */}
+        <View style={styles.appHeader}>
           <Image
             source={require('@/assets/images/auth-brand-logo.png')}
             style={styles.appLogoImage}
             resizeMode="contain"
           />
-
-          <View style={{ flex: 1, gap: 2 }}>
-            <Text style={[styles.appName, { color: colors.foreground }]}>IPOVault</Text>
-            <Text style={[styles.appVersion, { color: colors.mutedForeground }]}>Version 1.0.0</Text>
-          </View>
+          <Text style={[styles.appName, { color: colors.foreground }]}>IPOVault</Text>
+          <Text style={[styles.appVersion, { color: colors.mutedForeground }]}>Version 1.0.0</Text>
         </View>
 
         {/* About Menu Card */}
-        <View style={[styles.menuCard, { backgroundColor: colors.card, borderColor: colors.border, marginTop: 16 }]}>
+        <View style={[styles.menuCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
           {/* Terms of Service */}
           <TouchableOpacity
             style={[styles.menuRow, { borderBottomColor: colors.border }]}
             activeOpacity={0.7}
             onPress={() => setShowTermsModal(true)}
           >
-            <View style={[styles.menuIconWrap, { backgroundColor: settingIconBg }]}>
-              <Icon name="file-text" size={17} color={settingIconColor} />
+            <View style={styles.menuIconSlot}>
+              <Icon name="file-text" size={18} color={settingIconColor} />
             </View>
             <View style={styles.menuTextWrap}>
               <Text style={[styles.menuTitle, { color: colors.foreground }]}>Terms of Service</Text>
@@ -87,8 +84,8 @@ export default function SettingsAboutScreen() {
             activeOpacity={0.7}
             onPress={() => router.push('/privacy-policy')}
           >
-            <View style={[styles.menuIconWrap, { backgroundColor: settingIconBg }]}>
-              <Icon name="shield" size={17} color={settingIconColor} />
+            <View style={styles.menuIconSlot}>
+              <Icon name="shield" size={18} color={settingIconColor} />
             </View>
             <View style={styles.menuTextWrap}>
               <Text style={[styles.menuTitle, { color: colors.foreground }]}>Privacy Policy</Text>
@@ -102,8 +99,8 @@ export default function SettingsAboutScreen() {
             activeOpacity={0.7}
             onPress={() => setShowLicensesModal(true)}
           >
-            <View style={[styles.menuIconWrap, { backgroundColor: settingIconBg }]}>
-              <Icon name="code" size={17} color={settingIconColor} />
+            <View style={styles.menuIconSlot}>
+              <Icon name="code" size={18} color={settingIconColor} />
             </View>
             <View style={styles.menuTextWrap}>
               <Text style={[styles.menuTitle, { color: colors.foreground }]}>Open Source Licenses</Text>
@@ -190,20 +187,19 @@ export default function SettingsAboutScreen() {
 const styles = StyleSheet.create({
   container: { flex: 1 },
 
-  appHeaderCard: {
-    flexDirection: 'row',
+  appHeader: {
     alignItems: 'center',
-    padding: 16,
-    borderRadius: 16,
-    borderWidth: 1,
-    gap: 14,
+    paddingVertical: 18,
+    marginBottom: 8,
+    gap: 4,
   },
   appLogoImage: {
-    width: 48,
-    height: 48,
-    borderRadius: 12,
+    width: 56,
+    height: 56,
+    borderRadius: 14,
+    marginBottom: 4,
   },
-  appName: { fontSize: 17, fontFamily: 'GoogleSansFlex_700Bold', letterSpacing: -0.3 },
+  appName: { fontSize: 18, fontFamily: 'GoogleSansFlex_700Bold', letterSpacing: -0.3 },
   appVersion: { fontSize: 12.5, fontFamily: 'GoogleSansFlex_400Regular' },
 
   menuCard: {
@@ -216,19 +212,17 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingHorizontal: 16,
     paddingVertical: 14,
-    borderBottomWidth: 1,
+    borderBottomWidth: StyleSheet.hairlineWidth,
     gap: 12,
+    minHeight: 52,
   },
-  menuIconWrap: {
-    width: 38,
-    height: 38,
-    borderRadius: 12,
+  menuIconSlot: {
+    width: 24,
     alignItems: 'center',
     justifyContent: 'center',
   },
   menuTextWrap: { flex: 1 },
-  menuTitle: { fontSize: 14.5, fontFamily: 'GoogleSansFlex_700Bold', letterSpacing: -0.2 },
-  menuSub: { fontSize: 11.5, fontFamily: 'GoogleSansFlex_400Regular', marginTop: 1 },
+  menuTitle: { fontSize: 15, fontFamily: 'GoogleSansFlex_500Medium', letterSpacing: -0.1 },
 
   modalOverlay: {
     flex: 1,

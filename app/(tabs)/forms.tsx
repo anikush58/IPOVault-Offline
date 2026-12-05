@@ -139,11 +139,7 @@ function FormsScreenContent() {
         .reduce((s, a) => s + a.buy_price * a.quantity, 0)
     : 0;
 
-  const blockedNow = selectedBank
-    ? applications
-        .filter((a) => a.status === 'Mandate Approved' && (a.user_bank_name || '').trim().toLowerCase() === (bulkBankName || '').trim().toLowerCase())
-        .reduce((s, a) => s + a.buy_price * a.quantity, 0)
-    : 0;
+  const blockedNow = 0;
 
   const willBlock = selectedIPO
     ? selectedUserIds.size * selectedIPO.buy_price * selectedIPO.quantity
@@ -232,7 +228,7 @@ function FormsScreenContent() {
                   <Text style={[styles.fieldLabel, { color: colors.mutedForeground }]}>SELECT IPO</Text>
                   <TouchableOpacity
                     onPress={() => setShowIPOPicker(true)}
-                    style={[styles.selector, { borderColor: selectedIPO ? colors.primary : colors.border, backgroundColor: colors.surface }]}
+                    style={[styles.selector, { borderColor: selectedIPO ? '#10B981' : colors.border, backgroundColor: colors.surface }]}
                   >
                     <Text style={[styles.selectorText, { color: selectedIPO ? colors.foreground : colors.mutedForeground }]} numberOfLines={1}>
                       {selectedIPO ? selectedIPO.ipo_name : 'Select IPO…'}
@@ -246,7 +242,7 @@ function FormsScreenContent() {
                   <Text style={[styles.fieldLabel, { color: colors.mutedForeground }]}>SELECT USERS</Text>
                   <TouchableOpacity
                     onPress={() => setShowUserPicker(true)}
-                    style={[styles.selector, { borderColor: selectedUserIds.size > 0 ? colors.primary : colors.border, backgroundColor: colors.surface }]}
+                    style={[styles.selector, { borderColor: selectedUserIds.size > 0 ? '#10B981' : colors.border, backgroundColor: colors.surface }]}
                   >
                     <View style={styles.selectorInner}>
                       <Feather
@@ -276,7 +272,7 @@ function FormsScreenContent() {
                   <Text style={[styles.fieldLabel, { color: colors.mutedForeground }]}>SELECT BANK</Text>
                   <TouchableOpacity
                     onPress={() => setShowBankPicker(true)}
-                    style={[styles.selector, { borderColor: selectedBank ? colors.primary : colors.border, backgroundColor: colors.surface }]}
+                    style={[styles.selector, { borderColor: selectedBank ? '#10B981' : colors.border, backgroundColor: colors.surface }]}
                   >
                     <View style={styles.selectorInner}>
                       <Feather
@@ -475,12 +471,9 @@ function FormsScreenContent() {
                     .filter((a) => a.status === 'Holding' && (a.user_bank_name || '').trim().toLowerCase() === targetKey)
                     .reduce((s, a) => s + a.buy_price * a.quantity, 0);
                   const effectiveBal = Math.max(0, bank.balance - holding);
-                  const blocked = applications
-                    .filter((a) => a.status === 'Mandate Approved' && (a.user_bank_name || '').trim().toLowerCase() === targetKey)
-                    .reduce((s, a) => s + a.buy_price * a.quantity, 0);
-                  const available = Math.max(0, effectiveBal - blocked);
+                  const available = Math.max(0, effectiveBal);
                   const appliedCount = applications.filter(
-                    (a) => (a.status === 'Applied' || a.status === 'Mandate Approved') && (a.user_bank_name || '').trim().toLowerCase() === targetKey
+                    (a) => a.status === 'Applied' && (a.user_bank_name || '').trim().toLowerCase() === targetKey
                   ).length;
                   const ipoCost = selectedIPO ? (selectedIPO.buy_price * selectedIPO.quantity) : 15000;
                   const canApplyCount = Math.floor(available / ipoCost);
@@ -586,7 +579,7 @@ function FormsScreenContent() {
                       styles.pickerRow,
                       {
                         borderBottomColor: colors.border,
-                        backgroundColor: isSelected ? colors.primary + '0E' : 'transparent',
+                        backgroundColor: isSelected ? 'rgba(16, 185, 129, 0.08)' : 'transparent',
                       },
                     ]}
                   >
@@ -594,8 +587,8 @@ function FormsScreenContent() {
                     <View style={[
                       styles.checkbox,
                       {
-                        borderColor: isSelected ? colors.primary : colors.mutedForeground,
-                        backgroundColor: isSelected ? colors.primary : 'transparent',
+                        borderColor: isSelected ? '#10B981' : colors.mutedForeground,
+                        backgroundColor: isSelected ? '#10B981' : 'transparent',
                       },
                     ]}>
                       {isSelected && <Feather name="check" size={11} color="#fff" />}

@@ -379,21 +379,10 @@ export default function SettingsDataBackupScreen() {
         <Text style={[styles.sectionLabel, { color: colors.mutedForeground }]}>CLOUD BACKUP</Text>
         <View style={[styles.heroCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
           <View style={styles.heroHeaderRow}>
-            <View
-              style={[
-                styles.heroIconWrap,
-                {
-                  backgroundColor: isCloudSyncOn
-                    ? isDark
-                      ? 'rgba(16, 185, 129, 0.16)'
-                      : '#ECFDF5'
-                    : settingIconBg,
-                },
-              ]}
-            >
+            <View style={styles.rowIconSlot}>
               <Icon
                 name={isCloudSyncOn ? 'cloud' : 'cloud-off'}
-                size={19}
+                size={18}
                 color={isCloudSyncOn ? '#10B981' : settingIconColor}
               />
             </View>
@@ -410,36 +399,12 @@ export default function SettingsDataBackupScreen() {
             />
           </View>
 
-          {/* Summary Counts */}
-          <View style={styles.statChipsRow}>
-            <View style={[styles.statChip, { backgroundColor: settingIconBg, borderColor: colors.border }]}>
-              <Icon name="users" size={13} color={settingIconColor} />
-              <Text style={[styles.statChipVal, { color: colors.foreground }]}>{users.length}</Text>
-              <Text style={[styles.statChipLabel, { color: colors.mutedForeground }]}>Accounts</Text>
-            </View>
-
-            <View style={[styles.statChip, { backgroundColor: settingIconBg, borderColor: colors.border }]}>
-              <Icon name="file-text" size={13} color={settingIconColor} />
-              <Text style={[styles.statChipVal, { color: colors.foreground }]}>{applications.length}</Text>
-              <Text style={[styles.statChipLabel, { color: colors.mutedForeground }]}>Bids</Text>
-            </View>
-
-            <View style={[styles.statChip, { backgroundColor: settingIconBg, borderColor: colors.border }]}>
-              <Icon name="credit-card" size={13} color={settingIconColor} />
-              <Text style={[styles.statChipVal, { color: colors.foreground }]}>{bankAccounts.length}</Text>
-              <Text style={[styles.statChipLabel, { color: colors.mutedForeground }]}>Banks</Text>
-            </View>
-          </View>
-
           {/* Selective Sync Checklist (shown when Allow Cloud Sync is enabled) */}
           {isCloudSyncOn && (
             <View style={[styles.selectiveSection, { borderTopColor: colors.border }]}>
               <View style={styles.selectiveHeaderRow}>
                 <Text style={[styles.selectiveHeading, { color: colors.mutedForeground }]}>
-                  WHAT TO SYNC TO CLOUD
-                </Text>
-                <Text style={[styles.selectiveCount, { color: colors.mutedForeground }]}>
-                  {selectedCategoryCount} of {SYNC_CATEGORY_OPTIONS.length} active
+                  SYNCED DATA ({selectedCategoryCount}/{SYNC_CATEGORY_OPTIONS.length})
                 </Text>
               </View>
 
@@ -450,15 +415,15 @@ export default function SettingsDataBackupScreen() {
                   return (
                     <View key={option.key}>
                       <View style={styles.selectiveRow}>
-                        <View style={[styles.selectiveIconWrap, { backgroundColor: settingIconBg }]}>
-                          <Icon name={option.icon as any} size={15} color={settingIconColor} />
+                        <View style={styles.rowIconSlot}>
+                          <Icon name={option.icon as any} size={16} color={colors.mutedForeground} />
                         </View>
                         <View style={{ flex: 1 }}>
                           <Text style={[styles.selectiveTitle, { color: colors.foreground }]}>
                             {option.title}
                           </Text>
                           <Text style={[styles.selectiveSub, { color: colors.mutedForeground }]}>
-                            {option.subtitle} • {getCategoryCountLabel(option.key)}
+                            {getCategoryCountLabel(option.key)}
                           </Text>
                         </View>
                         <IOSToggle
@@ -477,32 +442,25 @@ export default function SettingsDataBackupScreen() {
             </View>
           )}
 
-          <View style={[styles.cardFooterRow, { borderTopColor: colors.border }]}>
-            <Text style={[styles.cardFooterHint, { color: colors.mutedForeground }]}>
-              {!isCloudAuth
-                ? 'Currently saved only on this phone'
-                : !syncPrefs.cloudSyncEnabled
-                ? 'Existing cloud data stays untouched while paused'
-                : 'New changes since turn-off auto-sync when enabled'}
-            </Text>
-            {(!isCloudAuth || syncPrefs.cloudSyncEnabled) && (
+          {(!isCloudAuth || syncPrefs.cloudSyncEnabled) && (
+            <View style={[styles.cardFooterRow, { borderTopColor: colors.border }]}>
+              <Text style={[styles.cardFooterHint, { color: colors.mutedForeground }]}>
+                {!isCloudAuth
+                  ? 'Stored locally on this phone'
+                  : formattedLastSync
+                  ? `Last synced ${formattedLastSync}`
+                  : 'Sync latest local changes'}
+              </Text>
               <PrimaryCTAButton
                 onPress={handleCloudSyncNow}
                 loading={isSyncing}
                 disabled={busy || isSyncing || (isCloudAuth && selectedCategoryCount === 0)}
                 title={isCloudAuth ? 'Sync Now' : 'Sign In'}
-                icon={
-                  <Icon
-                    name={isCloudAuth ? 'refresh-cw' : 'log-in'}
-                    size={13}
-                    color="#FFFFFF"
-                  />
-                }
-                contentStyle={{ minHeight: 38, paddingHorizontal: 14, paddingVertical: 8 }}
+                contentStyle={{ minHeight: 34, paddingHorizontal: 14, paddingVertical: 6 }}
                 textStyle={{ fontSize: 13 }}
               />
-            )}
-          </View>
+            </View>
+          )}
         </View>
 
         {/* ── SECTION 2: FILES & PORTABLE BACKUPS ── */}
@@ -510,69 +468,47 @@ export default function SettingsDataBackupScreen() {
           FILES & BACKUPS
         </Text>
         <View style={[styles.groupCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
-          <View style={styles.actionRow}>
-            <View style={[styles.actionIconWrap, { backgroundColor: settingIconBg }]}>
-              <Icon name="download" size={17} color={settingIconColor} />
+          <TouchableOpacity
+            style={styles.actionRow}
+            activeOpacity={0.72}
+            onPress={handleOpenExport}
+            disabled={busy}
+          >
+            <View style={styles.rowIconSlot}>
+              <Icon name="download" size={18} color={settingIconColor} />
             </View>
             <View style={styles.actionTextWrap}>
               <Text style={[styles.actionTitle, { color: colors.foreground }]}>Export Data</Text>
               <Text style={[styles.actionSub, { color: colors.mutedForeground }]}>
-                Save an Excel workbook (.xlsx) or JSON backup
+                Excel (.xlsx) or JSON backup
               </Text>
             </View>
-            <TouchableOpacity
-              style={[
-                styles.pillSecondaryBtn,
-                {
-                  backgroundColor: isDark ? 'rgba(255, 255, 255, 0.08)' : '#F1F5F9',
-                  borderColor: colors.border,
-                },
-                busy && { opacity: 0.65 },
-              ]}
-              activeOpacity={0.8}
-              onPress={handleOpenExport}
-              disabled={busy}
-            >
-              {busy ? (
-                <ActivityIndicator size="small" color={colors.foreground} />
-              ) : (
-                <>
-                  <Icon name="download" size={12.5} color={colors.foreground} />
-                  <Text style={[styles.pillSecondaryText, { color: colors.foreground }]}>Export</Text>
-                </>
-              )}
-            </TouchableOpacity>
-          </View>
+            {busy ? (
+              <ActivityIndicator size="small" color={colors.mutedForeground} />
+            ) : (
+              <Icon name="chevron-right" size={16} color={colors.mutedForeground} />
+            )}
+          </TouchableOpacity>
 
           <View style={[styles.rowDivider, { backgroundColor: colors.border }]} />
 
-          <View style={styles.actionRow}>
-            <View style={[styles.actionIconWrap, { backgroundColor: settingIconBg }]}>
-              <Icon name="upload" size={17} color={settingIconColor} />
+          <TouchableOpacity
+            style={styles.actionRow}
+            activeOpacity={0.72}
+            onPress={handleImport}
+            disabled={busy}
+          >
+            <View style={styles.rowIconSlot}>
+              <Icon name="upload" size={18} color={settingIconColor} />
             </View>
             <View style={styles.actionTextWrap}>
               <Text style={[styles.actionTitle, { color: colors.foreground }]}>Import from File</Text>
               <Text style={[styles.actionSub, { color: colors.mutedForeground }]}>
-                Restore records from an IPOVault JSON backup
+                Restore from an IPOVault .json backup
               </Text>
             </View>
-            <TouchableOpacity
-              style={[
-                styles.pillSecondaryBtn,
-                {
-                  backgroundColor: isDark ? 'rgba(255, 255, 255, 0.08)' : '#F1F5F9',
-                  borderColor: colors.border,
-                },
-                busy && { opacity: 0.65 },
-              ]}
-              activeOpacity={0.8}
-              onPress={handleImport}
-              disabled={busy}
-            >
-              <Icon name="upload" size={12.5} color={colors.foreground} />
-              <Text style={[styles.pillSecondaryText, { color: colors.foreground }]}>Import</Text>
-            </TouchableOpacity>
-          </View>
+            <Icon name="chevron-right" size={16} color={colors.mutedForeground} />
+          </TouchableOpacity>
         </View>
 
         {/* ── SECTION 3: DEVICE STORAGE RESET ── */}
@@ -581,37 +517,26 @@ export default function SettingsDataBackupScreen() {
         </Text>
         <View style={[styles.groupCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
           <View style={styles.actionRow}>
-            <View
-              style={[
-                styles.actionIconWrap,
-                { backgroundColor: isDark ? 'rgba(239, 68, 68, 0.14)' : '#FEF2F2' },
-              ]}
-            >
-              <Icon name="trash-2" size={17} color="#EF4444" />
+            <View style={styles.rowIconSlot}>
+              <Icon name="trash-2" size={18} color="#EF4444" />
             </View>
             <View style={styles.actionTextWrap}>
               <Text style={[styles.actionTitle, { color: '#EF4444' }]}>Clear Data on This Phone</Text>
               <Text style={[styles.actionSub, { color: colors.mutedForeground }]}>
                 {isCloudAuth
-                  ? 'Clears this device only; cloud backup stays safe'
-                  : 'Permanently removes saved accounts, IPOs & bids'}
+                  ? 'Device only; cloud backup stays safe'
+                  : 'Removes saved accounts, IPOs & bids'}
               </Text>
             </View>
-            <TouchableOpacity
-              style={[
-                styles.pillDangerBtn,
-                {
-                  backgroundColor: '#EF4444',
-                  borderColor: '#EF4444',
-                },
-                busy && { opacity: 0.65 },
-              ]}
-              activeOpacity={0.8}
+            <PrimaryCTAButton
+              variant="destructive"
+              title="Clear"
               onPress={() => setShowClearDataModal(true)}
               disabled={busy}
-            >
-              <Text style={styles.pillDangerText}>Clear</Text>
-            </TouchableOpacity>
+              style={{ width: 88 }}
+              contentStyle={{ minHeight: 34, height: 34, paddingHorizontal: 14, paddingVertical: 0 }}
+              textStyle={styles.pillDangerText}
+            />
           </View>
         </View>
       </ScrollView>
@@ -627,55 +552,28 @@ export default function SettingsDataBackupScreen() {
             <Text style={[styles.exportSheetTitle, { color: colors.foreground }]}>
               Export Data
             </Text>
-            <Text style={[styles.exportSheetSub, { color: colors.mutedForeground }]}>
-              Select a format to save or share
-            </Text>
           </View>
 
-          <View
-            style={[
-              styles.exportSheetGroup,
-              { backgroundColor: colors.surface, borderColor: colors.border },
-            ]}
-          >
+          <View style={styles.exportSheetList}>
             <TouchableOpacity
               style={styles.exportSheetRow}
               activeOpacity={0.7}
               onPress={handleExportSpreadsheet}
             >
-              <View
-                style={[
-                  styles.exportSheetIconWrap,
-                  {
-                    backgroundColor: isDark
-                      ? 'rgba(33, 115, 70, 0.22)'
-                      : 'rgba(33, 115, 70, 0.12)',
-                  },
-                ]}
-              >
+              <View style={styles.rowIconSlot}>
                 <Icon
                   name="file-text"
-                  size={17}
-                  color={isDark ? '#34D399' : '#217346'}
+                  size={18}
+                  color={colors.foreground}
                 />
               </View>
               <View style={styles.exportSheetTextWrap}>
                 <Text style={[styles.exportOptionTitle, { color: colors.foreground }]}>
-                  Excel Workbook
+                  Excel Workbook (.xlsx)
                 </Text>
                 <Text style={[styles.exportOptionSub, { color: colors.mutedForeground }]}>
                   Applications, accounts &amp; banks
                 </Text>
-              </View>
-              <View
-                style={[
-                  styles.extTag,
-                  {
-                    backgroundColor: '#217346',
-                  },
-                ]}
-              >
-                <Text style={styles.extTagText}>.XLSX</Text>
               </View>
               <Icon name="chevron-right" size={16} color={colors.mutedForeground} />
             </TouchableOpacity>
@@ -687,39 +585,20 @@ export default function SettingsDataBackupScreen() {
               activeOpacity={0.7}
               onPress={handleExportBackupFile}
             >
-              <View
-                style={[
-                  styles.exportSheetIconWrap,
-                  {
-                    backgroundColor: isDark
-                      ? 'rgba(99, 102, 241, 0.22)'
-                      : '#EEF2FF',
-                  },
-                ]}
-              >
+              <View style={styles.rowIconSlot}>
                 <Icon
                   name="hard-drive"
-                  size={17}
-                  color={isDark ? '#818CF8' : '#4F46E5'}
+                  size={18}
+                  color={colors.foreground}
                 />
               </View>
               <View style={styles.exportSheetTextWrap}>
                 <Text style={[styles.exportOptionTitle, { color: colors.foreground }]}>
-                  App Backup
+                  App Backup (.json)
                 </Text>
                 <Text style={[styles.exportOptionSub, { color: colors.mutedForeground }]}>
-                  Full data snapshot to restore in IPOVault
+                  Full snapshot to restore later
                 </Text>
-              </View>
-              <View
-                style={[
-                  styles.extTag,
-                  {
-                    backgroundColor: '#4F46E5',
-                  },
-                ]}
-              >
-                <Text style={styles.extTagText}>.JSON</Text>
               </View>
               <Icon name="chevron-right" size={16} color={colors.mutedForeground} />
             </TouchableOpacity>
@@ -747,18 +626,14 @@ export default function SettingsDataBackupScreen() {
             </View>
 
             <View style={{ gap: 10, marginTop: 14 }}>
-              <TouchableOpacity
-                style={[styles.deleteActionBtn, { backgroundColor: '#EF4444' }]}
-                activeOpacity={0.85}
-                onPress={handleConfirmClearData}
+              <PrimaryCTAButton
+                variant="destructive"
+                title="Clear Device Data"
+                loading={busy}
+                loadingTitle="Clearing…"
                 disabled={busy}
-              >
-                {busy ? (
-                  <ActivityIndicator size="small" color="#FFFFFF" />
-                ) : (
-                  <Text style={styles.deleteActionBtnText}>Clear Device Data</Text>
-                )}
-              </TouchableOpacity>
+                onPress={handleConfirmClearData}
+              />
 
               <TouchableOpacity
                 style={[
@@ -796,22 +671,21 @@ const styles = StyleSheet.create({
     textTransform: 'uppercase',
   },
 
-  // ── Hero Cloud Backup Card ──
+  // ── Cloud Backup Card ──
   heroCard: {
     borderRadius: 16,
     borderWidth: 1,
-    padding: 16,
-    gap: 14,
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+    gap: 12,
   },
   heroHeaderRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
   },
-  heroIconWrap: {
-    width: 40,
-    height: 40,
-    borderRadius: 12,
+  rowIconSlot: {
+    width: 24,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -826,76 +700,41 @@ const styles = StyleSheet.create({
     lineHeight: 16.5,
     marginTop: 2,
   },
-  statChipsRow: {
-    flexDirection: 'row',
-    gap: 8,
-  },
-  statChip: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: 9,
-    paddingHorizontal: 8,
-    borderRadius: 10,
-    borderWidth: 1,
-    gap: 5,
-  },
-  statChipVal: { fontSize: 13, fontFamily: 'GoogleSansFlex_700Bold' },
-  statChipLabel: { fontSize: 11, fontFamily: 'GoogleSansFlex_500Medium' },
 
   // ── Selective Sync Checklist ──
   selectiveSection: {
     borderTopWidth: StyleSheet.hairlineWidth,
     paddingTop: 12,
-    gap: 8,
+    gap: 6,
   },
   selectiveHeaderRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 2,
   },
   selectiveHeading: {
-    fontSize: 10.5,
-    fontFamily: 'GoogleSansFlex_600SemiBold',
-    letterSpacing: 0.8,
-  },
-  selectiveCount: {
     fontSize: 11,
-    fontFamily: 'GoogleSansFlex_500Medium',
-  },
-  selectiveListCard: {
-    borderRadius: 10,
-    borderWidth: 1,
-    overflow: 'hidden',
+    fontFamily: 'GoogleSansFlex_600SemiBold',
+    letterSpacing: 0.7,
   },
   selectiveRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 12,
-    paddingVertical: 11,
-    gap: 10,
-  },
-  selectiveIconWrap: {
-    width: 32,
-    height: 32,
-    borderRadius: 10,
-    alignItems: 'center',
-    justifyContent: 'center',
+    paddingVertical: 10,
+    gap: 12,
   },
   selectiveTitle: {
-    fontSize: 13.5,
-    fontFamily: 'GoogleSansFlex_600SemiBold',
+    fontSize: 14.5,
+    fontFamily: 'GoogleSansFlex_500Medium',
   },
   selectiveSub: {
-    fontSize: 11,
+    fontSize: 11.5,
     fontFamily: 'GoogleSansFlex_400Regular',
     marginTop: 1,
   },
   selectiveDivider: {
     height: StyleSheet.hairlineWidth,
-    marginLeft: 54,
+    marginLeft: 36,
   },
 
   cardFooterRow: {
@@ -908,7 +747,7 @@ const styles = StyleSheet.create({
   },
   cardFooterHint: {
     flex: 1,
-    fontSize: 11.5,
+    fontSize: 12,
     fontFamily: 'GoogleSansFlex_400Regular',
   },
 
@@ -921,34 +760,28 @@ const styles = StyleSheet.create({
   actionRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 15,
+    paddingHorizontal: 16,
     paddingVertical: 14,
     gap: 12,
-  },
-  actionIconWrap: {
-    width: 38,
-    height: 38,
-    borderRadius: 12,
-    alignItems: 'center',
-    justifyContent: 'center',
+    minHeight: 52,
   },
   actionTextWrap: {
     flex: 1,
     gap: 2,
   },
   actionTitle: {
-    fontSize: 14,
-    fontFamily: 'GoogleSansFlex_600SemiBold',
+    fontSize: 15,
+    fontFamily: 'GoogleSansFlex_500Medium',
     letterSpacing: -0.1,
   },
   actionSub: {
-    fontSize: 11.5,
+    fontSize: 12,
     fontFamily: 'GoogleSansFlex_400Regular',
-    lineHeight: 15.5,
+    lineHeight: 16,
   },
   rowDivider: {
     height: StyleSheet.hairlineWidth,
-    marginLeft: 65,
+    marginLeft: 52,
   },
 
   // ── Pill CTAs ──
@@ -1041,66 +874,38 @@ const styles = StyleSheet.create({
   },
   exportSheetHeader: {
     paddingHorizontal: 20,
-    paddingTop: 6,
-    paddingBottom: 14,
+    paddingTop: 4,
+    paddingBottom: 10,
   },
   exportSheetTitle: {
     fontSize: 18,
-    fontFamily: 'GoogleSansFlex_700Bold',
+    fontFamily: 'GoogleSansFlex_600SemiBold',
     letterSpacing: -0.3,
   },
-  exportSheetSub: {
-    fontSize: 12.5,
-    fontFamily: 'GoogleSansFlex_400Regular',
-    marginTop: 2,
-  },
-  exportSheetGroup: {
-    marginHorizontal: 16,
-    borderRadius: 16,
-    borderWidth: 1,
-    overflow: 'hidden',
+  exportSheetList: {
+    paddingHorizontal: 20,
   },
   exportSheetRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
-    paddingHorizontal: 16,
-    paddingVertical: 14,
-  },
-  exportSheetIconWrap: {
-    width: 36,
-    height: 36,
-    borderRadius: 11,
-    alignItems: 'center',
-    justifyContent: 'center',
+    paddingVertical: 15,
   },
   exportSheetTextWrap: {
     flex: 1,
-    gap: 1,
+    gap: 2,
   },
   exportSheetDivider: {
     height: StyleSheet.hairlineWidth,
-    marginLeft: 64,
-  },
-  extTag: {
-    paddingHorizontal: 8,
-    paddingVertical: 3.5,
-    borderRadius: 6,
-  },
-  extTagText: {
-    color: '#FFFFFF',
-    fontSize: 10.5,
-    fontFamily: 'GoogleSansFlex_700Bold',
-    letterSpacing: 0.4,
+    marginLeft: 36,
   },
   exportOptionTitle: {
-    fontSize: 14.5,
-    fontFamily: 'GoogleSansFlex_600SemiBold',
+    fontSize: 15,
+    fontFamily: 'GoogleSansFlex_500Medium',
   },
   exportOptionSub: {
     fontSize: 12,
     fontFamily: 'GoogleSansFlex_400Regular',
-    marginTop: 1,
   },
   deleteIconWrap: {
     width: 54,

@@ -22,6 +22,8 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useSQLiteContext } from 'expo-sqlite';
 import { useColors } from '@/hooks/useColors';
+import { useResponsiveDimensions } from '@/hooks/useResponsiveDimensions';
+import { getIpoCardLogoMetrics } from '@/utils/responsive';
 import { useTheme } from '@/context/ThemeContext';
 import { useDialog } from '@/context/DialogContext';
 import { useDB, type User, type IPOListing } from '@/context/DBContext';
@@ -29,7 +31,9 @@ import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import { AnimatedEntrance } from '@/components/ui/AnimatedEntrance';
 import { backendSyncEmitter } from '@/services/ipo/BackendSyncEmitter';
 import { backendIpoApiService } from '@/services/ipo/BackendIpoApiService';
+import { calculateNormalizedIPOStatus } from '@/services/ipo/statusNormalizer';
 import { BackendIpo } from '@/types/backend-ipo';
+import { IpoBadgesRow } from '@/components/ipo/IpoBadges';
 import { formatCurrency, formatDate, maskPAN, getResolvedLogoUrl } from '@/utils/formatters';
 import { startPerfTimer } from '@/utils/performanceMetrics';
 import {
@@ -42,7 +46,7 @@ import { safeAsyncStorage } from '@/utils/safeAsyncStorage';
 import { useProGate } from '@/hooks/useProGate';
 import { ProGateSheet } from '@/components/gates/ProGateSheet';
 import { ApplicationSuccessModal } from '@/components/ApplicationSuccessModal';
-import { PrimaryCTAButton } from '@/components/ui/PrimaryCTAButton';
+import { Button } from '@/components/ui/Button';
 import {
   IpoCategory,
   CATEGORY_OPTIONS,
@@ -101,6 +105,8 @@ function BulkApplyScreenContent() {
   const isDark = resolvedScheme === 'dark';
   const insets = useSafeAreaInsets();
   const router = useRouter();
+  const { card } = useResponsiveDimensions();
+  const logoMetrics = getIpoCardLogoMetrics(card.logoSize);
   const params = useLocalSearchParams<{ ipoId?: string }>();
   const db = useSQLiteContext();
   const { showError, showSuccess, showDialog } = useDialog();
@@ -353,16 +359,6 @@ function BulkApplyScreenContent() {
     }
     return list;
   }, [bankAccounts]);
-
-  // Auto-set default bank and UPI if only 1 bank exists
-  useEffect(() => {
-    if (!bulkBankName && availableBankNames.length === 1) {
-      const singleBank = availableBankNames[0];
-      setBulkBankName(singleBank);
-      const mapped = resolveBankLinkedUpiApp(singleBank, bankAccounts, UPI_APPS);
-      if (mapped) setBulkUPIApp(mapped);
-    }
-  }, [availableBankNames, bulkBankName, bankAccounts]);
 
   // Filtered applicants: Excludes users who already applied for this IPO in the selected category
   const filteredUsers = useMemo(() => {
@@ -620,19 +616,6 @@ function BulkApplyScreenContent() {
       >
         {/* SECTION 1: IPO */}
         <AnimatedEntrance delay={40} distance={12}>
-          {selectedIPO && (
-            <View style={[styles.sectionHeaderRow, { justifyContent: 'flex-end' }]}>
-              <TouchableOpacity
-                onPress={() => setShowIPOPicker(true)}
-                activeOpacity={0.7}
-                style={styles.changeActionBtn}
-              >
-                <Text style={[styles.changeActionText, { color: colors.primary }]}>Change IPO</Text>
-                <Feather name="chevron-down" size={13} color={colors.primary} />
-              </TouchableOpacity>
-            </View>
-          )}
-
           {!selectedIPO ? (
             <TouchableOpacity
               onPress={() => setShowIPOPicker(true)}
@@ -649,28 +632,64 @@ function BulkApplyScreenContent() {
             </TouchableOpacity>
           ) : (
             <View style={[styles.showcaseCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
-              <View style={styles.showcaseTopRow}>
-                <View style={styles.showcaseIdentity}>
-                  <View style={[styles.showcaseLogoWrap, { borderColor: isDark ? '#334155' : '#E2E8F0', backgroundColor: '#FFFFFF' }]}>
+              <View style={[styles.showcaseTopRow, { gap: 10 }]}>
+                <View style={[styles.showcaseIdentity, { minWidth: 0 }]}>
+                  <View
+                    style={[
+                      styles.showcaseLogoWrap,
+                      {
+                        width: logoMetrics.size,
+                        height: logoMetrics.size,
+                        borderRadius: logoMetrics.radius,
+                        borderColor: isDark ? '#334155' : '#E2E8F0',
+                        backgroundColor: '#FFFFFF',
+                      },
+                    ]}
+                  >
                     {selectedIPO.logo_url ? (
                       <Image source={{ uri: getResolvedLogoUrl(selectedIPO.logo_url) || selectedIPO.logo_url }} style={styles.showcaseLogo} resizeMode="contain" />
                     ) : (
-                      <View style={[styles.showcaseLogoFallback, { backgroundColor: colors.primary + '20' }]}>
-                        <Text style={[styles.showcaseLogoText, { color: colors.primary }]}>
+                      <View style={[styles.showcaseLogoFallback, { borderRadius: logoMetrics.radius, backgroundColor: colors.primary + '20' }]}>
+                        <Text style={[styles.showcaseLogoText, { fontSize: logoMetrics.avatarFontSize, color: colors.primary }]}>
                           {selectedIPO.ipo_name.slice(0, 2).toUpperCase()}
                         </Text>
                       </View>
                     )}
                   </View>
-                  <View style={{ flex: 1 }}>
+                  <View style={{ flex: 1, minWidth: 0 }}>
                     <Text style={[styles.showcaseTitle, { color: colors.foreground }]} numberOfLines={1}>
                       {selectedIPO.ipo_name}
                     </Text>
-                    <Text style={[styles.showcaseMetaText, { color: colors.mutedForeground }]}>
-                      {selectedIPO.issue_type || 'Mainboard'} · Open for Bidding
-                    </Text>
+                    <IpoBadgesRow
+                      isSme={isSmeIpo(selectedIPO)}
+                      status={calculateNormalizedIPOStatus({
+                        status: (selectedIPO as any).lifecycle_status || (selectedIPO as any).status || 'OPEN',
+                        open_date: selectedIPO.open_date,
+                        close_date: selectedIPO.close_date,
+                      })}
+                      compactStatus
+                      style={{ marginTop: 5 }}
+                    />
                   </View>
                 </View>
+
+                <TouchableOpacity
+                  onPress={() => setShowIPOPicker(true)}
+                  activeOpacity={0.7}
+                  style={[
+                    styles.changeIpoInsideBtn,
+                    {
+                      backgroundColor: isDark ? 'rgba(255,255,255,0.06)' : '#F1F5F9',
+                      borderColor: colors.border,
+                    },
+                  ]}
+                  hitSlop={6}
+                >
+                  <Text style={[styles.changeIpoInsideText, { color: colors.primary }]} numberOfLines={1}>
+                    Change IPO
+                  </Text>
+                  <Feather name="chevron-down" size={12} color={colors.primary} />
+                </TouchableOpacity>
               </View>
 
               {/* Metrics Grid */}
@@ -698,49 +717,10 @@ function BulkApplyScreenContent() {
           )}
         </AnimatedEntrance>
 
-        {/* SECTION: APPLICATION CATEGORY */}
-        <AnimatedEntrance delay={60} distance={12}>
+        {/* SECTION: CATEGORY & LOT SIZE */}
+        <AnimatedEntrance delay={65} distance={12}>
           <View style={[styles.sectionHeaderRow, { marginTop: 16 }]}>
-            <Text style={[styles.sectionEyebrow, { color: colors.mutedForeground }]}>APPLICATION CATEGORY</Text>
-          </View>
-          <View style={styles.categoryPillRow}>
-            {(['RETAIL', 'SHAREHOLDER', 'HNI'] as IpoCategory[]).map((catKey) => {
-              const isCatActive = bulkCategory === catKey;
-              const info = CATEGORY_OPTIONS[catKey];
-              return (
-                <TouchableOpacity
-                  key={catKey}
-                  onPress={() => setBulkCategory(catKey)}
-                  activeOpacity={0.7}
-                  style={[
-                    styles.categoryPill,
-                    {
-                      backgroundColor: isCatActive ? info.badgeBorder : (isDark ? 'rgba(255, 255, 255, 0.05)' : 'rgba(0, 0, 0, 0.03)'),
-                      borderColor: isCatActive ? info.badgeBorder : colors.border,
-                    },
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.categoryPillText,
-                      {
-                        color: isCatActive ? '#FFFFFF' : colors.mutedForeground,
-                        fontWeight: isCatActive ? '700' : '500',
-                      },
-                    ]}
-                  >
-                    {info.shortLabel}
-                  </Text>
-                </TouchableOpacity>
-              );
-            })}
-          </View>
-        </AnimatedEntrance>
-
-        {/* SECTION: LOT SIZE SELECTION */}
-        <AnimatedEntrance delay={70} distance={12}>
-          <View style={[styles.sectionHeaderRow, { marginTop: 16 }]}>
-            <Text style={[styles.sectionEyebrow, { color: colors.mutedForeground }]}>LOT SIZE & QUANTITY</Text>
+            <Text style={[styles.sectionEyebrow, { color: colors.mutedForeground }]}>CATEGORY & LOT SIZE</Text>
             {selectedIPO && lotLimits.hasValidLotData && (
               <View style={[styles.lotBadge, { backgroundColor: isDark ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.04)', borderColor: colors.border }]}>
                 <Text style={[styles.lotBadgeText, { color: colors.mutedForeground }]}>
@@ -750,160 +730,201 @@ function BulkApplyScreenContent() {
             )}
           </View>
 
-          {!selectedIPO ? (
-            <View style={[styles.lotCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
+          <View style={[styles.lotCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
+            {/* Category Segmented Control */}
+            <View
+              style={[
+                styles.categoryTrack,
+                {
+                  backgroundColor: isDark ? 'rgba(255,255,255,0.06)' : '#F1F5F9',
+                  borderColor: colors.border,
+                },
+              ]}
+            >
+              {(['RETAIL', 'SHAREHOLDER', 'HNI'] as IpoCategory[]).map((catKey) => {
+                const isCatActive = bulkCategory === catKey;
+                const info = CATEGORY_OPTIONS[catKey];
+                return (
+                  <TouchableOpacity
+                    key={catKey}
+                    onPress={() => setBulkCategory(catKey)}
+                    activeOpacity={0.75}
+                    style={[
+                      styles.categoryPill,
+                      isCatActive && {
+                        backgroundColor: colors.card,
+                        borderColor: colors.border,
+                      },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.categoryPillText,
+                        {
+                          color: isCatActive ? colors.foreground : colors.mutedForeground,
+                          fontFamily: isCatActive ? 'GoogleSansFlex_600SemiBold' : 'GoogleSansFlex_500Medium',
+                        },
+                      ]}
+                    >
+                      {info.shortLabel}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+
+            <View style={[styles.combinedSectionDivider, { backgroundColor: colors.border }]} />
+
+            {!selectedIPO ? (
               <Text style={[styles.lotPlaceholderText, { color: colors.mutedForeground }]}>
                 Select an open IPO above to configure lot size.
               </Text>
-            </View>
-          ) : !lotLimits.hasValidLotData ? (
-            <View style={[styles.lotCard, { backgroundColor: isDark ? 'rgba(239, 68, 68, 0.08)' : '#FEF2F2', borderColor: isDark ? 'rgba(239, 68, 68, 0.3)' : '#FCA5A5' }]}>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                <Feather name="alert-triangle" size={16} color="#EF4444" />
-                <Text style={[styles.lotErrorTitle, { color: isDark ? '#FCA5A5' : '#B91C1C' }]}>
-                  Unavailable Lot Size Data
-                </Text>
-              </View>
-              <Text style={[styles.lotErrorSub, { color: isDark ? '#FECACA' : '#7F1D1D' }]}>
-                {lotLimits.errorMessage || 'This IPO does not have defined lot size or price data. Applications cannot be submitted.'}
-              </Text>
-            </View>
-          ) : (
-            <View style={[styles.lotCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
-              {/* Stepper Row */}
-              <View style={styles.stepperContainer}>
-                <TouchableOpacity
-                  onPress={() => {
-                    if (bulkLots > lotLimits.minLots) {
-                      setBulkLots((prev) => Math.max(lotLimits.minLots, prev - 1));
-                      try {
-                        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                      } catch {}
-                    }
-                  }}
-                  disabled={bulkLots <= lotLimits.minLots}
-                  activeOpacity={0.7}
-                  style={[
-                    styles.stepperBtn,
-                    {
-                      borderColor: colors.border,
-                      backgroundColor: isDark ? 'rgba(255,255,255,0.05)' : '#F8FAFC',
-                      opacity: bulkLots <= lotLimits.minLots ? 0.35 : 1,
-                    },
-                  ]}
-                  hitSlop={8}
-                >
-                  <Feather name="minus" size={18} color={colors.foreground} />
-                </TouchableOpacity>
-
-                <View style={styles.stepperDisplay}>
-                  <Text style={[styles.stepperNumber, { color: colors.foreground }]}>
-                    {bulkLots} {bulkLots === 1 ? 'Lot' : 'Lots'}
-                  </Text>
-                  <Text style={[styles.stepperSubtext, { color: colors.mutedForeground }]}>
-                    {singleAppShares} Shares · {formatCurrency(singleAppAmount)} / applicant
+            ) : !lotLimits.hasValidLotData ? (
+              <View style={[styles.lotErrorBanner, { backgroundColor: isDark ? 'rgba(239, 68, 68, 0.08)' : '#FEF2F2', borderColor: isDark ? 'rgba(239, 68, 68, 0.3)' : '#FCA5A5' }]}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                  <Feather name="alert-triangle" size={16} color="#EF4444" />
+                  <Text style={[styles.lotErrorTitle, { color: isDark ? '#FCA5A5' : '#B91C1C' }]}>
+                    Unavailable Lot Size Data
                   </Text>
                 </View>
-
-                <TouchableOpacity
-                  onPress={() => {
-                    if (bulkLots < lotLimits.maxLots) {
-                      setBulkLots((prev) => Math.min(lotLimits.maxLots, prev + 1));
-                      try {
-                        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                      } catch {}
-                    }
-                  }}
-                  disabled={bulkLots >= lotLimits.maxLots}
-                  activeOpacity={0.7}
-                  style={[
-                    styles.stepperBtn,
-                    {
-                      borderColor: colors.border,
-                      backgroundColor: isDark ? 'rgba(255,255,255,0.05)' : '#F8FAFC',
-                      opacity: bulkLots >= lotLimits.maxLots ? 0.35 : 1,
-                    },
-                  ]}
-                  hitSlop={8}
-                >
-                  <Feather name="plus" size={18} color={colors.foreground} />
-                </TouchableOpacity>
+                <Text style={[styles.lotErrorSub, { color: isDark ? '#FECACA' : '#7F1D1D' }]}>
+                  {lotLimits.errorMessage || 'This IPO does not have defined lot size or price data. Applications cannot be submitted.'}
+                </Text>
               </View>
-
-              {/* Quick Lots Selector Chips */}
-              {lotLimits.options.length > 1 && (
-                <View style={styles.quickChipsWrapper}>
-                  <Text style={[styles.quickChipsLabel, { color: colors.mutedForeground }]}>
-                    QUICK SELECT LOTS:
-                  </Text>
-                  <ScrollView
-                    horizontal
-                    showsHorizontalScrollIndicator={false}
-                    contentContainerStyle={styles.quickChipsRow}
+            ) : (
+              <>
+                {/* Stepper Row */}
+                <View style={styles.stepperContainer}>
+                  <TouchableOpacity
+                    onPress={() => {
+                      if (bulkLots > lotLimits.minLots) {
+                        setBulkLots((prev) => Math.max(lotLimits.minLots, prev - 1));
+                        try {
+                          Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                        } catch {}
+                      }
+                    }}
+                    disabled={bulkLots <= lotLimits.minLots}
+                    activeOpacity={0.7}
+                    style={[
+                      styles.stepperBtn,
+                      {
+                        borderColor: colors.border,
+                        backgroundColor: isDark ? 'rgba(255,255,255,0.05)' : '#F8FAFC',
+                        opacity: bulkLots <= lotLimits.minLots ? 0.35 : 1,
+                      },
+                    ]}
+                    hitSlop={8}
                   >
-                    {lotLimits.options.map((optionLots) => {
-                      const isActive = bulkLots === optionLots;
-                      return (
-                        <TouchableOpacity
-                          key={optionLots}
-                          onPress={() => {
-                            setBulkLots(optionLots);
-                            try {
-                              Haptics.selectionAsync();
-                            } catch {}
-                          }}
-                          activeOpacity={0.7}
-                          style={[
-                            styles.quickChip,
-                            {
-                              backgroundColor: isActive
-                                ? colors.primary
-                                : isDark
-                                ? 'rgba(255,255,255,0.05)'
-                                : 'rgba(0,0,0,0.04)',
-                              borderColor: isActive ? colors.primary : colors.border,
-                            },
-                          ]}
-                        >
-                          <Text
+                    <Feather name="minus" size={18} color={colors.foreground} />
+                  </TouchableOpacity>
+
+                  <View style={styles.stepperDisplay}>
+                    <Text style={[styles.stepperNumber, { color: colors.foreground }]}>
+                      {bulkLots} {bulkLots === 1 ? 'Lot' : 'Lots'}
+                    </Text>
+                    <Text style={[styles.stepperSubtext, { color: colors.mutedForeground }]}>
+                      {singleAppShares} Shares · {formatCurrency(singleAppAmount)} / applicant
+                    </Text>
+                  </View>
+
+                  <TouchableOpacity
+                    onPress={() => {
+                      if (bulkLots < lotLimits.maxLots) {
+                        setBulkLots((prev) => Math.min(lotLimits.maxLots, prev + 1));
+                        try {
+                          Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                        } catch {}
+                      }
+                    }}
+                    disabled={bulkLots >= lotLimits.maxLots}
+                    activeOpacity={0.7}
+                    style={[
+                      styles.stepperBtn,
+                      {
+                        borderColor: colors.border,
+                        backgroundColor: isDark ? 'rgba(255,255,255,0.05)' : '#F8FAFC',
+                        opacity: bulkLots >= lotLimits.maxLots ? 0.35 : 1,
+                      },
+                    ]}
+                    hitSlop={8}
+                  >
+                    <Feather name="plus" size={18} color={colors.foreground} />
+                  </TouchableOpacity>
+                </View>
+
+                {/* Quick Lots Selector Chips */}
+                {lotLimits.options.length > 1 && (
+                  <View style={styles.quickChipsWrapper}>
+                    <Text style={[styles.quickChipsLabel, { color: colors.mutedForeground }]}>
+                      QUICK SELECT LOTS:
+                    </Text>
+                    <ScrollView
+                      horizontal
+                      showsHorizontalScrollIndicator={false}
+                      contentContainerStyle={styles.quickChipsRow}
+                    >
+                      {lotLimits.options.map((optionLots) => {
+                        const isActive = bulkLots === optionLots;
+                        return (
+                          <TouchableOpacity
+                            key={optionLots}
+                            onPress={() => {
+                              setBulkLots(optionLots);
+                              try {
+                                Haptics.selectionAsync();
+                              } catch {}
+                            }}
+                            activeOpacity={0.7}
                             style={[
-                              styles.quickChipText,
+                              styles.quickChip,
                               {
-                                color: isActive ? colors.primaryForeground : colors.foreground,
-                                fontWeight: isActive ? '700' : '500',
+                                backgroundColor: isActive
+                                  ? colors.primary
+                                  : isDark
+                                  ? 'rgba(255,255,255,0.05)'
+                                  : 'rgba(0,0,0,0.04)',
+                                borderColor: isActive ? colors.primary : colors.border,
                               },
                             ]}
                           >
-                            {optionLots} {optionLots === 1 ? 'Lot' : 'Lots'}
-                          </Text>
-                        </TouchableOpacity>
-                      );
-                    })}
-                  </ScrollView>
-                </View>
-              )}
+                            <Text
+                              style={[
+                                styles.quickChipText,
+                                {
+                                  color: isActive ? colors.primaryForeground : colors.foreground,
+                                  fontWeight: isActive ? '700' : '500',
+                                },
+                              ]}
+                            >
+                              {optionLots} {optionLots === 1 ? 'Lot' : 'Lots'}
+                            </Text>
+                          </TouchableOpacity>
+                        );
+                      })}
+                    </ScrollView>
+                  </View>
+                )}
 
-              {/* Category-specific lot guidance note */}
-              <View style={[styles.lotGuidanceRow, { borderTopColor: colors.border }]}>
-                <Feather name="shield" size={12} color={colors.mutedForeground} />
+                {/* Category-specific lot guidance note */}
                 <Text style={[styles.lotGuidanceText, { color: colors.mutedForeground }]}>
                   {bulkCategory === 'HNI'
-                    ? `HNI requirement: Min ${lotLimits.minLots} lots (> ₹2,00,000). Max ${lotLimits.maxLots} lots.`
+                    ? `HNI: Min ${lotLimits.minLots} lots (> ₹2,00,000), max ${lotLimits.maxLots} lots`
                     : bulkCategory === 'SHAREHOLDER'
-                    ? `Shareholder limits: Min ${lotLimits.minLots} lot${lotLimits.minLots > 1 ? 's' : ''}, max ${lotLimits.maxLots} lots (up to ${formatCurrency(lotLimits.maxAmount)}).`
+                    ? `Shareholder: Min ${lotLimits.minLots} lot${lotLimits.minLots > 1 ? 's' : ''}, max ${lotLimits.maxLots} lots (up to ${formatCurrency(lotLimits.maxAmount)})`
                     : selectedIPO.issue_type === 'SME'
-                    ? `SME mandatory minimum: 2 lots (${selectedIPO.quantity * 2} shares min). Max ${lotLimits.maxLots} lots (₹2,00,000 ceiling).`
-                    : `Retail limit: Min 1 lot, max ${lotLimits.maxLots} lots (₹2,00,000 ceiling).`}
+                    ? `SME: Min 2 lots (${selectedIPO.quantity * 2} shares), max ${lotLimits.maxLots} lots`
+                    : `Retail: Min 1 lot, max ${lotLimits.maxLots} lots (₹2,00,000 ceiling)`}
                 </Text>
-              </View>
-            </View>
-          )}
+              </>
+            )}
+          </View>
         </AnimatedEntrance>
 
         {/* SECTION 2: PAYMENT */}
         <AnimatedEntrance delay={80} distance={12}>
           <View style={[styles.sectionHeaderRow, { marginTop: 20 }]}>
-            <Text style={[styles.sectionEyebrow, { color: colors.mutedForeground }]}>PAYMENT</Text>
+            <Text style={[styles.sectionEyebrow, { color: colors.mutedForeground }]}>PAYMENT (OPTIONAL)</Text>
           </View>
 
           <View style={styles.mandateRow}>
@@ -915,18 +936,16 @@ function BulkApplyScreenContent() {
                 styles.mandateCard,
                 {
                   backgroundColor: colors.card,
-                  borderColor: bulkBankName ? '#10B981' : colors.border,
+                  borderColor: colors.border,
                 },
               ]}
             >
-              <View style={styles.mandateCardTop}>
-                <Text style={[styles.mandateCardLabel, { color: bulkBankName ? '#10B981' : colors.mutedForeground }]}>BANK ACCOUNT</Text>
-              </View>
+              <Text style={[styles.mandateCardLabel, { color: colors.mutedForeground }]}>BANK</Text>
               <View style={styles.mandateCardBottom}>
                 <Text style={[styles.mandateCardValue, { color: bulkBankName ? colors.foreground : colors.mutedForeground }]} numberOfLines={1}>
-                  {bulkBankName || 'Select Bank'}
+                  {bulkBankName || 'Optional'}
                 </Text>
-                <Feather name="chevron-down" size={15} color={bulkBankName ? '#10B981' : colors.mutedForeground} />
+                <Feather name="chevron-down" size={15} color={colors.mutedForeground} />
               </View>
             </TouchableOpacity>
 
@@ -938,26 +957,19 @@ function BulkApplyScreenContent() {
                 styles.mandateCard,
                 {
                   backgroundColor: colors.card,
-                  borderColor: bulkUPIApp ? '#10B981' : colors.border,
+                  borderColor: colors.border,
                 },
               ]}
             >
-              <View style={styles.mandateCardTop}>
-                <Text style={[styles.mandateCardLabel, { color: bulkUPIApp ? '#10B981' : colors.mutedForeground }]}>UPI APP / ASBA</Text>
-              </View>
+              <Text style={[styles.mandateCardLabel, { color: colors.mutedForeground }]}>UPI APP</Text>
               <View style={styles.mandateCardBottom}>
                 <Text style={[styles.mandateCardValue, { color: bulkUPIApp ? colors.foreground : colors.mutedForeground }]} numberOfLines={1}>
-                  {bulkUPIApp || 'Select UPI'}
+                  {bulkUPIApp || 'Optional'}
                 </Text>
-                <Feather name="chevron-down" size={15} color={bulkUPIApp ? '#10B981' : colors.mutedForeground} />
+                <Feather name="chevron-down" size={15} color={colors.mutedForeground} />
               </View>
             </TouchableOpacity>
           </View>
-
-          {/* Application Window Footnote */}
-          <Text style={[styles.windowFootnote, { color: colors.mutedForeground }]}>
-            Standard IPO mandate windows run 10:00 AM – 5:00 PM on market working days.
-          </Text>
         </AnimatedEntrance>
 
         {/* SECTION 3: INVESTOR APPLICANTS */}
@@ -1029,72 +1041,55 @@ function BulkApplyScreenContent() {
             </View>
           )}
         </AnimatedEntrance>
-
-        {/* SECTION 4: LIVE SUMMARY BREAKDOWN */}
-        {selectedIPO && selectedUserIds.size > 0 && (
-          <AnimatedEntrance delay={160} distance={12}>
-            <View style={[styles.summaryCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
-              <View style={styles.summaryHeader}>
-                <Text style={[styles.summaryTitle, { color: colors.foreground }]}>Bidding Overview</Text>
-              </View>
-
-              <View style={styles.summaryRowsContainer}>
-                <View style={styles.summaryRow}>
-                  <Text style={[styles.summaryLabel, { color: colors.mutedForeground }]}>IPO</Text>
-                  <Text style={[styles.summaryVal, { color: colors.foreground }]}>{selectedIPO.ipo_name}</Text>
-                </View>
-                <View style={styles.summaryRow}>
-                  <Text style={[styles.summaryLabel, { color: colors.mutedForeground }]}>Total Selected Profiles</Text>
-                  <Text style={[styles.summaryVal, { color: colors.foreground }]}>{selectedUserIds.size} Applicants</Text>
-                </View>
-                <View style={styles.summaryRow}>
-                  <Text style={[styles.summaryLabel, { color: colors.mutedForeground }]}>Aggregate Lots & Shares</Text>
-                  <Text style={[styles.summaryVal, { color: colors.foreground }]}>
-                    {totalLots} Lots ({totalShares} Shares)
-                  </Text>
-                </View>
-                <View style={[styles.summaryDivider, { backgroundColor: colors.border }]} />
-                <View style={styles.summaryNetRow}>
-                  <View>
-                    <Text style={[styles.summaryNetLabel, { color: colors.mutedForeground }]}>TOTAL BLOCKED FUNDS</Text>
-                    <Text style={[styles.summaryNetSub, { color: colors.mutedForeground }]}>
-                      {selectedUserIds.size} × {formatCurrency(singleAppAmount)}
-                    </Text>
-                  </View>
-                  <Text style={[styles.summaryNetValue, { color: colors.primary }]}>
-                    {formatCurrency(totalBlockedAmount)}
-                  </Text>
-                </View>
-              </View>
-            </View>
-          </AnimatedEntrance>
-        )}
       </Animated.ScrollView>
 
-      {/* Sticky Bottom Floating Action Bar */}
+      {/* ── Sticky Order Summary Footer ── */}
       <View
         style={[
           styles.stickyFooter,
           {
-            backgroundColor: isDark ? 'rgba(18, 20, 28, 0.95)' : 'rgba(255,255,255,0.95)',
+            backgroundColor: colors.card,
             borderTopColor: colors.border,
-            paddingBottom: Math.max(insets.bottom, 16),
+            paddingBottom: Math.max(insets.bottom, 12),
           },
         ]}
       >
-        <PrimaryCTAButton
-          onPress={handleBulkCreate}
-          disabled={bulkLoading || !bulkIPOId || selectedUserIds.size === 0 || !lotLimits.hasValidLotData}
-          loading={bulkLoading}
-          loadingTitle="Creating Applications…"
-          title={
-            !bulkIPOId
-              ? 'Select an IPO to Continue'
-              : selectedUserIds.size === 0
-              ? 'Select Applicants'
-              : `Submit ${selectedUserIds.size} Application${selectedUserIds.size !== 1 ? 's' : ''}`
-          }
-        />
+        <View style={styles.footerSummaryRow}>
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Text style={[styles.footerSummaryKey, { color: colors.mutedForeground }]}>
+              TOTAL INVESTMENT
+            </Text>
+            <Text style={[styles.footerSummaryVal, { color: colors.foreground }]}>
+              {formatCurrency(
+                selectedIPO && lotLimits.hasValidLotData ? totalBlockedAmount : 0
+              )}
+            </Text>
+            <Text
+              style={[styles.footerSummarySub, { color: colors.mutedForeground }]}
+              numberOfLines={1}
+            >
+              {selectedUserIds.size} Applicant{selectedUserIds.size !== 1 ? 's' : ''} ·{' '}
+              {selectedIPO && lotLimits.hasValidLotData ? totalLots : 0} Lot
+              {(selectedIPO && lotLimits.hasValidLotData ? totalLots : 0) !== 1 ? 's' : ''} (
+              {selectedIPO && lotLimits.hasValidLotData ? totalShares : 0} Shares)
+            </Text>
+          </View>
+
+          <Button
+            variant="primary"
+            size="md"
+            title={
+              !bulkIPOId
+                ? 'Select IPO'
+                : selectedUserIds.size === 0
+                ? 'Select Users'
+                : 'Submit Bids'
+            }
+            loading={bulkLoading}
+            disabled={bulkLoading || !bulkIPOId || selectedUserIds.size === 0 || !lotLimits.hasValidLotData}
+            onPress={handleBulkCreate}
+          />
+        </View>
       </View>
 
       {/* IPO PICKER MODAL */}
@@ -1172,23 +1167,19 @@ function BulkApplyScreenContent() {
                           styles.modalRowItem,
                           {
                             borderBottomColor: colors.border,
-                            backgroundColor: isSelected ? (isDark ? 'rgba(99,102,241,0.12)' : '#EEF2FF') : 'transparent',
+                            backgroundColor: isSelected ? colors.surface : 'transparent',
                           },
                         ]}
                       >
                         <View style={{ flex: 1 }}>
-                          <Text style={[styles.modalRowTitle, { color: isSelected ? colors.primary : colors.foreground }]} numberOfLines={1}>
+                          <Text style={[styles.modalRowTitle, { color: colors.foreground }]} numberOfLines={1}>
                             {ipo.ipo_name}
                           </Text>
                           <Text style={[styles.modalRowSub, { color: colors.mutedForeground }]}>
                             {ipo.issue_type || 'Mainboard'} · {formatCurrency(ipo.buy_price)} × {ipo.quantity * mult} Shares = {formatCurrency(lotAmt)}
                           </Text>
                         </View>
-                        {isSelected && (
-                          <View style={[styles.modalRowCheck, { backgroundColor: colors.primary }]}>
-                            <Feather name="check" size={13} color="#FFFFFF" />
-                          </View>
-                        )}
+                        {isSelected && <Feather name="check" size={16} color={colors.foreground} />}
                       </TouchableOpacity>
                     );
                   })
@@ -1220,10 +1211,34 @@ function BulkApplyScreenContent() {
             </View>
 
             <ScrollView style={{ maxHeight: 360 }} keyboardShouldPersistTaps="handled">
+              <TouchableOpacity
+                onPress={() => {
+                  setBulkBankName(null);
+                  safeAsyncStorage.removeItem(BULK_APPLY_PREV_BANK_KEY);
+                  setShowBankPicker(false);
+                  try {
+                    Haptics.selectionAsync();
+                  } catch {}
+                }}
+                style={[
+                  styles.modalRowItem,
+                  {
+                    borderBottomColor: colors.border,
+                    backgroundColor: !bulkBankName ? colors.surface : 'transparent',
+                  },
+                ]}
+              >
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.modalRowTitle, { color: !bulkBankName ? colors.foreground : colors.mutedForeground }]}>
+                    None (Optional)
+                  </Text>
+                </View>
+                {!bulkBankName && <Feather name="check" size={16} color={colors.foreground} />}
+              </TouchableOpacity>
               {availableBankNames.length === 0 ? (
                 <View style={{ padding: 24, alignItems: 'center' }}>
                   <Text style={{ color: colors.mutedForeground, fontStyle: 'italic', textAlign: 'center' }}>
-                    No bank accounts registered yet. Manage banks in Banks tab.
+                    No bank accounts registered yet. Bank selection is optional.
                   </Text>
                 </View>
               ) : (
@@ -1245,20 +1260,16 @@ function BulkApplyScreenContent() {
                         styles.modalRowItem,
                         {
                           borderBottomColor: colors.border,
-                          backgroundColor: isSelected ? (isDark ? 'rgba(99,102,241,0.12)' : '#EEF2FF') : 'transparent',
+                          backgroundColor: isSelected ? colors.surface : 'transparent',
                         },
                       ]}
                     >
                       <View style={{ flex: 1 }}>
-                        <Text style={[styles.modalRowTitle, { color: isSelected ? colors.primary : colors.foreground }]}>
+                        <Text style={[styles.modalRowTitle, { color: colors.foreground }]}>
                           {bName}
                         </Text>
                       </View>
-                      {isSelected && (
-                        <View style={[styles.modalRowCheck, { backgroundColor: colors.primary }]}>
-                          <Feather name="check" size={13} color="#FFFFFF" />
-                        </View>
-                      )}
+                      {isSelected && <Feather name="check" size={16} color={colors.foreground} />}
                     </TouchableOpacity>
                   );
                 })
@@ -1290,6 +1301,30 @@ function BulkApplyScreenContent() {
             </View>
 
             <ScrollView style={{ maxHeight: 360 }} keyboardShouldPersistTaps="handled">
+              <TouchableOpacity
+                onPress={() => {
+                  setBulkUPIApp(null);
+                  safeAsyncStorage.removeItem(BULK_APPLY_PREV_UPI_KEY);
+                  setShowUPIPicker(false);
+                  try {
+                    Haptics.selectionAsync();
+                  } catch {}
+                }}
+                style={[
+                  styles.modalRowItem,
+                  {
+                    borderBottomColor: colors.border,
+                    backgroundColor: !bulkUPIApp ? colors.surface : 'transparent',
+                  },
+                ]}
+              >
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.modalRowTitle, { color: !bulkUPIApp ? colors.foreground : colors.mutedForeground }]}>
+                    None (Optional)
+                  </Text>
+                </View>
+                {!bulkUPIApp && <Feather name="check" size={16} color={colors.foreground} />}
+              </TouchableOpacity>
               {UPI_APPS.map((app) => {
                 const isSelected = bulkUPIApp === app;
                 return (
@@ -1306,20 +1341,16 @@ function BulkApplyScreenContent() {
                       styles.modalRowItem,
                       {
                         borderBottomColor: colors.border,
-                        backgroundColor: isSelected ? (isDark ? 'rgba(99,102,241,0.12)' : '#EEF2FF') : 'transparent',
+                        backgroundColor: isSelected ? colors.surface : 'transparent',
                       },
                     ]}
                   >
                     <View style={{ flex: 1 }}>
-                      <Text style={[styles.modalRowTitle, { color: isSelected ? colors.primary : colors.foreground }]}>
+                      <Text style={[styles.modalRowTitle, { color: colors.foreground }]}>
                         {app}
                       </Text>
                     </View>
-                    {isSelected && (
-                      <View style={[styles.modalRowCheck, { backgroundColor: colors.primary }]}>
-                        <Feather name="check" size={13} color="#FFFFFF" />
-                      </View>
-                    )}
+                    {isSelected && <Feather name="check" size={16} color={colors.foreground} />}
                   </TouchableOpacity>
                 );
               })}
@@ -1379,6 +1410,20 @@ const styles = StyleSheet.create({
   },
   changeActionText: {
     fontSize: 12.5,
+    fontFamily: 'GoogleSansFlex_600SemiBold',
+  },
+  changeIpoInsideBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 10,
+    borderWidth: 1,
+    flexShrink: 0,
+  },
+  changeIpoInsideText: {
+    fontSize: 11.5,
     fontFamily: 'GoogleSansFlex_600SemiBold',
   },
 
@@ -1450,11 +1495,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     position: 'relative',
+    flexShrink: 0,
   },
   showcaseLogo: {
     ...StyleSheet.absoluteFillObject,
-    width: 46,
-    height: 46,
     resizeMode: 'contain',
   },
   showcaseLogoFallback: {
@@ -1472,11 +1516,6 @@ const styles = StyleSheet.create({
     fontSize: 17,
     fontFamily: 'GoogleSansFlex_700Bold',
     letterSpacing: -0.3,
-  },
-  showcaseMetaText: {
-    fontSize: 12.5,
-    fontFamily: 'GoogleSansFlex_500Medium',
-    marginTop: 2,
   },
   metricsGrid: {
     flexDirection: 'row',
@@ -1511,27 +1550,16 @@ const styles = StyleSheet.create({
   },
   mandateCard: {
     flex: 1,
-    borderRadius: 16,
-    borderWidth: 1.5,
-    padding: 14,
-    gap: 10,
-  },
-  mandateCardTop: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  mandateIconWrap: {
-    width: 28,
-    height: 28,
-    borderRadius: 8,
-    alignItems: 'center',
-    justifyContent: 'center',
+    borderRadius: 14,
+    borderWidth: 1,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    gap: 6,
   },
   mandateCardLabel: {
-    fontSize: 9.5,
-    fontFamily: 'GoogleSansFlex_700Bold',
-    letterSpacing: 0.6,
+    fontSize: 10,
+    fontFamily: 'GoogleSansFlex_600SemiBold',
+    letterSpacing: 0.7,
   },
   mandateCardBottom: {
     flexDirection: 'row',
@@ -1539,16 +1567,9 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
   },
   mandateCardValue: {
-    fontSize: 13.5,
-    fontFamily: 'GoogleSansFlex_600SemiBold',
+    fontSize: 14,
+    fontFamily: 'GoogleSansFlex_500Medium',
     flex: 1,
-  },
-  windowFootnote: {
-    fontSize: 11.5,
-    fontFamily: 'GoogleSansFlex_400Regular',
-    lineHeight: 16,
-    marginTop: 8,
-    paddingHorizontal: 4,
   },
 
   // Applicants
@@ -1729,26 +1750,36 @@ const styles = StyleSheet.create({
     letterSpacing: -0.5,
   },
 
-  // Sticky Bottom Action Bar
+  // Sticky Summary Footer
   stickyFooter: {
     position: 'absolute',
     bottom: 0,
     left: 0,
     right: 0,
     paddingHorizontal: 16,
-    paddingTop: 12,
+    paddingVertical: 12,
     borderTopWidth: 1,
   },
-  submitCtaBtn: {
-    height: 52,
-    borderRadius: 9999,
+  footerSummaryRow: {
+    flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
   },
-  submitCtaText: {
-    fontSize: 15,
+  footerSummaryKey: {
+    fontSize: 9,
     fontFamily: 'GoogleSansFlex_700Bold',
-    letterSpacing: 0.2,
+    letterSpacing: 0.8,
+  },
+  footerSummaryVal: {
+    fontSize: 18,
+    fontFamily: 'GoogleSansFlex_700Bold',
+    marginTop: 1,
+  },
+  footerSummarySub: {
+    fontSize: 11,
+    fontFamily: 'GoogleSansFlex_400Regular',
+    marginTop: 1,
   },
 
   // Modal Dialogs
@@ -1852,24 +1883,34 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  categoryPillRow: {
+  categoryTrack: {
     flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    marginTop: 8,
+    borderRadius: 12,
+    borderWidth: 1,
+    padding: 3,
+    gap: 4,
+  },
+  combinedSectionDivider: {
+    height: StyleSheet.hairlineWidth,
+    width: '100%',
+  },
+  lotErrorBanner: {
+    borderRadius: 12,
+    borderWidth: 1,
+    padding: 12,
+    gap: 6,
   },
   categoryPill: {
     flex: 1,
-    paddingVertical: 8,
-    paddingHorizontal: 8,
-    borderRadius: 10,
-    borderWidth: 1,
+    minHeight: 36,
+    borderRadius: 9,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'transparent',
     alignItems: 'center',
     justifyContent: 'center',
   },
   categoryPillText: {
-    fontSize: 12,
-    fontFamily: 'GoogleSansFlex_700Bold',
+    fontSize: 12.5,
   },
   categoryNoticeBox: {
     flexDirection: 'row',
@@ -1973,17 +2014,10 @@ const styles = StyleSheet.create({
     fontSize: 11.5,
     fontFamily: 'GoogleSansFlex_600SemiBold',
   },
-  lotGuidanceRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingTop: 8,
-    borderTopWidth: 1,
-  },
   lotGuidanceText: {
-    fontSize: 11,
+    fontSize: 11.5,
     fontFamily: 'GoogleSansFlex_400Regular',
-    flex: 1,
+    paddingTop: 2,
   },
 });
 
@@ -2026,7 +2060,8 @@ const ApplicantCardItem = React.memo(function ApplicantCardItem({
         styles.applicantCard,
         {
           backgroundColor: colors.card,
-          borderColor: isSelected ? '#10B981' : colors.border,
+          borderColor: isSelected ? colors.foreground : colors.border,
+          borderWidth: isSelected ? 1.5 : 1,
         },
       ]}
     >
@@ -2066,12 +2101,12 @@ const ApplicantCardItem = React.memo(function ApplicantCardItem({
           style={[
             styles.checkboxCircle,
             {
-              borderColor: isSelected ? '#10B981' : colors.border,
-              backgroundColor: isSelected ? '#10B981' : 'transparent',
+              borderColor: isSelected ? colors.foreground : colors.border,
+              backgroundColor: isSelected ? colors.foreground : 'transparent',
             },
           ]}
         >
-          {isSelected && <Feather name="check" size={13} color="#FFFFFF" />}
+          {isSelected && <Feather name="check" size={13} color={colors.background} />}
         </View>
       </View>
 

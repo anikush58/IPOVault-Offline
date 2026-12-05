@@ -12,16 +12,16 @@ export function NotificationsSkeleton() {
         {[1, 2, 3, 4, 5].map((item) => (
           <View
             key={item}
-            style={[styles.notifCard, { backgroundColor: colors.card, borderColor: colors.border }]}
+            style={[styles.notifRow, { borderBottomColor: colors.border }]}
           >
-            <ShimmerBlock width={40} height={40} borderRadius={20} />
+            <ShimmerBlock width={20} height={20} borderRadius={10} />
             <View style={{ flex: 1, gap: 6 }}>
               <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-                <ShimmerBlock width="60%" height={15} borderRadius={4} />
-                <ShimmerBlock width={45} height={10} borderRadius={3} />
+                <ShimmerBlock width="60%" height={14} borderRadius={4} />
+                <ShimmerBlock width={40} height={10} borderRadius={3} />
               </View>
               <ShimmerBlock width="95%" height={12} borderRadius={4} />
-              <ShimmerBlock width="75%" height={12} borderRadius={4} />
+              <ShimmerBlock width="72%" height={12} borderRadius={4} />
             </View>
           </View>
         ))}
@@ -32,15 +32,13 @@ export function NotificationsSkeleton() {
 
 const styles = StyleSheet.create({
   container: {
-    paddingHorizontal: 16,
-    paddingTop: 8,
-    gap: 10,
+    paddingTop: 4,
   },
-  notifCard: {
+  notifRow: {
     flexDirection: 'row',
-    borderRadius: 16,
-    borderWidth: 1,
-    padding: 14,
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+    borderBottomWidth: StyleSheet.hairlineWidth,
     gap: 12,
   },
 });

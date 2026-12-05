@@ -6,7 +6,7 @@ import { getDefaultApplicationsTab } from '../utils/applicationTabUtils';
 // 1. Empty portfolio falls back cleanly to Applied
 assert.strictEqual(getDefaultApplicationsTab([]), 'Applied');
 
-// 2. Any Applied or Mandate Approved -> Applied
+// 2. Any Applied -> Applied (Mandate Approved detached)
 assert.strictEqual(
   getDefaultApplicationsTab([
     { status: 'Allotted' },
@@ -17,7 +17,7 @@ assert.strictEqual(
 );
 assert.strictEqual(
   getDefaultApplicationsTab([{ status: 'Mandate Approved' }, { status: 'Sold' }]),
-  'Applied'
+  'Sold'
 );
 
 // 3. No Applied, any Allotted or Partially Allotted -> Allotted
@@ -56,4 +56,25 @@ assert(
 assert(
   stackAppsSrc.includes('getDefaultApplicationsTab(applications)'),
   'app/applications.tsx must use getDefaultApplicationsTab'
+);
+
+// 7. Mandate Approved status & bulk action option are completely detached across UI
+const uiFilesWithoutMandate = [
+  '../app/(tabs)/applications.tsx',
+  '../app/applications.tsx',
+  '../app/(tabs)/bids.tsx',
+  '../components/UpdateApplicationModal.tsx',
+  '../components/StatusBadge.tsx',
+  '../components/ApplicationCard.tsx',
+];
+for (const relPath of uiFilesWithoutMandate) {
+  const src = fs.readFileSync(path.resolve(__dirname, relPath), 'utf8');
+  assert(
+    !src.includes('Mandate Approved'),
+    `${relPath} must not contain Mandate Approved logic`
+  );
+}
+assert(
+  !tabAppsSrc.includes('>Mandate<') && !stackAppsSrc.includes('>Mandate<'),
+  'Bulk selection action bars in Applications must not include Mandate button'
 );

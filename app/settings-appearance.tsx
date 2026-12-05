@@ -41,12 +41,11 @@ export default function SettingsAppearanceScreen() {
       >
         <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
           <View style={styles.row}>
-            <View style={[styles.iconWrap, { backgroundColor: iconBg }]}>
+            <View style={styles.iconSlot}>
               <Icon name="sun" size={18} color={iconColor} />
             </View>
             <View style={{ flex: 1 }}>
               <Text style={[styles.rowTitle, { color: colors.foreground }]}>Light Mode</Text>
-              <Text style={[styles.rowSub, { color: colors.mutedForeground }]}>Default app theme</Text>
             </View>
             <Icon name="check" size={17} color={colors.primary} strokeWidth={2.5} />
           </View>
@@ -69,22 +68,16 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 14,
     gap: 12,
+    minHeight: 52,
   },
-  iconWrap: {
-    width: 38,
-    height: 38,
-    borderRadius: 12,
+  iconSlot: {
+    width: 24,
     alignItems: 'center',
     justifyContent: 'center',
   },
   rowTitle: {
-    fontSize: 14.5,
-    fontFamily: 'GoogleSansFlex_600SemiBold',
+    fontSize: 15,
+    fontFamily: 'GoogleSansFlex_500Medium',
     letterSpacing: -0.1,
-  },
-  rowSub: {
-    fontSize: 12,
-    fontFamily: 'GoogleSansFlex_400Regular',
-    marginTop: 1,
   },
 });

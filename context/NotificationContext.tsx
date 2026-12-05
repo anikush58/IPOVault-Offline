@@ -1,7 +1,13 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { AppState, AppStateStatus } from 'react-native';
 import { useSQLiteContext } from 'expo-sqlite';
-import { NotificationRecord } from '@/services/notifications/notificationEngine';
+import {
+  markAllBackendNotificationsRead,
+  markBackendNotificationRead,
+  NotificationRecord,
+  syncBackendNotificationsToLocal,
+} from '@/services/notifications/notificationEngine';
+import { backendSyncEmitter } from '@/services/ipo/BackendSyncEmitter';
 import { safeRunAsync, safeGetAllAsync } from '@/utils/sqliteDebug';
 import { concurrencyTelemetry } from '@/utils/concurrencyTelemetry';
 
@@ -49,7 +55,7 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
     try {
       const rows = await safeGetAllAsync<NotificationRecord>(
         db,
-        'SELECT * FROM notifications ORDER BY created_at DESC',
+        'SELECT * FROM notifications ORDER BY created_at DESC LIMIT 200',
         [],
         'NotificationContext.refresh'
       );
@@ -72,43 +78,39 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
   }, [db]);
 
   useEffect(() => {
-    refreshNotifications();
+    void refreshNotifications();
+    if (db) {
+      void syncBackendNotificationsToLocal(db);
+    }
 
-    let interval: ReturnType<typeof setInterval> | null = null;
-
-    const startPolling = () => {
-      if (!interval) {
-        interval = setInterval(refreshNotifications, 30000);
+    const unsubscribeSync = backendSyncEmitter.subscribe((event) => {
+      if (event === 'push_received' && db) {
+        void syncBackendNotificationsToLocal(db);
+        return;
       }
-    };
-
-    const stopPolling = () => {
-      if (interval) {
-        clearInterval(interval);
-        interval = null;
+      if (!event || event === 'notifications' || event === 'general') {
+        void refreshNotifications();
       }
-    };
-
-    startPolling();
+    });
 
     const handleAppStateChange = (nextAppState: AppStateStatus) => {
       if (nextAppState === 'active') {
-        refreshNotifications();
-        startPolling();
-      } else {
-        stopPolling();
+        void refreshNotifications();
+        if (db) {
+          void syncBackendNotificationsToLocal(db);
+        }
       }
     };
 
     const subscription = AppState.addEventListener('change', handleAppStateChange);
 
     return () => {
-      stopPolling();
+      unsubscribeSync();
       if (subscription && typeof subscription.remove === 'function') {
         subscription.remove();
       }
     };
-  }, [refreshNotifications]);
+  }, [refreshNotifications, db]);
 
   const markAsRead = useCallback(async (id: string) => {
     if (!db) return;
@@ -119,6 +121,7 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
       [now, id],
       'NotificationContext.markAsRead'
     );
+    void markBackendNotificationRead(id);
     await refreshNotifications();
   }, [db, refreshNotifications]);
 
@@ -131,6 +134,7 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
       [now],
       'NotificationContext.markAllAsRead'
     );
+    void markAllBackendNotificationsRead();
     await refreshNotifications();
   }, [db, refreshNotifications]);
 

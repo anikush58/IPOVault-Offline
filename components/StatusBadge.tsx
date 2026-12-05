@@ -13,10 +13,6 @@ export function StatusBadge({ status, small }: Props) {
       bg: colors.statusAppliedBg,
       text: '#FFFFFF',
     },
-    'Mandate Approved': {
-      bg: colors.statusAppliedBg,
-      text: '#FFFFFF',
-    },
     Allotted: {
       bg: colors.statusAllottedBg,
       text: '#FFFFFF',

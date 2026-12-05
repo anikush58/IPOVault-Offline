@@ -22,8 +22,9 @@ import * as Haptics from 'expo-haptics';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useColors } from '@/hooks/useColors';
 import { useColorScheme } from '@/hooks/use-color-scheme';
+import { useResponsiveDimensions } from '@/hooks/useResponsiveDimensions';
+import { getIpoCardLogoMetrics } from '@/utils/responsive';
 import { useDialog } from '@/context/DialogContext';
-import { Button } from '@/components/ui/Button';
 import { PrimaryCTAButton } from '@/components/ui/PrimaryCTAButton';
 import { useDB, type ApplicationStatus, type ApplicationWithDetails } from '@/context/DBContext';
 
@@ -60,6 +61,8 @@ export function UpdateApplicationModal({ application: app, onClose }: Props) {
   const isNarrow = windowWidth < 360;
   const colorScheme = useColorScheme();
   const isDark = colorScheme === 'dark';
+  const { card } = useResponsiveDimensions();
+  const logoMetrics = getIpoCardLogoMetrics(card.logoSize);
   const { users, ipos, updateApplication, partialSellApplication, deleteApplication, saveAllotmentResult } = useDB();
   const { showError, showConfirm } = useDialog();
   const insets = useSafeAreaInsets();
@@ -138,7 +141,7 @@ export function UpdateApplicationModal({ application: app, onClose }: Props) {
     if (status === 'Not Allotted') {
       return ['Not Allotted', 'Allotted', 'Partially Allotted'];
     }
-    return ['Applied', 'Mandate Approved', 'Allotted', 'Partially Allotted', 'Not Allotted'];
+    return ['Applied', 'Allotted', 'Partially Allotted', 'Not Allotted'];
   }, [status]);
 
   const totalQty = (typeof app?.allotted_shares === 'number' && app.allotted_shares > 0)
@@ -340,7 +343,18 @@ export function UpdateApplicationModal({ application: app, onClose }: Props) {
               >
                 {/* Application Summary Row */}
                 <View style={[styles.infoRow, { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border, paddingBottom: 14, marginBottom: 14 }]}>
-                  <View style={[styles.modalLogoWrap, { borderColor: isDark ? '#334155' : '#E2E8F0', backgroundColor: '#FFFFFF' }]}>
+                  <View
+                    style={[
+                      styles.modalLogoWrap,
+                      {
+                        width: logoMetrics.size,
+                        height: logoMetrics.size,
+                        borderRadius: logoMetrics.radius,
+                        borderColor: isDark ? '#334155' : '#E2E8F0',
+                        backgroundColor: '#FFFFFF',
+                      },
+                    ]}
+                  >
                     {logoUrl && !logoError ? (
                       <Image
                         source={{ uri: logoUrl }}
@@ -355,7 +369,7 @@ export function UpdateApplicationModal({ application: app, onClose }: Props) {
                         end={{ x: 1, y: 1 }}
                         style={styles.modalAvatar}
                       >
-                        <Text style={styles.modalAvatarText}>{initials}</Text>
+                        <Text style={[styles.modalAvatarText, { fontSize: logoMetrics.avatarFontSize }]}>{initials}</Text>
                       </LinearGradient>
                     )}
                   </View>
@@ -363,7 +377,14 @@ export function UpdateApplicationModal({ application: app, onClose }: Props) {
                   <View style={{ flex: 1 }}>
                     <Text style={[styles.ipoName, { color: colors.foreground }]}>{app.ipo_name}</Text>
                     <Text style={[styles.metaLine, { color: colors.mutedForeground }]}>
-                      {app.user_name} · {app.user_broker} · {app.user_bank_name}{app.category && app.category !== 'RETAIL' ? ` · ${app.category}` : ''}
+                      {[
+                        app.user_name,
+                        app.user_broker,
+                        app.user_bank_name,
+                        app.category && app.category !== 'RETAIL' ? app.category : null,
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
                     </Text>
                   </View>
                   <StatusBadge status={app.status} />
@@ -686,20 +707,20 @@ export function UpdateApplicationModal({ application: app, onClose }: Props) {
                       onPress={handleDelete}
                       title="Delete"
                       style={{ flex: 1 }}
-                      contentStyle={{ minHeight: 44, paddingVertical: 8 }}
+                      contentStyle={styles.actionBtnContent}
                       textStyle={styles.deleteBtnText}
                     />
 
-                    <View style={{ flex: 1 }}>
-                      <Button
-                        variant="primary"
-                        size="md"
-                        title="Save Changes"
-                        loading={saving}
-                        disabled={saving}
-                        onPress={handleSave}
-                      />
-                    </View>
+                    <PrimaryCTAButton
+                      variant="primary"
+                      onPress={handleSave}
+                      title="Save Changes"
+                      loading={saving}
+                      disabled={saving}
+                      style={{ flex: 1 }}
+                      contentStyle={styles.actionBtnContent}
+                      textStyle={styles.deleteBtnText}
+                    />
                   </View>
                 )}
               </View>
@@ -769,8 +790,8 @@ const styles = StyleSheet.create({
   content: { padding: 18, gap: 0 },
   infoCard: { borderRadius: 16, borderWidth: 1, padding: 14, marginBottom: 16 },
   infoRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  modalLogoWrap: { width: 40, height: 40, borderRadius: 12, borderWidth: 1, overflow: 'hidden', alignItems: 'center', justifyContent: 'center', padding: 0, margin: 0, position: 'relative' },
-  modalLogoImage: { ...StyleSheet.absoluteFillObject, width: 40, height: 40, resizeMode: 'contain' },
+  modalLogoWrap: { width: 40, height: 40, borderRadius: 12, borderWidth: 1, overflow: 'hidden', alignItems: 'center', justifyContent: 'center', padding: 0, margin: 0, position: 'relative', flexShrink: 0 },
+  modalLogoImage: { ...StyleSheet.absoluteFillObject, resizeMode: 'contain' },
   modalAvatar: { width: '100%', height: '100%', alignItems: 'center', justifyContent: 'center' },
   modalAvatarText: { fontSize: 14, fontFamily: 'GoogleSansFlex_700Bold', color: '#FFFFFF' },
   ipoName: { fontSize: 16, fontFamily: 'GoogleSansFlex_700Bold', letterSpacing: -0.3 },
@@ -815,6 +836,10 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
+  },
+  actionBtnContent: {
+    minHeight: 44,
+    paddingVertical: 8,
   },
   deleteBtnHalf: {
     flex: 1,

@@ -250,10 +250,14 @@ async function runProPlanManagementTestSuite() {
     'Allotment Disclaimer',
     'Clearly disclaims that IPOVault does not guarantee IPO allotments'
   );
+  const tierBadgePath = path.join(__dirname, '..', 'components', 'ui', 'TierBadge.tsx');
+  const tierBadgeContent = fs.readFileSync(tierBadgePath, 'utf8');
   assert(
-    proDetailsContent.includes('#10B981') && proDetailsContent.includes('PRO ACTIVE'),
+    proDetailsContent.includes('<TierBadge') &&
+      proDetailsContent.includes('PRO ACTIVE') &&
+      tierBadgeContent.includes('LinearGradient'),
     'Filled Pro Badge',
-    'Maintains filled solid green PRO ACTIVE badge'
+    'Uses dimensional TierBadge gradient pill for PRO ACTIVE / EARLY ACCESS / FREE'
   );
 
   // --- 5. Compact Settings Card & Entitlement Isolation ---

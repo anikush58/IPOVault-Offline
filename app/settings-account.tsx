@@ -36,7 +36,13 @@ export default function SettingsAccountScreen() {
   const settingIconColor = isDark ? '#FFFFFF' : '#111827';
   const settingIconBg = isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(17, 24, 39, 0.06)';
 
-  const { user: authUser, signOut, resetPassword, updateProfile, deleteAccount } = useAuth();
+  const {
+    user: authUser,
+    signOut,
+    requestPasswordResetOtp,
+    updateProfile,
+    deleteAccount,
+  } = useAuth();
   const { clearAllData } = useDB();
   const { showConfirm, showSuccess, showError, showInfo } = useDialog();
 
@@ -202,23 +208,29 @@ export default function SettingsAccountScreen() {
     }
     showConfirm({
       title: 'Reset Password',
-      message: `Send a password reset email to\n${authUser.email}?`,
-      confirmText: 'Send Email',
+      message: `Send a 6-digit verification code to\n${authUser.email}?`,
+      confirmText: 'Send Code',
       cancelText: 'Cancel',
       onConfirm: async () => {
         setBusy(true);
         try {
-          const res = await resetPassword(authUser.email!);
-          if (res.error) {
-            showError('Password Reset Failed', res.error);
+          const res = await requestPasswordResetOtp(authUser.email!);
+          if (res.error || !res.challengeToken) {
+            showError('Password Reset Failed', res.error || 'Failed to send verification code.');
           } else {
-            showSuccess(
-              'Reset Link Sent',
-              `A password reset link has been sent to\n${authUser.email}\n\nPlease check your email inbox to update your password.`
-            );
+            router.push({
+              pathname: '/reset-password',
+              params: {
+                email: authUser.email!,
+                challengeToken: res.challengeToken,
+                expiresInSeconds: String(res.expiresInSeconds),
+                cooldownSeconds: String(res.cooldownSeconds),
+                fromSettings: '1',
+              },
+            } as any);
           }
         } catch (e: any) {
-          showError('Error', e?.message || 'Failed to send reset email.');
+          showError('Error', e?.message || 'Failed to send verification code.');
         } finally {
           setBusy(false);
         }
@@ -324,10 +336,6 @@ export default function SettingsAccountScreen() {
           paddingBottom: insets.bottom + 40,
         }}
       >
-        <Text style={[styles.screenSubtitle, { color: colors.mutedForeground }]}>
-          Manage your profile and account settings
-        </Text>
-
         {/* Profile Card */}
         <View style={[styles.profileCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
           <TouchableOpacity
@@ -347,8 +355,8 @@ export default function SettingsAccountScreen() {
             ) : (
               <Text style={[styles.avatarText, { color: settingIconColor }]}>{initial}</Text>
             )}
-            <View style={[styles.avatarEditOverlay, { backgroundColor: colors.primary }]}>
-              <Icon name="camera" size={10} color={colors.primaryForeground} />
+            <View style={[styles.avatarEditOverlay, { backgroundColor: colors.foreground, borderColor: colors.background }]}>
+              <Icon name="camera" size={10} color={colors.background} />
             </View>
           </TouchableOpacity>
 
@@ -357,16 +365,6 @@ export default function SettingsAccountScreen() {
               <Text style={[styles.profileName, { color: colors.foreground }]} numberOfLines={1}>
                 {nameStr}
               </Text>
-              <TouchableOpacity
-                onPress={() => {
-                  setNameInput(nameStr);
-                  setShowEditNameModal(true);
-                }}
-                hitSlop={8}
-                style={[styles.editPencilBtn, { backgroundColor: isDark ? 'rgba(255,255,255,0.06)' : '#F1F5F9' }]}
-              >
-                <Icon name="edit-2" size={13} color={colors.primary} />
-              </TouchableOpacity>
             </View>
             {!!emailStr && (
               <Text style={[styles.profileEmail, { color: colors.mutedForeground }]} numberOfLines={1}>
@@ -387,19 +385,16 @@ export default function SettingsAccountScreen() {
               setShowEditNameModal(true);
             }}
           >
-            <View style={[styles.menuIconWrap, { backgroundColor: settingIconBg }]}>
-              <Icon name="user" size={17} color={settingIconColor} />
+            <View style={styles.menuIconSlot}>
+              <Icon name="user" size={18} color={settingIconColor} />
             </View>
             <View style={styles.menuTextWrap}>
-              <Text style={[styles.menuTitle, { color: colors.foreground }]}>Username</Text>
+              <Text style={[styles.menuTitle, { color: colors.foreground }]}>Display Name</Text>
               <Text style={[styles.menuSub, { color: colors.mutedForeground }]} numberOfLines={1}>
                 {nameStr}
               </Text>
             </View>
-            <View style={styles.rowRightPill}>
-              <Text style={[styles.rowRightPillText, { color: colors.primary }]}>Edit</Text>
-              <Icon name="chevron-right" size={16} color={colors.mutedForeground} />
-            </View>
+            <Icon name="chevron-right" size={16} color={colors.mutedForeground} />
           </TouchableOpacity>
           {/* Account ID (UID) */}
           <TouchableOpacity
@@ -407,12 +402,11 @@ export default function SettingsAccountScreen() {
             activeOpacity={0.7}
             onPress={() => setShowUidModal(true)}
           >
-            <View style={[styles.menuIconWrap, { backgroundColor: settingIconBg }]}>
-              <Icon name="link-2" size={17} color={settingIconColor} />
+            <View style={styles.menuIconSlot}>
+              <Icon name="link-2" size={18} color={settingIconColor} />
             </View>
             <View style={styles.menuTextWrap}>
               <Text style={[styles.menuTitle, { color: colors.foreground }]}>Account ID (UID)</Text>
-              <Text style={[styles.menuSub, { color: colors.mutedForeground }]}>View your unique account ID</Text>
             </View>
             <Icon name="chevron-right" size={16} color={colors.mutedForeground} />
           </TouchableOpacity>
@@ -424,12 +418,11 @@ export default function SettingsAccountScreen() {
             onPress={handleResetPassword}
             disabled={busy}
           >
-            <View style={[styles.menuIconWrap, { backgroundColor: settingIconBg }]}>
-              <Icon name="lock" size={17} color={settingIconColor} />
+            <View style={styles.menuIconSlot}>
+              <Icon name="lock" size={18} color={settingIconColor} />
             </View>
             <View style={styles.menuTextWrap}>
               <Text style={[styles.menuTitle, { color: colors.foreground }]}>Change Password</Text>
-              <Text style={[styles.menuSub, { color: colors.mutedForeground }]}>Update your account password</Text>
             </View>
             <Icon name="chevron-right" size={16} color={colors.mutedForeground} />
           </TouchableOpacity>
@@ -440,12 +433,11 @@ export default function SettingsAccountScreen() {
             activeOpacity={0.7}
             onPress={() => setShowManageGoogleModal(true)}
           >
-            <View style={[styles.menuIconWrap, { backgroundColor: settingIconBg }]}>
-              <Icon name="globe" size={17} color={settingIconColor} />
+            <View style={styles.menuIconSlot}>
+              <Icon name="globe" size={18} color={settingIconColor} />
             </View>
             <View style={styles.menuTextWrap}>
               <Text style={[styles.menuTitle, { color: colors.foreground }]}>Manage Google Account</Text>
-              <Text style={[styles.menuSub, { color: colors.mutedForeground }]}>Switch or disconnect Google account</Text>
             </View>
             <Icon name="chevron-right" size={16} color={colors.mutedForeground} />
           </TouchableOpacity>
@@ -457,12 +449,11 @@ export default function SettingsAccountScreen() {
             onPress={handleLogout}
             disabled={busy}
           >
-            <View style={[styles.menuIconWrap, { backgroundColor: isDark ? 'rgba(239, 68, 68, 0.15)' : '#FEF2F2' }]}>
-              <Icon name="log-out" size={17} color="#EF4444" />
+            <View style={styles.menuIconSlot}>
+              <Icon name="log-out" size={18} color="#EF4444" />
             </View>
             <View style={styles.menuTextWrap}>
               <Text style={[styles.menuTitle, { color: '#EF4444' }]}>Log Out</Text>
-              <Text style={[styles.menuSub, { color: colors.mutedForeground }]}>Sign out from this device</Text>
             </View>
             <Icon name="chevron-right" size={16} color={colors.mutedForeground} />
           </TouchableOpacity>
@@ -475,12 +466,11 @@ export default function SettingsAccountScreen() {
               onPress={handleDeleteAccount}
               disabled={busy}
             >
-              <View style={[styles.menuIconWrap, { backgroundColor: isDark ? 'rgba(220, 38, 38, 0.2)' : '#FEE2E2' }]}>
-                <Icon name="trash-2" size={17} color="#DC2626" />
+              <View style={styles.menuIconSlot}>
+                <Icon name="trash-2" size={18} color="#DC2626" />
               </View>
               <View style={styles.menuTextWrap}>
                 <Text style={[styles.menuTitle, { color: '#DC2626' }]}>Delete Account</Text>
-                <Text style={[styles.menuSub, { color: colors.mutedForeground }]}>Permanently delete account and all cloud data</Text>
               </View>
               <Icon name="chevron-right" size={16} color={colors.mutedForeground} />
             </TouchableOpacity>
@@ -607,10 +597,19 @@ export default function SettingsAccountScreen() {
                     {emailStr}
                   </Text>
                 )}
-                <View style={[styles.googleBadge, { marginTop: 4, backgroundColor: '#10B981', borderWidth: 0 }]}>
-                  <Icon name="check-circle" size={10} color="#FFFFFF" />
-                  <Text style={[styles.googleBadgeText, { color: '#FFFFFF' }]}>
-                    Currently Signed In
+                <View
+                  style={[
+                    styles.googleBadge,
+                    {
+                      marginTop: 4,
+                      backgroundColor: isDark ? 'rgba(16, 185, 129, 0.14)' : '#ECFDF5',
+                      borderWidth: 0,
+                    },
+                  ]}
+                >
+                  <Icon name="check-circle" size={10} color={isDark ? '#34D399' : '#059669'} />
+                  <Text style={[styles.googleBadgeText, { color: isDark ? '#34D399' : '#059669' }]}>
+                    Signed In
                   </Text>
                 </View>
               </View>
@@ -708,19 +707,18 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingHorizontal: 16,
     paddingVertical: 14,
-    borderBottomWidth: 1,
+    borderBottomWidth: StyleSheet.hairlineWidth,
     gap: 12,
+    minHeight: 52,
   },
-  menuIconWrap: {
-    width: 38,
-    height: 38,
-    borderRadius: 12,
+  menuIconSlot: {
+    width: 24,
     alignItems: 'center',
     justifyContent: 'center',
   },
   menuTextWrap: { flex: 1 },
-  menuTitle: { fontSize: 14.5, fontFamily: 'GoogleSansFlex_700Bold', letterSpacing: -0.2 },
-  menuSub: { fontSize: 11.5, fontFamily: 'GoogleSansFlex_400Regular', marginTop: 1 },
+  menuTitle: { fontSize: 15, fontFamily: 'GoogleSansFlex_500Medium', letterSpacing: -0.1 },
+  menuSub: { fontSize: 12, fontFamily: 'GoogleSansFlex_400Regular', marginTop: 2 },
 
   modalOverlay: {
     flex: 1,

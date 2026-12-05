@@ -1,4 +1,4 @@
-type ApplicationStatus = 'Applied' | 'Allotted' | 'Partially Allotted' | 'Not Allotted' | 'Holding' | 'Sold' | 'Mandate Approved';
+type ApplicationStatus = 'Applied' | 'Allotted' | 'Partially Allotted' | 'Not Allotted' | 'Holding' | 'Sold';
 
 interface MockApplicationRecord {
   id: string;

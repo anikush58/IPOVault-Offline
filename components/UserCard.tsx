@@ -22,6 +22,7 @@ type Props = {
   applied: number;
   allotted: number;
   decided?: number;
+  showSensitive?: boolean;
   onEdit: (user: User) => void;
   onDelete: (user: User) => void;
   onArchive?: (user: User) => void;
@@ -53,6 +54,7 @@ export const UserCard = React.memo(function UserCard({
   applied,
   allotted,
   decided,
+  showSensitive = false,
   onEdit,
   onDelete,
   onArchive,
@@ -78,8 +80,7 @@ export const UserCard = React.memo(function UserCard({
 
   const [avatarError, setAvatarError] = useState(false);
   const [copiedPan, setCopiedPan] = useState(false);
-  const [showPan, setShowPan] = useState(false);
-  const [showTpin, setShowTpin] = useState(false);
+  const [copiedTpin, setCopiedTpin] = useState(false);
 
   const customAvatarUrl = useMemo(
     () => getCustomAvatarUrl(user),
@@ -104,6 +105,18 @@ export const UserCard = React.memo(function UserCard({
       } catch {}
       setCopiedPan(true);
       setTimeout(() => setCopiedPan(false), 2000);
+    } catch {}
+  };
+
+  const handleCopyTpin = async () => {
+    if (!user.tpin) return;
+    try {
+      Clipboard.setString(user.tpin);
+      try {
+        Haptics.selectionAsync();
+      } catch {}
+      setCopiedTpin(true);
+      setTimeout(() => setCopiedTpin(false), 2000);
     } catch {}
   };
 
@@ -169,142 +182,132 @@ export const UserCard = React.memo(function UserCard({
               ]}
               numberOfLines={1}
             >
-              {user.pan_number ? `PAN: ${showPan ? user.pan_number : getMaskedPan(user.pan_number)}` : 'No PAN'}
+              {user.pan_number ? `PAN: ${showSensitive ? user.pan_number : getMaskedPan(user.pan_number)}` : 'No PAN'}
             </Text>
             {user.pan_number ? (
-              <>
-                <TouchableOpacity
-                  onPress={() => setShowPan((v) => !v)}
-                  hitSlop={{ top: 8, bottom: 8, left: 6, right: 6 }}
-                  activeOpacity={0.7}
-                >
-                  <Feather
-                    name={showPan ? 'eye-off' : 'eye'}
-                    size={12}
-                    color={colors.mutedForeground}
-                  />
-                </TouchableOpacity>
-                <TouchableOpacity
-                  onPress={handleCopyPan}
-                  hitSlop={{ top: 8, bottom: 8, left: 6, right: 8 }}
-                  activeOpacity={0.7}
-                >
-                  <Feather
-                    name={copiedPan ? 'check' : 'copy'}
-                    size={12}
-                    color={
-                      copiedPan
-                        ? isDark
-                          ? '#34D399'
-                          : '#059669'
-                        : colors.mutedForeground
-                    }
-                  />
-                </TouchableOpacity>
-              </>
+              <TouchableOpacity
+                onPress={handleCopyPan}
+                hitSlop={{ top: 8, bottom: 8, left: 6, right: 8 }}
+                activeOpacity={0.7}
+              >
+                <Feather
+                  name={copiedPan ? 'check' : 'copy'}
+                  size={12}
+                  color={
+                    copiedPan
+                      ? isDark
+                        ? '#34D399'
+                        : '#059669'
+                      : colors.mutedForeground
+                  }
+                />
+              </TouchableOpacity>
             ) : null}
           </View>
         </View>
 
-        {/* Soft, non-harsh Action Buttons */}
+        {/* Ghost Action Buttons */}
         <View style={styles.actions}>
           {onArchive ? (
             <TouchableOpacity
               onPress={() => onArchive(user)}
-              activeOpacity={0.7}
-              style={[styles.softActionBtn, { backgroundColor: colors.softBtnBg }]}
+              activeOpacity={0.65}
+              hitSlop={{ top: 6, bottom: 6, left: 4, right: 4 }}
+              style={styles.ghostActionBtn}
             >
-              <Feather name="archive" size={14} color={colors.foreground} />
+              <Feather name="archive" size={15} color={colors.mutedForeground} />
             </TouchableOpacity>
           ) : null}
 
           {onUnarchive ? (
             <TouchableOpacity
               onPress={() => onUnarchive(user)}
-              activeOpacity={0.7}
-              style={[styles.softActionBtn, { backgroundColor: colors.softBtnBg }]}
+              activeOpacity={0.65}
+              hitSlop={{ top: 6, bottom: 6, left: 4, right: 4 }}
+              style={styles.ghostActionBtn}
             >
-              <Feather name="rotate-ccw" size={14} color={colors.foreground} />
+              <Feather name="rotate-ccw" size={15} color={colors.mutedForeground} />
             </TouchableOpacity>
           ) : null}
 
           <TouchableOpacity
             onPress={() => onEdit(user)}
-            activeOpacity={0.7}
-            style={[
-              styles.softActionBtn,
-              { backgroundColor: isDark ? 'rgba(59,130,246,0.15)' : '#EFF6FF' },
-            ]}
+            activeOpacity={0.65}
+            hitSlop={{ top: 6, bottom: 6, left: 4, right: 4 }}
+            style={styles.ghostActionBtn}
           >
-            <Feather name="edit-2" size={14} color="#3B82F6" />
+            <Feather name="edit-2" size={15} color={colors.mutedForeground} />
           </TouchableOpacity>
 
           <TouchableOpacity
             onPress={() => onDelete(user)}
-            activeOpacity={0.7}
-            style={[styles.softActionBtn, { backgroundColor: colors.negativeBg }]}
+            activeOpacity={0.65}
+            hitSlop={{ top: 6, bottom: 6, left: 4, right: 4 }}
+            style={styles.ghostActionBtn}
           >
-            <Feather name="trash-2" size={14} color={colors.negative} />
+            <Feather name="trash-2" size={15} color={colors.negative} />
           </TouchableOpacity>
         </View>
       </View>
 
-      {/* ── Bottom row: broker chip (left) · chevron (right) ── tap to expand ── */}
+      {/* ── Bottom row: inline metadata summary + chevron ── tap to expand ── */}
       <TouchableOpacity
         onPress={() => setExpanded((v) => !v)}
         activeOpacity={0.7}
         style={styles.metaExpandRow}
       >
-        <View style={styles.chips}>
-          {user.broker ? (
-            <View style={[styles.chip, { backgroundColor: colors.badgeBg }]}>
-              <Feather
-                name="briefcase"
-                size={11}
-                color={colors.mutedForeground}
-              />
-              <Text style={[styles.chipText, { color: colors.foreground }]}>
-                {user.broker}
+        <View style={styles.metaInlineWrap}>
+          {(() => {
+            const metaParts = [
+              user.broker || null,
+              user.client_id ? `Demat ${user.client_id}` : null,
+              user.upi_id || null,
+            ].filter(Boolean) as string[];
+            return metaParts.length > 0 ? (
+              <Text
+                style={[styles.metaInlineText, { color: colors.mutedForeground }]}
+                numberOfLines={2}
+              >
+                {metaParts.join(' · ')}
               </Text>
-            </View>
-          ) : null}
-          {user.client_id ? (
-            <View style={[styles.chip, { backgroundColor: colors.badgeBg }]}>
-              <Feather name="folder" size={11} color={colors.mutedForeground} />
-              <Text style={[styles.chipText, { color: colors.foreground }]}>
-                Demat: {user.client_id}
+            ) : !user.tpin ? (
+              <Text style={[styles.metaInlineText, { color: colors.mutedForeground }]}>
+                Stats & holdings
               </Text>
-            </View>
-          ) : null}
-          {user.upi_id ? (
-            <View style={[styles.chip, { backgroundColor: colors.badgeBg }]}>
-              <Feather
-                name="credit-card"
-                size={11}
-                color={colors.mutedForeground}
-              />
-              <Text style={[styles.chipText, { color: colors.foreground }]}>
-                {user.upi_id}
-              </Text>
-            </View>
-          ) : null}
+            ) : null;
+          })()}
+
           {user.tpin ? (
-            <TouchableOpacity
-              onPress={() => setShowTpin((v) => !v)}
-              activeOpacity={0.7}
-              style={[styles.chip, { backgroundColor: colors.badgeBg }]}
-            >
-              <Feather name={showTpin ? 'unlock' : 'lock'} size={11} color={colors.mutedForeground} />
-              <Text style={[styles.chipText, { color: colors.foreground, letterSpacing: showTpin ? 0.3 : 1 }]}>
-                {showTpin ? `TPIN: ${user.tpin}` : 'TPIN: ••••'}
+            <View style={styles.tpinInlineBtn}>
+              <Text
+                style={[
+                  styles.tpinInlineText,
+                  {
+                    color: colors.foreground,
+                    letterSpacing: showSensitive ? 0.3 : 1,
+                  },
+                ]}
+              >
+                {showSensitive ? `TPIN ${user.tpin}` : 'TPIN ••••'}
               </Text>
-              <Feather
-                name={showTpin ? 'eye-off' : 'eye'}
-                size={10}
-                color={colors.mutedForeground}
-                style={{ marginLeft: 3 }}
-              />
-            </TouchableOpacity>
+              <TouchableOpacity
+                onPress={handleCopyTpin}
+                hitSlop={{ top: 8, bottom: 8, left: 6, right: 8 }}
+                activeOpacity={0.7}
+              >
+                <Feather
+                  name={copiedTpin ? 'check' : 'copy'}
+                  size={11}
+                  color={
+                    copiedTpin
+                      ? isDark
+                        ? '#34D399'
+                        : '#059669'
+                      : colors.mutedForeground
+                  }
+                />
+              </TouchableOpacity>
+            </View>
           ) : null}
         </View>
         <Feather
@@ -368,6 +371,7 @@ export const UserCard = React.memo(function UserCard({
       prev.applied === next.applied &&
       prev.allotted === next.allotted &&
       prev.decided === next.decided &&
+      prev.showSensitive === next.showSensitive &&
       prev.onEdit === next.onEdit &&
       prev.onDelete === next.onDelete &&
       prev.onArchive === next.onArchive &&
@@ -424,11 +428,11 @@ const styles = StyleSheet.create({
     marginTop: 2,
     letterSpacing: 0.2,
   },
-  actions: { flexDirection: 'row', gap: 6, alignItems: 'center' },
-  softActionBtn: {
-    width: 32,
-    height: 32,
-    borderRadius: 10,
+  actions: { flexDirection: 'row', gap: 2, alignItems: 'center' },
+  ghostActionBtn: {
+    width: 30,
+    height: 30,
+    borderRadius: 8,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -436,19 +440,31 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: 10,
     paddingHorizontal: 16,
     paddingBottom: 14,
   },
-  chips: { flexDirection: 'row', gap: 6, flexWrap: 'wrap', flex: 1 },
-  chip: {
+  metaInlineWrap: {
+    flex: 1,
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 8,
+  },
+  metaInlineText: {
+    fontSize: 12,
+    lineHeight: 17,
+    fontFamily: 'GoogleSansFlex_400Regular',
+  },
+  tpinInlineBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 9,
-    paddingVertical: 4,
-    borderRadius: 50,
+    gap: 4,
   },
-  chipText: { fontSize: 11.5, fontFamily: 'GoogleSansFlex_500Medium' },
+  tpinInlineText: {
+    fontSize: 11.5,
+    fontFamily: 'GoogleSansFlex_500Medium',
+  },
   brokerSection: {
     flexDirection: 'row',
     alignItems: 'center',

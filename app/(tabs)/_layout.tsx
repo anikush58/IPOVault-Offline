@@ -7,7 +7,6 @@ import {
   Text,
   TouchableOpacity,
   View,
-  useWindowDimensions,
 } from 'react-native';
 import { Icon } from '@/components/ui/Icon';
 import { BlurView } from 'expo-blur';
@@ -23,6 +22,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useColors } from '@/hooks/useColors';
 import { useTheme } from '@/context/ThemeContext';
 import { useAppExperience } from '@/context/AppExperienceContext';
+import { useResponsiveDimensions } from '@/hooks/useResponsiveDimensions';
 import type { BottomTabBarProps } from '@react-navigation/bottom-tabs';
 
 const PRO_TABS = [
@@ -49,8 +49,8 @@ const CustomFloatingTabBar = React.memo(function CustomFloatingTabBar({ state, d
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const { isNonPro, isLoading, isReady } = useAppExperience();
-  const { width: windowWidth } = useWindowDimensions();
-  const isNarrow = windowWidth < 360;
+  const responsive = useResponsiveDimensions();
+  const { nav, isNarrow } = responsive;
 
   const currentTabs = PRO_TABS;
   const currentRouteName = state.routes[state.index]?.name;
@@ -130,8 +130,8 @@ const CustomFloatingTabBar = React.memo(function CustomFloatingTabBar({ state, d
     return null;
   }
 
-  const bottomPad = Platform.OS === 'web' ? 16 : Math.max(insets.bottom, 12);
-  const blurMaskHeight = bottomPad + 128;
+  const bottomPad = Platform.OS === 'web' ? 14 : Math.max(insets.bottom + 4, 10);
+  const blurMaskHeight = bottomPad + nav.blurMaskExtra;
 
   const gradientColors: [string, string, string, string, string] = isDark
     ? [
@@ -180,7 +180,7 @@ const CustomFloatingTabBar = React.memo(function CustomFloatingTabBar({ state, d
 
   const isDestructiveState = currentRouteName === 'applications' && appActiveTab === 'Applied' && isAppSelectionActive;
 
-  const tabWidth = capsuleWidth > 0 ? (capsuleWidth - 12) / 4 : 0;
+  const tabWidth = capsuleWidth > 0 ? (capsuleWidth - nav.capsulePadding * 2) / 4 : 0;
   const activeBg = isDark ? '#2B3033' : '#FFFFFF';
 
   const indicatorTranslateX = tabWidth > 0
@@ -194,7 +194,7 @@ const CustomFloatingTabBar = React.memo(function CustomFloatingTabBar({ state, d
     <>
       {/* ── Background Blur & Smooth Top-Fade Mask Layer ── */}
       <View
-        style={[styles.blurMask, { height: isAppSelectionActive ? bottomPad + 60 : blurMaskHeight, opacity: isAppSelectionActive ? 0 : 1 }]}
+        style={[styles.blurMask, { height: isAppSelectionActive ? bottomPad + nav.capsuleHeight : blurMaskHeight, opacity: isAppSelectionActive ? 0 : 1 }]}
         pointerEvents="none"
       >
         {Platform.OS === 'ios' && (
@@ -217,9 +217,9 @@ const CustomFloatingTabBar = React.memo(function CustomFloatingTabBar({ state, d
           styles.floatingContainer,
           {
             bottom: bottomPad,
-            left: isNarrow ? 8 : 16,
-            right: isNarrow ? 8 : 16,
-            gap: isNarrow ? 6 : 10,
+            left: nav.horizontalMargin,
+            right: nav.horizontalMargin,
+            gap: nav.gap,
           },
         ]}
         pointerEvents="box-none"
@@ -229,8 +229,9 @@ const CustomFloatingTabBar = React.memo(function CustomFloatingTabBar({ state, d
           onLayout={(e) => setCapsuleWidth(e.nativeEvent.layout.width)}
           style={[
             styles.mainCapsule,
-            isNarrow && { height: 60, padding: 4 },
             {
+              minHeight: nav.capsuleHeight,
+              padding: nav.capsulePadding,
               backgroundColor: colors.card,
               borderColor: colors.border,
             },
@@ -243,6 +244,9 @@ const CustomFloatingTabBar = React.memo(function CustomFloatingTabBar({ state, d
                 styles.liquidIndicator,
                 {
                   width: tabWidth,
+                  left: nav.capsulePadding,
+                  top: nav.capsulePadding,
+                  bottom: nav.capsulePadding,
                   backgroundColor: activeBg,
                   overflow: 'hidden',
                   transform: [
@@ -293,25 +297,33 @@ const CustomFloatingTabBar = React.memo(function CustomFloatingTabBar({ state, d
                 activeOpacity={0.85}
                 style={[
                   styles.tabItem,
-                  isNarrow && { height: 50, paddingHorizontal: 2, paddingVertical: 2, gap: 1.5 },
+                  {
+                    minHeight: nav.tabItemMinHeight,
+                    paddingHorizontal: isNarrow ? 2 : 4,
+                    paddingVertical: 3,
+                    gap: isNarrow ? 1.5 : 2,
+                  },
                 ]}
               >
                 <Icon
                   name={(isFocused ? iconFilled : iconOutline) as any}
-                  size={isNarrow ? 18 : 20}
+                  size={nav.iconSize}
                   color={isFocused ? activeText : inactiveText}
                   strokeWidth={isFocused ? 2.2 : 1.8}
                 />
                 <Text
                   style={[
                     styles.tabLabel,
-                    isNarrow && { fontSize: 9.5 },
-                    { color: isFocused ? activeText : inactiveText },
+                    {
+                      fontSize: nav.labelFontSize,
+                      color: isFocused ? activeText : inactiveText,
+                    },
                     isFocused ? styles.tabLabelActive : styles.tabLabelInactive,
                   ]}
                   numberOfLines={1}
                   adjustsFontSizeToFit
-                  minimumFontScale={0.75}
+                  minimumFontScale={0.72}
+                  maxFontSizeMultiplier={1.15}
                 >
                   {title}
                 </Text>
@@ -327,8 +339,10 @@ const CustomFloatingTabBar = React.memo(function CustomFloatingTabBar({ state, d
             activeOpacity={0.85}
             style={[
               styles.circleBtn,
-              isNarrow && { width: 58, height: 58, borderRadius: 29 },
               {
+                width: nav.fabSize,
+                height: nav.fabSize,
+                borderRadius: nav.fabSize / 2,
                 backgroundColor: isDestructiveState
                   ? (isDark ? '#450A0A' : '#FFFFFF')
                   : 'transparent',
@@ -346,7 +360,7 @@ const CustomFloatingTabBar = React.memo(function CustomFloatingTabBar({ state, d
             />
             <Icon
               name={getFabIconName()}
-              size={24}
+              size={Math.round(nav.fabSize * 0.42)}
               color="#FFFFFF"
               strokeWidth={2.2}
             />
@@ -426,21 +440,16 @@ const styles = StyleSheet.create({
   },
   floatingContainer: {
     position: 'absolute',
-    left: 16,
-    right: 16,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 10,
     zIndex: 100,
   },
   mainCapsule: {
     flex: 1,
-    height: 66,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    padding: 6,
     borderRadius: 100,
     borderWidth: 1,
     overflow: 'hidden',
@@ -453,9 +462,6 @@ const styles = StyleSheet.create({
   },
   liquidIndicator: {
     position: 'absolute',
-    left: 6,
-    top: 6,
-    bottom: 6,
     borderRadius: 100,
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 2 },
@@ -465,18 +471,15 @@ const styles = StyleSheet.create({
   },
   tabItem: {
     flex: 1,
-    height: 54,
+    minWidth: 0,
     flexDirection: 'column',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 2.5,
-    paddingVertical: 4,
-    paddingHorizontal: 4,
     borderRadius: 100,
     zIndex: 2,
   },
   tabLabel: {
-    fontSize: 10.5,
+    textAlign: 'center',
   },
   tabLabelActive: {
     fontFamily: 'GoogleSansFlex_700Bold',
@@ -485,9 +488,6 @@ const styles = StyleSheet.create({
     fontFamily: 'GoogleSansFlex_600SemiBold',
   },
   circleBtn: {
-    width: 66,
-    height: 66,
-    borderRadius: 33,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',

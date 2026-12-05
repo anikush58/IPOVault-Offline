@@ -12,7 +12,11 @@ export const ENDPOINTS = {
   ALLOTMENT_JOBS: '/api/v1/allotment/jobs',
   ALLOTMENT_JOB_BY_ID: (id: string) => `/api/v1/allotment/jobs/${id}`,
   ALLOTMENT_JOB_RETRY: (id: string) => `/api/v1/allotment/jobs/${id}/retry`,
+  ALLOTMENT_IPO_LATEST: (id: string) => `/api/v1/allotment/ipos/${id}/latest`,
   PAN_SYNC: '/api/v1/user/pans/sync',
+  APPLICATIONS_SYNC: '/api/v1/user/applications/sync',
+  APPLICATION_BY_IPO_ID: (ipoId: string) =>
+    `/api/v1/user/applications/${encodeURIComponent(ipoId)}`,
   GMP: '/api/v1/gmp',
   SEARCH: '/api/v1/search',
   STATISTICS: '/api/v1/statistics',
@@ -27,9 +31,18 @@ export const ENDPOINTS = {
   ANALYTICS_CONTRACTS: '/api/v1/analytics/contracts',
   USER_ENTITLEMENT: '/api/v1/user/entitlement',
   PRO_PLANS: '/api/v1/pro-plans',
+  NOTIFICATIONS: '/api/v1/notifications',
+  NOTIFICATION_READ: (id: string) => `/api/v1/notifications/${id}/read`,
+  NOTIFICATION_READ_ALL: '/api/v1/notifications/read-all',
+  NOTIFICATION_PREFERENCES: '/api/v1/notifications/preferences',
+  NOTIFICATION_PREFERENCE_BY_TYPE: (type: string) =>
+    `/api/v1/notifications/preferences/${type}`,
   PUSH_TOKEN: '/api/v1/notifications/push-token',
   USER_ACCOUNT: '/api/v1/user/account',
   USER_FEEDBACK: '/api/v1/user/feedback',
+  PASSWORD_RESET_REQUEST_OTP: '/api/v1/auth/password-reset/request-otp',
+  PASSWORD_RESET_VERIFY_OTP: '/api/v1/auth/password-reset/verify-otp',
+  PASSWORD_RESET_CONFIRM: '/api/v1/auth/password-reset/confirm',
 } as const;
 
 

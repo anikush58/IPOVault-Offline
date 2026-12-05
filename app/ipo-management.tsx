@@ -21,6 +21,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useSQLiteContext } from 'expo-sqlite';
 import { useColors } from '@/hooks/useColors';
 import { useColorScheme } from '@/hooks/use-color-scheme';
+import { useResponsiveDimensions } from '@/hooks/useResponsiveDimensions';
+import { getIpoCardLogoMetrics } from '@/utils/responsive';
 import { useDialog } from '@/context/DialogContext';
 import { useDB, type IPOListing } from '@/context/DBContext';
 import { Icon } from '@/components/ui/Icon';
@@ -56,6 +58,8 @@ export default function IPOManagementScreen() {
   const colorScheme = useColorScheme();
   const isDark = colorScheme === 'dark';
   const router = useRouter();
+  const { card } = useResponsiveDimensions();
+  const logoMetrics = getIpoCardLogoMetrics(card.logoSize);
   const db = useSQLiteContext();
   const insets = useSafeAreaInsets();
   const topPad = Platform.OS === 'web' ? 67 : insets.top;
@@ -351,7 +355,7 @@ export default function IPOManagementScreen() {
                 a.ipo_name.toLowerCase().trim() === ipo.ipo_name.toLowerCase().trim() ||
                 (a.ipo_id && a.ipo_id === ipo.id)
             );
-            const appliedApps = ipoApps.filter((a) => a.status === 'Applied' || a.status === 'Mandate Approved');
+            const appliedApps = ipoApps.filter((a) => a.status === 'Applied');
             const allottedApps = ipoApps.filter(
               (a) => a.status === 'Allotted' || a.status === 'Partially Allotted' || a.status === 'Holding' || a.status === 'Sold'
             );
@@ -383,8 +387,16 @@ export default function IPOManagementScreen() {
                   {logoUrl && !logoErrors[ipo.id] ? (
                     <Image
                       source={{ uri: logoUrl }}
-                      style={styles.logoImage}
-                      resizeMode="cover"
+                      style={[
+                        styles.logoImage,
+                        {
+                          width: logoMetrics.size,
+                          height: logoMetrics.size,
+                          borderRadius: logoMetrics.radius,
+                          backgroundColor: '#FFFFFF',
+                        },
+                      ]}
+                      resizeMode="contain"
                       onError={() => setLogoErrors((prev) => ({ ...prev, [ipo.id]: true }))}
                     />
                   ) : (
@@ -392,9 +404,16 @@ export default function IPOManagementScreen() {
                       colors={avatarGradient}
                       start={{ x: 0, y: 0 }}
                       end={{ x: 1, y: 1 }}
-                      style={styles.avatar}
+                      style={[
+                        styles.avatar,
+                        {
+                          width: logoMetrics.size,
+                          height: logoMetrics.size,
+                          borderRadius: logoMetrics.radius,
+                        },
+                      ]}
                     >
-                      <Text style={styles.avatarText}>{initials}</Text>
+                      <Text style={[styles.avatarText, { fontSize: logoMetrics.avatarFontSize }]}>{initials}</Text>
                     </LinearGradient>
                   )}
 

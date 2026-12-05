@@ -14,6 +14,8 @@ import { safeAsyncStorage } from '@/utils/safeAsyncStorage';
 import { ensureBase64DataUrl, extractBase64Payload, saveBase64ToLocalImage } from '@/utils/imageUtils';
 import { getEffectiveAvatarUrl, prefetchUserAvatars } from '@/utils/avatarUtils';
 import { getRegistrarConfig } from '@/services/allotment/registrarConfig';
+import { applicationSyncService } from '@/services/allotment/ApplicationSyncService';
+import { backendSyncEmitter } from '@/services/ipo/BackendSyncEmitter';
 import { startPerfTimer } from '@/utils/performanceMetrics';
 import { generatePortfolioWorkbookBase64 } from '@/utils/exportUtils';
 import {
@@ -88,7 +90,13 @@ export type IPOListing = {
   lifecycle_status?: string;
 };
 
-export type ApplicationStatus = 'Applied' | 'Mandate Approved' | 'Allotted' | 'Partially Allotted' | 'Holding' | 'Not Allotted' | 'Sold' | 'Cancelled';
+export type ApplicationStatus = 'Applied' | 'Allotted' | 'Partially Allotted' | 'Holding' | 'Not Allotted' | 'Sold' | 'Cancelled';
+
+function normalizeImportedAppStatus(rawStatus?: string | null): ApplicationStatus | null {
+  if (!rawStatus) return null;
+  if (rawStatus === 'Mandate Approved') return 'Applied';
+  return rawStatus as ApplicationStatus;
+}
 
 export type ApplicationWithDetails = {
   id: string;
@@ -114,6 +122,7 @@ export type ApplicationWithDetails = {
   created_at?: string;
   updated_at?: string;
   ipo_logo_url?: string;
+  ipo_logo_fallback_url?: string;
   is_favorite: number; // 0 = no, 1 = yes
   broker_account_id?: string | null;
   brokerAccountId?: string | null;
@@ -124,6 +133,30 @@ export type ApplicationWithDetails = {
   verification_method?: string | null;
   registrar?: string | null;
 };
+
+export function resolveApplicationLogoUrls(
+  ...candidates: Array<string | null | undefined>
+): { ipo_logo_url: string; ipo_logo_fallback_url?: string } {
+  const unique: string[] = [];
+  for (const raw of candidates) {
+    const trimmed = typeof raw === 'string' ? raw.trim() : '';
+    if (trimmed && !unique.includes(trimmed)) {
+      unique.push(trimmed);
+    }
+  }
+  if (unique.length === 0) {
+    return { ipo_logo_url: '', ipo_logo_fallback_url: undefined };
+  }
+  const primary = unique[0];
+  const remoteFallback = unique.find(
+    (u) => u !== primary && (u.startsWith('https://') || u.startsWith('http://') || u.startsWith('data:'))
+  );
+  const fallback = remoteFallback || unique.find((u) => u !== primary);
+  return {
+    ipo_logo_url: primary,
+    ...(fallback ? { ipo_logo_fallback_url: fallback } : {}),
+  };
+}
 
 export type BankAccount = {
   id: string;
@@ -204,7 +237,7 @@ export type DBContextType = {
   ) => Promise<ImportResult>;
   importSecondaryData: (
     data: SecondaryUserData,
-    options?: { suppressLegacySync?: boolean; skipRefresh?: boolean }
+    options?: { suppressLegacySync?: boolean; skipRefresh?: boolean; ownerUid?: string }
   ) => Promise<ImportResult>;
   // User CRUD
   addUser: (user: Omit<User, 'id'>) => Promise<void>;
@@ -293,7 +326,7 @@ export type DBContextType = {
   exportXLSX: () => Promise<string>;
   importCSV: (csv: string) => Promise<ImportResult>;
   exportJSON: () => Promise<string>;
-  importJSON: (data: string | IPOVaultExportData, options?: { suppressLegacySync?: boolean; skipRefresh?: boolean }) => Promise<ImportResult>;
+  importJSON: (data: string | IPOVaultExportData, options?: { suppressLegacySync?: boolean; skipRefresh?: boolean; ownerUid?: string }) => Promise<ImportResult>;
   autoExportEnabled: boolean;
   setAutoExportEnabled: (val: boolean) => Promise<void>;
 };
@@ -443,6 +476,28 @@ function DBProviderInner({ children }: { children: React.ReactNode }) {
                OR (ipo_listings.symbol IS NOT NULL AND ipo_listings.symbol != '' AND m.symbol = ipo_listings.symbol)
              )
              AND m.lot_size > 1
+           );
+         UPDATE ipo_listings
+         SET logo_url = (
+           SELECT m.logo_url
+           FROM ipo_master m
+           WHERE (
+             m.id = ipo_listings.id
+             OR (ipo_listings.backend_ipo_id IS NOT NULL AND ipo_listings.backend_ipo_id != '' AND m.id = ipo_listings.backend_ipo_id)
+             OR (ipo_listings.symbol IS NOT NULL AND ipo_listings.symbol != '' AND m.symbol = ipo_listings.symbol)
+           )
+           AND m.logo_url IS NOT NULL AND TRIM(m.logo_url) != ''
+           LIMIT 1
+         )
+         WHERE (logo_url IS NULL OR TRIM(logo_url) = '')
+           AND EXISTS (
+             SELECT 1 FROM ipo_master m
+             WHERE (
+               m.id = ipo_listings.id
+               OR (ipo_listings.backend_ipo_id IS NOT NULL AND ipo_listings.backend_ipo_id != '' AND m.id = ipo_listings.backend_ipo_id)
+               OR (ipo_listings.symbol IS NOT NULL AND ipo_listings.symbol != '' AND m.symbol = ipo_listings.symbol)
+             )
+             AND m.logo_url IS NOT NULL AND TRIM(m.logo_url) != ''
            );`,
         'DBContext.healShadowListings'
       );
@@ -650,19 +705,29 @@ function DBProviderInner({ children }: { children: React.ReactNode }) {
     const allIpoList = [...enrichedIpoRows, ...masterRows];
     setIPOs(allIpoList);
 
+    const masterLookupPool = (masterIPOs || []).map((m) => ({
+      ...m,
+      company_name: m.company_name || m.ipo_name || '',
+      ipo_name: m.ipo_name || m.company_name || '',
+      logo_url: m.logo_url || '',
+    }));
+
     const enrichedAppRows = (appRows || []).map((app) => {
-      const matchingIpo = findSafeMatchingIpo(
-        { ipo_id: app.ipo_id, ipo_name: app.ipo_name, symbol: (app as any).symbol },
-        allIpoList
-      );
+      const target = { ipo_id: app.ipo_id, ipo_name: app.ipo_name, symbol: (app as any).symbol };
+      const matchingIpo = findSafeMatchingIpo(target, allIpoList);
+      const masterMatch =
+        (!matchingIpo || !matchingIpo.logo_url) && masterLookupPool.length > 0
+          ? findSafeMatchingIpo(target, masterLookupPool)
+          : undefined;
+      const effectiveMatch = matchingIpo || masterMatch;
 
       const authoritativePrice =
-        (matchingIpo?.price_band_max && matchingIpo.price_band_max > 0)
-          ? matchingIpo.price_band_max
-          : (matchingIpo?.price_band_min && matchingIpo.price_band_min > 0)
-          ? matchingIpo.price_band_min
-          : (matchingIpo?.buy_price && matchingIpo.buy_price > 0)
-          ? matchingIpo.buy_price
+        (effectiveMatch?.price_band_max && effectiveMatch.price_band_max > 0)
+          ? effectiveMatch.price_band_max
+          : (effectiveMatch?.price_band_min && effectiveMatch.price_band_min > 0)
+          ? effectiveMatch.price_band_min
+          : (effectiveMatch?.buy_price && effectiveMatch.buy_price > 0)
+          ? effectiveMatch.buy_price
           : null;
 
       let resolvedBuyPrice = app.buy_price || 0;
@@ -671,19 +736,29 @@ function DBProviderInner({ children }: { children: React.ReactNode }) {
       }
 
       const authoritativeLot =
-        matchingIpo?.lot_size ||
-        (matchingIpo?.quantity && matchingIpo.quantity > 1 ? matchingIpo.quantity : null);
+        effectiveMatch?.lot_size ||
+        (effectiveMatch?.quantity && effectiveMatch.quantity > 1 ? effectiveMatch.quantity : null);
 
       const resolvedQuantity =
         (app.quantity && app.quantity > 1)
           ? app.quantity
           : (authoritativeLot || (app.quantity > 0 ? app.quantity : 1));
 
+      const logoResolution = resolveApplicationLogoUrls(
+        app.ipo_logo_url,
+        matchingIpo?.logo_url,
+        masterMatch?.logo_url
+      );
+
       return {
         ...app,
         buy_price: resolvedBuyPrice,
         quantity: resolvedQuantity,
         sell_price: app.sell_price,
+        ipo_logo_url: logoResolution.ipo_logo_url,
+        ...(logoResolution.ipo_logo_fallback_url
+          ? { ipo_logo_fallback_url: logoResolution.ipo_logo_fallback_url }
+          : {}),
       };
     });
 
@@ -785,8 +860,16 @@ function DBProviderInner({ children }: { children: React.ReactNode }) {
       await safeRunAsync(
         db,
         `UPDATE ipo_applications
+         SET status = 'Applied', updated_at = ?
+         WHERE status = 'Mandate Approved'`,
+        [nowIso],
+        'DBContext.reconcile.detachLegacyMandate'
+      );
+      await safeRunAsync(
+        db,
+        `UPDATE ipo_applications
          SET status = 'Not Allotted', updated_at = ?
-         WHERE status IN ('Applied', 'Mandate Approved', 'Allotted')
+         WHERE status IN ('Applied', 'Allotted')
            AND id IN (
              SELECT application_id FROM ipo_allotments
              WHERE UPPER(TRIM(allotment_status)) IN ('NOT_ALLOTTED', 'NOT ALLOTTED', 'REJECTED')
@@ -798,7 +881,7 @@ function DBProviderInner({ children }: { children: React.ReactNode }) {
         db,
         `UPDATE ipo_applications
          SET status = 'Allotted', updated_at = ?
-         WHERE status IN ('Applied', 'Mandate Approved', 'Not Allotted')
+         WHERE status IN ('Applied', 'Not Allotted')
            AND id IN (
              SELECT application_id FROM ipo_allotments
              WHERE UPPER(TRIM(allotment_status)) = 'ALLOTTED'
@@ -810,7 +893,7 @@ function DBProviderInner({ children }: { children: React.ReactNode }) {
         db,
         `UPDATE ipo_applications
          SET status = 'Partially Allotted', updated_at = ?
-         WHERE status IN ('Applied', 'Mandate Approved')
+         WHERE status = 'Applied'
            AND id IN (
              SELECT application_id FROM ipo_allotments
              WHERE UPPER(TRIM(allotment_status)) IN ('PARTIALLY_ALLOTTED', 'PARTIALLY ALLOTTED')
@@ -1321,7 +1404,7 @@ function DBProviderInner({ children }: { children: React.ReactNode }) {
           buy_price = excluded.buy_price, quantity = excluded.quantity, open_date = excluded.open_date,
           close_date = excluded.close_date, listing_date = excluded.listing_date, allotment_date = excluded.allotment_date,
           registrar = excluded.registrar, exchange = excluded.exchange, issue_type = excluded.issue_type,
-          logo_url = excluded.logo_url, updated_at = excluded.updated_at,
+          logo_url = COALESCE(NULLIF(excluded.logo_url, ''), ipo_listings.logo_url), updated_at = excluded.updated_at,
           owner_id = COALESCE(excluded.owner_id, ipo_listings.owner_id)`,
         [
           ipoListingData.id || ipoId,
@@ -1498,9 +1581,18 @@ function DBProviderInner({ children }: { children: React.ReactNode }) {
                 : (matchingIpo?.buy_price && matchingIpo.buy_price > 0)
                 ? matchingIpo.buy_price
                 : null;
+            const logoResolution = resolveApplicationLogoUrls(
+              app.ipo_logo_url,
+              matchingIpo?.logo_url,
+              ipoListingData?.logo_url
+            );
             return {
               ...app,
               buy_price: app.buy_price > 0 ? app.buy_price : (authoritativePrice || 0),
+              ipo_logo_url: logoResolution.ipo_logo_url,
+              ...(logoResolution.ipo_logo_fallback_url
+                ? { ipo_logo_fallback_url: logoResolution.ipo_logo_fallback_url }
+                : {}),
             };
           });
           const newIds = new Set(enrichedNewAppRows.map((r) => r.id));
@@ -1542,6 +1634,10 @@ function DBProviderInner({ children }: { children: React.ReactNode }) {
           console.warn('[addBulkApplications] Batch cloud sync failed:', syncErr);
         }
       })().catch(() => {});
+    }
+
+    if (currentUid) {
+      applicationSyncService.syncApplicationsFromDb(db, currentUid).catch(() => {});
     }
 
     return result;
@@ -1709,6 +1805,7 @@ function DBProviderInner({ children }: { children: React.ReactNode }) {
         } catch (err) {
           console.warn('[updateApplication] syncSingleDocUpsert failed:', err);
         }
+        applicationSyncService.syncApplicationsFromDb(db, currentUid).catch(() => {});
       }
     },
     [db]
@@ -1848,6 +1945,7 @@ function DBProviderInner({ children }: { children: React.ReactNode }) {
         } catch (err) {
           console.warn('[updateApplicationDetails] syncSingleDocUpsert failed:', err);
         }
+        applicationSyncService.syncApplicationsFromDb(db, currentUid).catch(() => {});
       }
     },
     [db]
@@ -1877,6 +1975,7 @@ function DBProviderInner({ children }: { children: React.ReactNode }) {
             updated_at: nowIso,
           }).catch(() => {});
         }
+        applicationSyncService.syncApplicationsFromDb(db, currentUid).catch(() => {});
       }
     },
     [db]
@@ -1900,6 +1999,7 @@ function DBProviderInner({ children }: { children: React.ReactNode }) {
         } catch (err) {
           console.warn('[deleteApplication] cloud sync failed:', err);
         }
+        applicationSyncService.syncApplicationsFromDb(db, currentUid).catch(() => {});
       }
     },
     [db]
@@ -2098,21 +2198,6 @@ function DBProviderInner({ children }: { children: React.ReactNode }) {
         );
       }
     }
-
-    // Trigger allotment notification (deduplicated & technical error safe)
-    try {
-      const { triggerAllotmentNotification } = require('@/services/notifications/notificationEngine');
-      const userObj = users.find((u) => u.id === params.user_id);
-      const ipoObj = ipos.find((i) => i.id === params.ipo_id);
-      await triggerAllotmentNotification(db, {
-        applicationId: params.application_id,
-        ipoId: params.ipo_id,
-        ipoName: ipoObj?.ipo_name || 'IPO',
-        userName: userObj?.name || 'Applicant',
-        allotmentStatus: params.allotment_status,
-        allottedShares: allottedShares,
-      });
-    } catch {}
 
     await refresh();
     const currentUid = authUser?.uid || authUser?.id || null;
@@ -2652,8 +2737,10 @@ function DBProviderInner({ children }: { children: React.ReactNode }) {
       const [existingUsersList, existingIposList, existingListingsList, existingAppsList, existingMasterList] = await Promise.all([
         safeGetAllAsync<{ id: string; pan_number: string; name: string }>(
           db,
-          'SELECT id, pan_number, name FROM users_table',
-          [],
+          currentUid
+            ? 'SELECT id, pan_number, name FROM users_table WHERE (owner_id = ? OR owner_id IS NULL OR owner_id = "")'
+            : 'SELECT id, pan_number, name FROM users_table WHERE (owner_id IS NULL OR owner_id = "")',
+          currentUid ? [currentUid] : [],
           'importCriticalData.prefetchUsers'
         ),
         safeGetAllAsync<{ id: string; ipo_name: string }>(
@@ -2763,11 +2850,11 @@ function DBProviderInner({ children }: { children: React.ReactNode }) {
             const archivedVal = u.archived ? 1 : 0;
             if (existing) {
               userIdMap.set(uId, existing.id);
-              if (u.archived !== undefined || restoredAvatarUrl) {
+              if (u.archived !== undefined || restoredAvatarUrl || currentUid) {
                 await safeRunAsync(
                   db,
-                  'UPDATE users_table SET archived = COALESCE(?, archived), avatar_url = CASE WHEN ? != "" THEN ? ELSE avatar_url END WHERE id = ?',
-                  [u.archived !== undefined ? archivedVal : null, restoredAvatarUrl, restoredAvatarUrl, existing.id],
+                  'UPDATE users_table SET archived = COALESCE(?, archived), avatar_url = CASE WHEN ? != "" THEN ? ELSE avatar_url END, owner_id = COALESCE(NULLIF(owner_id, ""), ?) WHERE id = ?',
+                  [u.archived !== undefined ? archivedVal : null, restoredAvatarUrl, restoredAvatarUrl, currentUid, existing.id],
                   'importCriticalData.updateUser'
                 );
               }
@@ -2777,7 +2864,7 @@ function DBProviderInner({ children }: { children: React.ReactNode }) {
               await safeRunAsync(
                 db,
                 'INSERT INTO users_table (id, name, pan_number, client_id, upi_id, broker, tpin, upi_app, bank_name, avatar_url, default_amount_blocked, archived, owner_id, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
-                [newId, name, pan, u.client_id || '', u.upi_id || '', u.broker || '', u.tpin || '', u.upi_app || '', u.bank_name || '', restoredAvatarUrl, defaultAmount, archivedVal, authUser?.uid || null, now, now],
+                [newId, name, pan, u.client_id || '', u.upi_id || '', u.broker || '', u.tpin || '', u.upi_app || '', u.bank_name || '', restoredAvatarUrl, defaultAmount, archivedVal, currentUid, now, now],
                 'importCriticalData.insertUser'
               );
               const userObj = { id: newId, pan_number: pan, name };
@@ -2899,7 +2986,7 @@ function DBProviderInner({ children }: { children: React.ReactNode }) {
                   ipo.allotment_date || '',
                   ipo.gmp_percent || 0,
                   ipo.gmp_value || 0,
-                  authUser?.uid || null,
+                  currentUid,
                   now,
                   now,
                 ],
@@ -3047,7 +3134,7 @@ function DBProviderInner({ children }: { children: React.ReactNode }) {
                 await safeRunAsync(
                   db,
                   'INSERT OR IGNORE INTO users_table (id, name, pan_number, owner_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
-                  [targetUserId, fallbackUserName, '', authUser?.uid || null, now, now],
+                  [targetUserId, fallbackUserName, '', currentUid, now, now],
                   'importCriticalData.autoCreateUser'
                 );
                 existingUsersById.set(targetUserId, { id: targetUserId, pan_number: '', name: fallbackUserName });
@@ -3082,12 +3169,13 @@ function DBProviderInner({ children }: { children: React.ReactNode }) {
             const isFavVal = app.is_favorite ? 1 : 0;
             const targetSharesCount = app.shares_count ?? (app as any).quantity ?? null;
 
+            const normalizedStatus = normalizeImportedAppStatus(app.status);
             const appCategory = (app as any).category || 'RETAIL';
             // Only match by exact app.id when present to avoid collapsing distinct applications!
             let existing = (app.id && !usedAppIds.has(app.id) && existingAppsById.get(app.id)) || null;
 
             if (!existing && !app.id) {
-              const candKey = `${targetUserId}_${targetIpoId}_${appCategory}_${app.status}`;
+              const candKey = `${targetUserId}_${targetIpoId}_${appCategory}_${normalizedStatus || app.status}`;
               const candidate = existingAppsByCandidateKey.get(candKey);
               if (candidate && !usedAppIds.has(candidate.id)) {
                 existing = candidate;
@@ -3128,12 +3216,13 @@ function DBProviderInner({ children }: { children: React.ReactNode }) {
                   broker_account_id = CASE WHEN ? IS NOT NULL AND ? != "" THEN ? ELSE broker_account_id END,
                   sync_status = 'SYNCED',
                   last_synced_at = ?,
+                  owner_id = COALESCE(NULLIF(owner_id, ''), ?),
                   updated_at = ?,
                   deleted_at = NULL
                 WHERE id = ?`,
                 [
                   appCategory,
-                  app.status || null,
+                  normalizedStatus,
                   targetSharesCount,
                   targetSharesCount,
                   app.sell_price !== undefined ? app.sell_price : null,
@@ -3154,6 +3243,7 @@ function DBProviderInner({ children }: { children: React.ReactNode }) {
                   (app as any).broker_account_id || (app as any).brokerAccountId || '',
                   (app as any).broker_account_id || (app as any).brokerAccountId || null,
                   now,
+                  currentUid,
                   app.updated_at || now,
                   existing.id,
                 ],
@@ -3170,7 +3260,7 @@ function DBProviderInner({ children }: { children: React.ReactNode }) {
                   targetUserId,
                   targetIpoId,
                   appCategory,
-                  app.status || 'Applied',
+                  normalizedStatus || 'Applied',
                   targetSharesCount,
                   app.sell_price ?? null,
                   app.sale_date ?? null,
@@ -3181,7 +3271,7 @@ function DBProviderInner({ children }: { children: React.ReactNode }) {
                   app.upi_app || '',
                   (app as any).broker_account_id || (app as any).brokerAccountId || null,
                   now,
-                  authUser?.uid || null,
+                  currentUid,
                   app.created_at || now,
                   app.updated_at || now,
                 ],
@@ -3215,20 +3305,20 @@ function DBProviderInner({ children }: { children: React.ReactNode }) {
 
       return { users: userCount, ipos: ipoCount, applications: appCount };
     },
-    [db, authUser?.uid, refreshCritical, isDev]
+    [db, refreshCritical, isDev]
   );
 
   const importSecondaryData = useCallback(
     async (
       data: SecondaryUserData,
-      options?: { suppressLegacySync?: boolean; skipRefresh?: boolean }
+      options?: { suppressLegacySync?: boolean; skipRefresh?: boolean; ownerUid?: string }
     ): Promise<ImportResult> => {
       let bankImported = 0;
       let allotmentCount = 0;
       const now = new Date().toISOString();
       const startTime = Date.now();
 
-      const currentUid = authUser?.uid || null;
+      const currentUid = options?.ownerUid || authUserRef.current?.uid || expectedUidRef.current || null;
       const [existingBanksList, existingAppsList, existingAllotmentsList] = await Promise.all([
         safeGetAllAsync<BankAccount>(
           db,
@@ -3240,8 +3330,10 @@ function DBProviderInner({ children }: { children: React.ReactNode }) {
         ),
         safeGetAllAsync<{ id: string }>(
           db,
-          'SELECT id FROM ipo_applications',
-          [],
+          currentUid
+            ? 'SELECT id FROM ipo_applications WHERE (owner_id = ? OR owner_id IS NULL OR owner_id = "")'
+            : 'SELECT id FROM ipo_applications WHERE (owner_id IS NULL OR owner_id = "")',
+          currentUid ? [currentUid] : [],
           'importSecondaryData.prefetchApps'
         ),
         safeGetAllAsync<{ id: string; application_id: string }>(
@@ -3314,7 +3406,7 @@ function DBProviderInner({ children }: { children: React.ReactNode }) {
               const newBalance = bank.balance !== undefined && bank.balance !== null ? bank.balance : existing.balance;
               const incomingUpi = (bank.upi_app && typeof bank.upi_app === 'string') ? bank.upi_app.trim() : '';
               const newUpiApp = incomingUpi || (existing.upi_app || '');
-              const newOwnerId = authUser?.uid || existing.owner_id || null;
+              const newOwnerId = currentUid || existing.owner_id || null;
 
               await safeRunAsync(
                 db,
@@ -3345,7 +3437,7 @@ function DBProviderInner({ children }: { children: React.ReactNode }) {
               await safeRunAsync(
                 db,
                 'INSERT INTO bank_accounts (id, bank_name, balance, upi_app, owner_id, created_at, updated_at) VALUES (?,?,?,?,?,?,?)',
-                [id, bankName, balance, upiApp, authUser?.uid || null, bank.created_at || now, bank.updated_at || now],
+                [id, bankName, balance, upiApp, currentUid, bank.created_at || now, bank.updated_at || now],
                 'importSecondaryData.insertBank'
               );
               const createdObj: BankAccount = {
@@ -3353,7 +3445,7 @@ function DBProviderInner({ children }: { children: React.ReactNode }) {
                 bank_name: bankName,
                 balance,
                 upi_app: upiApp,
-                owner_id: authUser?.uid || undefined,
+                owner_id: currentUid || undefined,
                 created_at: bank.created_at || now,
                 updated_at: bank.updated_at || now,
               };
@@ -3439,7 +3531,7 @@ function DBProviderInner({ children }: { children: React.ReactNode }) {
             db,
             `UPDATE ipo_applications
              SET status = 'Not Allotted', updated_at = ?
-             WHERE status IN ('Applied', 'Mandate Approved')
+             WHERE status = 'Applied'
                AND id IN (
                  SELECT application_id FROM ipo_allotments
                  WHERE UPPER(TRIM(allotment_status)) IN ('NOT_ALLOTTED', 'NOT ALLOTTED', 'REJECTED')
@@ -3451,7 +3543,7 @@ function DBProviderInner({ children }: { children: React.ReactNode }) {
             db,
             `UPDATE ipo_applications
              SET status = 'Allotted', updated_at = ?
-             WHERE status IN ('Applied', 'Mandate Approved')
+             WHERE status = 'Applied'
                AND id IN (
                  SELECT application_id FROM ipo_allotments
                  WHERE UPPER(TRIM(allotment_status)) = 'ALLOTTED'
@@ -3463,7 +3555,7 @@ function DBProviderInner({ children }: { children: React.ReactNode }) {
             db,
             `UPDATE ipo_applications
              SET status = 'Partially Allotted', updated_at = ?
-             WHERE status IN ('Applied', 'Mandate Approved')
+             WHERE status = 'Applied'
                AND id IN (
                  SELECT application_id FROM ipo_allotments
                  WHERE UPPER(TRIM(allotment_status)) IN ('PARTIALLY_ALLOTTED', 'PARTIALLY ALLOTTED')
@@ -3487,14 +3579,15 @@ function DBProviderInner({ children }: { children: React.ReactNode }) {
 
       return { users: 0, ipos: 0, applications: 0, banks: bankImported, allotments: allotmentCount };
     },
-    [db, authUser?.uid, refreshSecondary, isDev]
+    [db, refreshSecondary, isDev]
   );
 
   const importJSON = async (
     input: string | IPOVaultExportData,
-    options?: { suppressLegacySync?: boolean; skipRefresh?: boolean }
+    options?: { suppressLegacySync?: boolean; skipRefresh?: boolean; ownerUid?: string }
   ): Promise<ImportResult> => {
     const data = (typeof input === 'string' ? JSON.parse(input) : input) as IPOVaultExportData;
+    const targetOwnerUid = options?.ownerUid || authUserRef.current?.uid || expectedUidRef.current || undefined;
     const criticalRes = await importCriticalData(
       {
         users: data.users || [],
@@ -3502,7 +3595,7 @@ function DBProviderInner({ children }: { children: React.ReactNode }) {
         master_ipos: data.master_ipos || (data as any).ipo_master || [],
         applications: data.applications || [],
       },
-      { suppressLegacySync: options?.suppressLegacySync, skipRefresh: true }
+      { suppressLegacySync: options?.suppressLegacySync, skipRefresh: true, ownerUid: targetOwnerUid }
     );
 
     const secondaryRes = await importSecondaryData(
@@ -3510,18 +3603,18 @@ function DBProviderInner({ children }: { children: React.ReactNode }) {
         banks: data.banks || [],
         allotments: data.allotments || (data as any).ipo_allotments || [],
       },
-      { suppressLegacySync: options?.suppressLegacySync, skipRefresh: true }
+      { suppressLegacySync: options?.suppressLegacySync, skipRefresh: true, ownerUid: targetOwnerUid }
     );
 
     if (!options?.skipRefresh) {
       await refresh();
     }
 
-    if (authUser?.uid && !options?.suppressLegacySync) {
+    if (targetOwnerUid && !options?.suppressLegacySync) {
       try {
         const fullJson = await exportJSON();
         const fullData = JSON.parse(fullJson);
-        await syncUserDataToFirestore(authUser.uid, fullData);
+        await syncUserDataToFirestore(targetOwnerUid, fullData);
         if (isDev) console.log('[DBContext.importJSON] Successfully synced imported data to Cloud Firestore.');
       } catch (err) {
         if (isDev) console.warn('[DBContext.importJSON] Firestore sync after import warning:', err);
@@ -3962,7 +4055,7 @@ function DBProviderInner({ children }: { children: React.ReactNode }) {
             updated_at = ?
           WHERE id = ?`,
           [
-            app.status || null,
+            normalizeImportedAppStatus(app.status),
             targetQty,
             targetQty,
             app.sellPrice !== undefined ? app.sellPrice : null,
@@ -3993,7 +4086,7 @@ function DBProviderInner({ children }: { children: React.ReactNode }) {
             newId,
             userId,
             ipoId,
-            app.status || 'Applied',
+            normalizeImportedAppStatus(app.status) || 'Applied',
             targetQty,
             app.sellPrice ?? null,
             app.saleDate ?? null,
@@ -4158,6 +4251,7 @@ function DBProviderInner({ children }: { children: React.ReactNode }) {
         const syncPrefs = await getCloudSyncPreferences(targetUid);
         if (!syncPrefs.cloudSyncEnabled) {
           await refreshRef.current().catch(() => {});
+          applicationSyncService.syncApplicationsFromDb(db, targetUid).catch(() => {});
           setCloudSyncStatus('idle');
           setCloudSyncError(null);
           stage1Tracker.resolve(true);
@@ -4187,12 +4281,20 @@ function DBProviderInner({ children }: { children: React.ReactNode }) {
           },
           onSecondaryDataReady: async (secondaryData) => {
             if (!isTargetSessionActive()) return;
-            await importSecondaryData(secondaryData, { suppressLegacySync: true, skipRefresh: true });
+            await importSecondaryData(secondaryData, {
+              suppressLegacySync: true,
+              skipRefresh: true,
+              ownerUid: targetUid,
+            });
             await refreshSecondaryRef.current();
           },
           importJSONFallback: async (data) => {
             if (!isTargetSessionActive()) return;
-            await importJSON(data, { suppressLegacySync: true, skipRefresh: true });
+            await importJSON(data, {
+              suppressLegacySync: true,
+              skipRefresh: true,
+              ownerUid: targetUid,
+            });
             await refreshRef.current();
             stage1Tracker.resolve(true);
           },
@@ -4206,9 +4308,13 @@ function DBProviderInner({ children }: { children: React.ReactNode }) {
         }
 
         if (deltaRes.success) {
+          if (deltaRes.upToDate) {
+            await refreshRef.current().catch(() => {});
+          }
           syncedUidRef.current = targetUid;
           setCloudSyncStatus('success');
           setCloudSyncError(null);
+          applicationSyncService.syncApplicationsFromDb(db, targetUid).catch(() => {});
           stage1Tracker.resolve(true);
           if (isDev) console.log(`[DBContext] Automatic cloud sync completed successfully for ${targetUid}`);
           return true;
@@ -4299,6 +4405,7 @@ function DBProviderInner({ children }: { children: React.ReactNode }) {
       syncedUidRef.current = null;
       expectedUidRef.current = null;
       stage1SyncPromiseRef.current = null;
+      applicationSyncService.clearSnapshotCache();
       setCloudSyncStatus('idle');
       setCloudSyncError(null);
       return;
@@ -4316,6 +4423,20 @@ function DBProviderInner({ children }: { children: React.ReactNode }) {
 
     performAutomaticCloudSync(currentUid);
   }, [authUser?.uid, isLoading, performAutomaticCloudSync]);
+
+  // Refresh critical IPO/application state when backend IPO master catalog receives new/updated records (e.g. logos)
+  useEffect(() => {
+    const unsubscribe = backendSyncEmitter.subscribe((event) => {
+      if (event === 'master_catalog' && isDatabaseOpen(db)) {
+        refreshCritical().catch(() => {});
+        const currentUid = authUserRef.current?.uid || authUserRef.current?.id || null;
+        if (currentUid) {
+          applicationSyncService.syncApplicationsFromDb(db, currentUid).catch(() => {});
+        }
+      }
+    });
+    return unsubscribe;
+  }, [db, refreshCritical]);
 
   const contextValue = React.useMemo<DBContextType>(
     () => ({

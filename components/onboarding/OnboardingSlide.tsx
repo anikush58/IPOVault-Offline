@@ -1,11 +1,12 @@
-import React from 'react';
-import { StyleSheet, View, useWindowDimensions } from 'react-native';
+import React, { useState } from 'react';
+import { Image, ImageSourcePropType, StyleSheet, View, useWindowDimensions } from 'react-native';
 import Animated, {
   useAnimatedStyle,
   interpolate,
   Extrapolation,
   SharedValue,
 } from 'react-native-reanimated';
+import { LinearGradient } from 'expo-linear-gradient';
 import { OnboardingSlideData } from '@/constants/onboarding';
 
 interface OnboardingSlideProps {
@@ -14,9 +15,12 @@ interface OnboardingSlideProps {
   scrollX: SharedValue<number>;
   textColor: string;
   subtitleColor: string;
+  heroImage?: ImageSourcePropType;
   windowWidth?: number;
   windowHeight?: number;
 }
+
+const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 
 export function OnboardingSlide({
   slide,
@@ -24,6 +28,7 @@ export function OnboardingSlide({
   scrollX,
   textColor,
   subtitleColor,
+  heroImage,
   windowWidth: propWidth,
   windowHeight: propHeight,
 }: OnboardingSlideProps) {
@@ -32,6 +37,13 @@ export function OnboardingSlide({
   const screenHeight = propHeight && propHeight > 0 ? propHeight : hookHeight;
   const isSmallScreen = screenHeight < 720;
   const isNarrow = screenWidth < 360;
+  const [slotHeight, setSlotHeight] = useState<number | null>(null);
+
+  const maxHeroW = Math.round(clamp(screenWidth * 0.94, 240, 420));
+  const maxHeroH = Math.round(clamp(screenHeight * 0.405, 185, 390));
+  const availableHeroH = slotHeight != null ? Math.min(maxHeroH, Math.max(120, slotHeight - 4)) : maxHeroH;
+  const heroWidth = Math.min(maxHeroW, Math.round(availableHeroH * (480 / 460)));
+  const heroHeight = Math.round(heroWidth * (460 / 480));
 
   const dissolveAnimStyle = useAnimatedStyle(() => {
     const opacity = interpolate(
@@ -46,11 +58,50 @@ export function OnboardingSlide({
   });
 
   return (
-    <View style={[styles.slideContainer, { width: screenWidth }]}>
-      {/* Spacer to balance the top fixed branding logo area */}
-      <View style={styles.spacer} />
+    <View style={[styles.slideContainer, { width: screenWidth, paddingBottom: isSmallScreen ? 20 : 34 }]}>
+      {/* Compact slide illustration blended seamlessly into the white background */}
+      <View
+        style={styles.illustrationSlot}
+        onLayout={(e) => {
+          const nextH = Math.round(e.nativeEvent.layout.height);
+          if (nextH > 0 && nextH !== slotHeight) {
+            setSlotHeight(nextH);
+          }
+        }}
+      >
+        {heroImage ? (
+          <Animated.View
+            style={[
+              styles.heroFrame,
+              {
+                width: heroWidth,
+                height: heroHeight,
+              },
+              dissolveAnimStyle,
+            ]}
+          >
+            <Image source={heroImage} style={styles.heroImage} resizeMode="contain" />
+            <LinearGradient
+              colors={['#FFFFFF', 'rgba(255,255,255,0)', 'rgba(255,255,255,0)', '#FFFFFF']}
+              locations={[0, 0.16, 0.84, 1]}
+              start={{ x: 0.5, y: 0 }}
+              end={{ x: 0.5, y: 1 }}
+              style={StyleSheet.absoluteFillObject}
+              pointerEvents="none"
+            />
+            <LinearGradient
+              colors={['#FFFFFF', 'rgba(255,255,255,0)', 'rgba(255,255,255,0)', '#FFFFFF']}
+              locations={[0, 0.16, 0.84, 1]}
+              start={{ x: 0, y: 0.5 }}
+              end={{ x: 1, y: 0.5 }}
+              style={StyleSheet.absoluteFillObject}
+              pointerEvents="none"
+            />
+          </Animated.View>
+        ) : null}
+      </View>
 
-      {/* Typography Section with Pure Cross-Dissolve Animation shifted 10px downward */}
+      {/* Typography Section neatly separated below illustration */}
       <Animated.View style={[styles.textContainer, dissolveAnimStyle]}>
         <Animated.Text
           style={[
@@ -96,13 +147,29 @@ const styles = StyleSheet.create({
     paddingHorizontal: 24,
     paddingBottom: 16,
   },
-  spacer: {
+  illustrationSlot: {
     flex: 1,
+    minHeight: 0,
+    width: '100%',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 2,
+  },
+  heroFrame: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#FFFFFF',
+  },
+  heroImage: {
+    width: '100%',
+    height: '100%',
   },
   textContainer: {
+    flexShrink: 0,
     width: '100%',
     alignItems: 'center',
     paddingHorizontal: 16,
+    paddingTop: 4,
   },
   title: {
     fontSize: 26,

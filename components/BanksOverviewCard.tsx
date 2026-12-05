@@ -1,7 +1,6 @@
 import React, { useMemo } from 'react';
 import { StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import Svg, { Circle, G } from 'react-native-svg';
-import { Icon } from '@/components/ui/Icon';
 import { useColors } from '@/hooks/useColors';
 import { useTheme } from '@/context/ThemeContext';
 import { formatCurrency } from '@/utils/formatters';
@@ -86,12 +85,9 @@ export function BanksOverviewCard({
       <View style={styles.headerRow}>
         <Text style={[styles.cardTitle, { color: colors.foreground }]}>CAPITAL OVERVIEW</Text>
         {accountsCount !== undefined ? (
-          <View style={[styles.badgePill, { borderWidth: 0, backgroundColor: isDark ? '#334155' : '#64748B' }]}>
-            <Icon name="credit-card" size={11} color="#FFFFFF" />
-            <Text style={[styles.badgePillText, { color: '#FFFFFF' }]}>
-              {accountsCount} {accountsCount === 1 ? 'Account' : 'Accounts'}
-            </Text>
-          </View>
+          <Text style={[styles.accountsMeta, { color: colors.mutedForeground }]}>
+            {accountsCount} {accountsCount === 1 ? 'account' : 'accounts'}
+          </Text>
         ) : null}
       </View>
 
@@ -153,21 +149,23 @@ export function BanksOverviewCard({
             </View>
           </View>
 
-          {/* Blocked */}
-          <View style={styles.legendRow}>
-            <View style={styles.legendLeft}>
-              <View style={[styles.legendDot, { backgroundColor: colors.negative }]} />
-              <Text style={[styles.legendLabel, { color: colors.foreground }]} numberOfLines={1}>Blocked</Text>
+          {/* Blocked (only when funds are actually blocked) */}
+          {totalBlocked > 0 && (
+            <View style={styles.legendRow}>
+              <View style={styles.legendLeft}>
+                <View style={[styles.legendDot, { backgroundColor: colors.negative }]} />
+                <Text style={[styles.legendLabel, { color: colors.foreground }]} numberOfLines={1}>Blocked</Text>
+              </View>
+              <View style={styles.legendRight}>
+                <Text style={[styles.legendCount, { color: colors.negative }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>
+                  {formatCurrency(totalBlocked)}
+                </Text>
+                <Text style={[styles.legendPct, { color: colors.negative }]} numberOfLines={1}>
+                  ({blockedPct}%)
+                </Text>
+              </View>
             </View>
-            <View style={styles.legendRight}>
-              <Text style={[styles.legendCount, { color: totalBlocked > 0 ? colors.negative : colors.mutedForeground }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>
-                {totalBlocked > 0 ? formatCurrency(totalBlocked) : '—'}
-              </Text>
-              <Text style={[styles.legendPct, { color: totalBlocked > 0 ? colors.negative : colors.mutedForeground }]} numberOfLines={1}>
-                ({blockedPct}%)
-              </Text>
-            </View>
-          </View>
+          )}
 
           {/* Free Slots */}
           <View style={styles.legendRow}>
@@ -208,17 +206,8 @@ const styles = StyleSheet.create({
     letterSpacing: 0.6,
     textTransform: 'uppercase',
   },
-  badgePill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 5,
-    borderWidth: 1,
-  },
-  badgePillText: {
-    fontSize: 11.5,
+  accountsMeta: {
+    fontSize: 12,
     fontFamily: 'GoogleSansFlex_500Medium',
   },
 

@@ -549,7 +549,7 @@ async function runTests() {
         ipo_id: 'ipo-77',
         bank_name: 'Bank of Baroda',
         upi_app: 'BHIM',
-        status: 'Mandate Approved',
+        status: 'Applied',
         deleted_at: null,
       },
     ];

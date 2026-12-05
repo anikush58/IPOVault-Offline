@@ -3,6 +3,8 @@ import { Image, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import { useColors } from '@/hooks/useColors';
 import { useColorScheme } from '@/hooks/use-color-scheme';
+import { useResponsiveDimensions } from '@/hooks/useResponsiveDimensions';
+import { getIpoCardLogoMetrics } from '@/utils/responsive';
 import { IPOMasterRecord } from '@/services/ipo/types';
 import { formatCurrency, getResolvedLogoUrl } from '@/utils/formatters';
 
@@ -16,6 +18,8 @@ export const CompareCard = React.memo(function CompareCard({ ipo, onRemove, widt
   const colors = useColors();
   const colorScheme = useColorScheme();
   const isDark = colorScheme === 'dark';
+  const { card } = useResponsiveDimensions();
+  const logoMetrics = getIpoCardLogoMetrics(card.logoSize);
   const [logoError, setLogoError] = React.useState(false);
 
   const priceText = React.useMemo(() => {
@@ -42,7 +46,18 @@ export const CompareCard = React.memo(function CompareCard({ ipo, onRemove, widt
         <Feather name="x" size={14} color={colors.mutedForeground} />
       </TouchableOpacity>
 
-      <View style={[styles.logoWrap, { borderColor: isDark ? '#334155' : '#E2E8F0', backgroundColor: '#FFFFFF' }]}>
+      <View
+        style={[
+          styles.logoWrap,
+          {
+            width: logoMetrics.size,
+            height: logoMetrics.size,
+            borderRadius: logoMetrics.radius,
+            borderColor: isDark ? '#334155' : '#E2E8F0',
+            backgroundColor: '#FFFFFF',
+          },
+        ]}
+      >
         {ipo.logo_url && !logoError ? (
           <Image
             source={{ uri: getResolvedLogoUrl(ipo.logo_url) || ipo.logo_url }}
@@ -52,7 +67,7 @@ export const CompareCard = React.memo(function CompareCard({ ipo, onRemove, widt
           />
         ) : (
           <View style={[styles.avatar, { backgroundColor: colors.primary + '16' }]}>
-            <Text style={[styles.avatarText, { color: colors.primary }]}>{initials}</Text>
+            <Text style={[styles.avatarText, { color: colors.primary, fontSize: logoMetrics.avatarFontSize }]}>{initials}</Text>
           </View>
         )}
       </View>
@@ -109,8 +124,6 @@ const styles = StyleSheet.create({
   },
   logo: {
     ...StyleSheet.absoluteFillObject,
-    width: 36,
-    height: 36,
     resizeMode: 'contain',
   },
   avatar: {

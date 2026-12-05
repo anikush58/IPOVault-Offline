@@ -79,8 +79,6 @@ export const AddUserModal = React.memo(function AddUserModal({ visible, user, on
 
   const [name, setName] = useState('');
   const [pan, setPan] = useState('');
-  const [clientId, setClientId] = useState('');
-  const [upiId, setUpiId] = useState('');
   const [tpin, setTpin] = useState('');
   const [broker, setBroker] = useState('');
   const [avatarUrl, setAvatarUrl] = useState('');
@@ -94,8 +92,6 @@ export const AddUserModal = React.memo(function AddUserModal({ visible, user, on
     if (visible) {
       setName(user?.name ?? '');
       setPan(user?.pan_number ?? '');
-      setClientId(user?.client_id ?? '');
-      setUpiId(user?.upi_id ?? '');
       setTpin(user?.tpin ?? '');
       setBroker(user?.broker ?? '');
       setAvatarUrl(isCustomAvatarUrl(user?.avatar_url) ? (user?.avatar_url ?? '') : '');
@@ -192,12 +188,6 @@ export const AddUserModal = React.memo(function AddUserModal({ visible, user, on
       }
     }
 
-    const trimmedUpi = upiId.trim().toLowerCase();
-    if (trimmedUpi.length > 0 && !trimmedUpi.includes('@')) {
-      showError('Invalid UPI ID', 'Please enter a valid UPI ID format (e.g. name@okhdfcbank).');
-      return;
-    }
-
     isSavingRef.current = true;
     setSaving(true);
     try {
@@ -206,8 +196,8 @@ export const AddUserModal = React.memo(function AddUserModal({ visible, user, on
       const data = {
         name: trimmedName,
         pan_number: trimmedPan,
-        client_id: clientId.trim(),
-        upi_id: trimmedUpi,
+        client_id: user?.client_id ?? '',
+        upi_id: user?.upi_id ?? '',
         tpin: tpin.trim(),
         broker: broker.trim(),
         upi_app: user?.upi_app ?? '',
@@ -370,52 +360,6 @@ export const AddUserModal = React.memo(function AddUserModal({ visible, user, on
                   placeholderTextColor={colors.mutedForeground}
                   autoCapitalize="characters"
                   maxLength={10}
-                />
-              </View>
-
-              {/* Client ID / Demat */}
-              <View style={styles.fieldGroup}>
-                <Text style={[styles.fieldLabel, { color: colors.mutedForeground }]}>
-                  Client ID / Demat Account
-                </Text>
-                <TextInput
-                  style={[
-                    styles.input,
-                    styles.monoInput,
-                    {
-                      borderColor: colors.border,
-                      backgroundColor: colors.surface,
-                      color: colors.foreground,
-                    },
-                  ]}
-                  value={clientId}
-                  onChangeText={setClientId}
-                  placeholder="e.g. 1208180111845464"
-                  placeholderTextColor={colors.mutedForeground}
-                  autoCapitalize="none"
-                />
-              </View>
-
-              {/* UPI ID */}
-              <View style={styles.fieldGroup}>
-                <Text style={[styles.fieldLabel, { color: colors.mutedForeground }]}>
-                  UPI ID (For ASBA Mandate)
-                </Text>
-                <TextInput
-                  style={[
-                    styles.input,
-                    {
-                      borderColor: colors.border,
-                      backgroundColor: colors.surface,
-                      color: colors.foreground,
-                    },
-                  ]}
-                  value={upiId}
-                  onChangeText={(v) => setUpiId(v.toLowerCase())}
-                  placeholder="e.g. name@okhdfcbank"
-                  placeholderTextColor={colors.mutedForeground}
-                  autoCapitalize="none"
-                  keyboardType="email-address"
                 />
               </View>
 

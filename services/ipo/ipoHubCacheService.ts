@@ -18,6 +18,7 @@ import {
   BackendIpoListFilter,
 } from './BackendIpoApiService';
 import { safeAsyncStorage } from '../../utils/safeAsyncStorage';
+import { backendSyncEmitter } from './BackendSyncEmitter';
 
 export const MARKET_HOURS_REFRESH_TTL_MS = 3 * 60 * 1000;
 export const OFF_HOURS_REFRESH_TTL_MS = 15 * 60 * 1000;
@@ -196,8 +197,9 @@ export async function getCachedBackendIpos(
       CASE
         WHEN UPPER(COALESCE(NULLIF(lifecycle_status, 'Unknown'), status, '')) IN ('OPEN', 'ACTIVE', 'LIVE', 'CLOSING_TODAY') THEN 1
         WHEN UPPER(COALESCE(NULLIF(lifecycle_status, 'Unknown'), status, '')) = 'UPCOMING' THEN 2
-        WHEN UPPER(COALESCE(NULLIF(lifecycle_status, 'Unknown'), status, '')) IN ('CLOSED', 'ALLOTMENT_OUT', 'ALLOTTED') THEN 3
-        ELSE 4
+        WHEN UPPER(COALESCE(NULLIF(lifecycle_status, 'Unknown'), status, '')) IN ('ALLOTMENT_COMPLETED', 'ALLOTMENT_OUT', 'ALLOTTED', 'ALLOTTED_AVAILABLE') THEN 3
+        WHEN UPPER(COALESCE(NULLIF(lifecycle_status, 'Unknown'), status, '')) IN ('CLOSED', 'ALLOTMENT_PENDING', 'ALLOTTED_PENDING', 'ALLOTMENT_AWAITED', 'ALLOTMENT_AWAITING') THEN 4
+        ELSE 5
       END,
       CASE
         WHEN open_date IS NULL OR open_date = '' OR UPPER(open_date) IN ('TBA', 'N/A') THEN 1
@@ -258,7 +260,7 @@ export function mapBackendIpoToRecord(item: BackendIpo): Partial<IPOMasterRecord
     lead_manager: (item as any).lead_manager || (item as any).leadManager || '',
     status: item.status || 'UPCOMING',
     lifecycle_status: item.status || 'UPCOMING',
-    logo_url: item.company?.logoUrl || item.logoUrl || '',
+    logo_url: item.company?.logoUrl || item.logoUrl || (item as any).logo_url || '',
     sector: item.company?.sector || '',
     description: item.company?.aboutDescription || '',
     website: item.company?.website || '',
@@ -721,6 +723,7 @@ export interface IpoHubSyncOptions {
   apiService?: Pick<BackendIpoApiService, 'listBackendIposConditional'>;
   filter?: BackendIpoListFilter;
   force?: boolean;
+  fullCatalog?: boolean;
   nowMs?: number;
   onFirstPageReady?: (items: BackendIpo[]) => void;
 }
@@ -736,7 +739,40 @@ export interface IpoHubSyncResult {
   items: BackendIpo[];
 }
 
+const CATALOG_SERVER_TOTAL_KEY = 'ipo_catalog_server_total';
 let isBackfillingFullCatalog = false;
+
+function scheduleBackgroundCatalogBackfill(
+  db: SQLiteDatabase,
+  api: Pick<BackendIpoApiService, 'listBackendIposConditional'>,
+  filter: BackendIpoListFilter | undefined,
+): void {
+  if (isBackfillingFullCatalog) return;
+  isBackfillingFullCatalog = true;
+  api
+    .listBackendIposConditional(filter)
+    .then(async (fullRes) => {
+      if (typeof fullRes.totalCount === 'number' && fullRes.totalCount > 0) {
+        safeAsyncStorage
+          .setItem(CATALOG_SERVER_TOTAL_KEY, String(fullRes.totalCount))
+          .catch(() => {});
+      }
+      if (!fullRes.notModified && fullRes.items.length > 0 && isDatabaseOpen(db)) {
+        const fullReconcile = await reconcileBackendIposWithCache(db, fullRes.items, {
+          pruneStaleServerRows: true,
+        });
+        if (fullReconcile?.hasChanges) {
+          backendSyncEmitter.notifyChange('master_catalog');
+        }
+        return fullReconcile;
+      }
+      return null;
+    })
+    .catch(() => {})
+    .finally(() => {
+      isBackfillingFullCatalog = false;
+    });
+}
 
 /**
  * Executes a local-first stale-while-revalidate conditional ETag refresh for IPO Hub:
@@ -748,7 +784,7 @@ let isBackfillingFullCatalog = false;
 export async function syncIpoHubCatalog(
   options: IpoHubSyncOptions,
 ): Promise<IpoHubSyncResult> {
-  const { db, filter, force = false, onFirstPageReady } = options;
+  const { db, filter, force = false, fullCatalog = false, onFirstPageReady } = options;
   const nowMs = options.nowMs ?? Date.now();
   const api = options.apiService ?? backendIpoApiService;
   const cacheKey = buildIpoHubCacheKey(ENDPOINTS.IPOS, filter);
@@ -781,26 +817,44 @@ export async function syncIpoHubCatalog(
       !filter.page);
 
   let cachedServerCount = 0;
+  let lastKnownServerTotal: number | null = null;
   if (isUnfilteredCatalog && db && isDatabaseOpen(db)) {
     try {
-      const countRow = await safeGetFirstAsync<{ cnt: number }>(
-        db,
-        `SELECT COUNT(*) AS cnt FROM ipo_master WHERE deleted_at IS NULL AND (source_type = 'SERVER' OR source_type IS NULL OR source_type = '')`,
-        [],
-        'ipoHubCacheService.syncIpoHubCatalog.countCached',
-      );
+      const [countRow, totalStr] = await Promise.all([
+        safeGetFirstAsync<{ cnt: number }>(
+          db,
+          `SELECT COUNT(*) AS cnt FROM ipo_master WHERE deleted_at IS NULL AND (source_type = 'SERVER' OR source_type IS NULL OR source_type = '')`,
+          [],
+          'ipoHubCacheService.syncIpoHubCatalog.countCached',
+        ),
+        safeAsyncStorage.getItem(CATALOG_SERVER_TOTAL_KEY),
+      ]);
       cachedServerCount = Number(countRow?.cnt || 0);
+      const parsedTotal = totalStr ? Number(totalStr) : NaN;
+      if (Number.isFinite(parsedTotal) && parsedTotal > 0) {
+        lastKnownServerTotal = parsedTotal;
+      }
     } catch {
       cachedServerCount = 0;
+      lastKnownServerTotal = null;
     }
   }
 
-  // When historical pages (> 100 server rows) are already cached locally, refresh Page 1 only
-  // (active + latest listed IPOs) so manual/SWR refresh completes in ~1s instead of re-fetching 10+ historical pages.
-  const usePage1FastRefresh = isUnfilteredCatalog && cachedServerCount > 100;
+  const isLocalCatalogIncomplete =
+    lastKnownServerTotal !== null && cachedServerCount + 5 < lastKnownServerTotal;
 
+  // When full historical catalog is already cached locally (> 100 server rows), refresh Page 1 only
+  // (active + latest listed IPOs) unless caller explicitly requested `fullCatalog: true`.
+  const usePage1FastRefresh =
+    isUnfilteredCatalog &&
+    !fullCatalog &&
+    cachedServerCount > 100 &&
+    !isLocalCatalogIncomplete;
+
+  // Bypass If-None-Match when pulling a full catalog backfill so Page 1 returning 304
+  // does not abort pagination of historical Page 2+ IPOs.
   const conditional = await api.listBackendIposConditional(filter, {
-    etag: meta?.etag ?? null,
+    etag: fullCatalog ? null : meta?.etag ?? null,
     onFirstPageReady,
     ...(usePage1FastRefresh ? { maxPages: 1 } : {}),
   });
@@ -814,6 +868,9 @@ export async function syncIpoHubCatalog(
       effectiveEtag,
       nowMs,
     );
+    if (isUnfilteredCatalog && isLocalCatalogIncomplete) {
+      scheduleBackgroundCatalogBackfill(db, api, filter);
+    }
     return {
       status: 'not_modified',
       etag: effectiveEtag,
@@ -844,29 +901,24 @@ export async function syncIpoHubCatalog(
       .setItem('ipo_last_synced_at', new Date(nowMs).toISOString())
       .catch(() => {});
 
+    if (typeof conditional.totalCount === 'number' && conditional.totalCount > 0) {
+      safeAsyncStorage
+        .setItem(CATALOG_SERVER_TOTAL_KEY, String(conditional.totalCount))
+        .catch(() => {});
+    }
+
     // If local historical catalog is still incomplete compared to server total, backfill remaining pages quietly in background.
     if (
       conditional.isPartialCatalog &&
       typeof conditional.totalCount === 'number' &&
-      cachedServerCount + reconcileResult.insertedCount + 5 < conditional.totalCount &&
-      !isBackfillingFullCatalog
+      cachedServerCount + reconcileResult.insertedCount + 5 < conditional.totalCount
     ) {
-      isBackfillingFullCatalog = true;
-      api
-        .listBackendIposConditional(filter)
-        .then((fullRes) => {
-          if (!fullRes.notModified && fullRes.items.length > 0 && isDatabaseOpen(db)) {
-            return reconcileBackendIposWithCache(db, fullRes.items, {
-              pruneStaleServerRows: true,
-            });
-          }
-          return null;
-        })
-        .catch(() => {})
-        .finally(() => {
-          isBackfillingFullCatalog = false;
-        });
+      scheduleBackgroundCatalogBackfill(db, api, filter);
     }
+  }
+
+  if (reconcileResult.hasChanges) {
+    backendSyncEmitter.notifyChange('master_catalog');
   }
 
   return {

@@ -23,6 +23,7 @@ import { PrimaryCTAButton } from '@/components/ui/PrimaryCTAButton';
 import {
   getNotificationPreferences,
   setNotificationPreference,
+  syncNotificationPreferencesFromBackend,
 } from '@/services/notifications/notificationEngine';
 
 const DAYS_OF_WEEK = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
@@ -39,18 +40,23 @@ export default function SettingsNotificationsScreen() {
   // Toggle states
   const [ipoUpdates, setIpoUpdates] = useState(true);
   const [allotmentResults, setAllotmentResults] = useState(true);
-  const [priceAlerts, setPriceAlerts] = useState(true);
   const [appUpdates, setAppUpdates] = useState(true);
   const [notificationSound, setNotificationSound] = useState(true);
 
   useEffect(() => {
-    getNotificationPreferences().then((prefs) => {
+    let active = true;
+    const applyPrefs = (prefs: Awaited<ReturnType<typeof getNotificationPreferences>>) => {
+      if (!active) return;
       setIpoUpdates(prefs.ipoUpdates);
       setAllotmentResults(prefs.allotmentResults);
-      setPriceAlerts(prefs.priceAlerts);
       setAppUpdates(prefs.appUpdates);
       setNotificationSound(prefs.sound);
-    });
+    };
+    getNotificationPreferences().then(applyPrefs);
+    syncNotificationPreferencesFromBackend().then(applyPrefs);
+    return () => {
+      active = false;
+    };
   }, []);
 
   // Quiet Hours Modal State
@@ -92,21 +98,19 @@ export default function SettingsNotificationsScreen() {
           paddingBottom: insets.bottom + 40,
         }}
       >
-        <Text style={[styles.screenSubtitle, { color: colors.mutedForeground }]}>
-          Choose what you want to be notified about
-        </Text>
+        <Text style={[styles.sectionLabel, { color: colors.mutedForeground }]}>ALERTS</Text>
 
         {/* Main Notifications Card */}
         <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
           {/* IPO Updates */}
           <View style={[styles.row, { borderBottomColor: colors.border }]}>
-            <View style={[styles.iconWrap, { backgroundColor: settingIconBg }]}>
-              <Icon name="bar-chart-2" size={17} color={settingIconColor} />
+            <View style={styles.iconSlot}>
+              <Icon name="bar-chart-2" size={18} color={settingIconColor} />
             </View>
             <View style={styles.textWrap}>
               <Text style={[styles.rowTitle, { color: colors.foreground }]}>IPO Updates</Text>
               <Text style={[styles.rowSub, { color: colors.mutedForeground }]}>
-                New IPOs, opened and closing soon
+                Upcoming, opens, closing &amp; listing prices
               </Text>
             </View>
             <IOSToggle
@@ -120,13 +124,13 @@ export default function SettingsNotificationsScreen() {
 
           {/* Allotment Results */}
           <View style={[styles.row, { borderBottomColor: colors.border }]}>
-            <View style={[styles.iconWrap, { backgroundColor: settingIconBg }]}>
-              <Icon name="award" size={17} color={settingIconColor} />
+            <View style={styles.iconSlot}>
+              <Icon name="award" size={18} color={settingIconColor} />
             </View>
             <View style={styles.textWrap}>
               <Text style={[styles.rowTitle, { color: colors.foreground }]}>Allotment Results</Text>
               <Text style={[styles.rowSub, { color: colors.mutedForeground }]}>
-                Allotment status and updates
+                Allotment status updates
               </Text>
             </View>
             <IOSToggle
@@ -138,35 +142,15 @@ export default function SettingsNotificationsScreen() {
             />
           </View>
 
-          {/* Price Alerts */}
-          <View style={[styles.row, { borderBottomColor: colors.border }]}>
-            <View style={[styles.iconWrap, { backgroundColor: settingIconBg }]}>
-              <Icon name="trending-up" size={17} color={settingIconColor} />
-            </View>
-            <View style={styles.textWrap}>
-              <Text style={[styles.rowTitle, { color: colors.foreground }]}>Price Alerts</Text>
-              <Text style={[styles.rowSub, { color: colors.mutedForeground }]}>
-                Significant price movements
-              </Text>
-            </View>
-            <IOSToggle
-              value={priceAlerts}
-              onValueChange={(val) => {
-                setPriceAlerts(val);
-                setNotificationPreference('PRICE_ALERTS', val);
-              }}
-            />
-          </View>
-
           {/* App Updates */}
           <View style={[styles.row, { borderBottomWidth: 0 }]}>
-            <View style={[styles.iconWrap, { backgroundColor: settingIconBg }]}>
-              <Icon name="bell" size={17} color={settingIconColor} />
+            <View style={styles.iconSlot}>
+              <Icon name="bell" size={18} color={settingIconColor} />
             </View>
             <View style={styles.textWrap}>
               <Text style={[styles.rowTitle, { color: colors.foreground }]}>App Updates</Text>
               <Text style={[styles.rowSub, { color: colors.mutedForeground }]}>
-                New features and improvements
+                New releases and fixes
               </Text>
             </View>
             <IOSToggle
@@ -179,35 +163,33 @@ export default function SettingsNotificationsScreen() {
           </View>
         </View>
 
-        {/* Quiet Hours Card */}
-        <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border, marginTop: 14 }]}>
+        <Text style={[styles.sectionLabel, { color: colors.mutedForeground, marginTop: 22 }]}>
+          SCHEDULE &amp; SOUND
+        </Text>
+        <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
           <TouchableOpacity
-            style={styles.clickableRow}
+            style={[styles.clickableRow, { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border }]}
             activeOpacity={0.7}
             onPress={() => setShowQuietHoursModal(true)}
           >
-            <View style={[styles.iconWrap, { backgroundColor: settingIconBg }]}>
-              <Icon name="moon" size={17} color={settingIconColor} />
+            <View style={styles.iconSlot}>
+              <Icon name="moon" size={18} color={settingIconColor} />
             </View>
             <View style={styles.textWrap}>
               <Text style={[styles.rowTitle, { color: colors.foreground }]}>Quiet Hours</Text>
               <Text style={[styles.rowSub, { color: colors.mutedForeground }]}>
-                {quietHoursEnabled ? `Active: ${startTime} - ${endTime}` : 'Pause notifications during specific hours'}
+                {quietHoursEnabled ? `Active: ${startTime} – ${endTime}` : 'Off'}
               </Text>
             </View>
             <Icon name="chevron-right" size={16} color={colors.mutedForeground} />
           </TouchableOpacity>
-        </View>
 
-        {/* Notification Sound Card */}
-        <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border, marginTop: 14 }]}>
-          <View style={styles.row}>
-            <View style={[styles.iconWrap, { backgroundColor: settingIconBg }]}>
-              <Icon name="volume-2" size={17} color={settingIconColor} />
+          <View style={[styles.row, { borderBottomWidth: 0 }]}>
+            <View style={styles.iconSlot}>
+              <Icon name="volume-2" size={18} color={settingIconColor} />
             </View>
             <View style={styles.textWrap}>
               <Text style={[styles.rowTitle, { color: colors.foreground }]}>Notification Sound</Text>
-              <Text style={[styles.rowSub, { color: colors.mutedForeground }]}>App notification sound</Text>
             </View>
             <IOSToggle
               value={notificationSound}
@@ -335,11 +317,13 @@ const styles = StyleSheet.create({
     letterSpacing: -0.3,
     textAlign: 'center',
   },
-  screenSubtitle: {
-    fontSize: 13,
-    fontFamily: 'GoogleSansFlex_400Regular',
-    marginBottom: 16,
+  sectionLabel: {
+    fontSize: 11,
+    fontFamily: 'GoogleSansFlex_600SemiBold',
+    letterSpacing: 0.9,
+    marginBottom: 8,
     paddingHorizontal: 4,
+    textTransform: 'uppercase',
   },
 
   card: {
@@ -352,8 +336,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingVertical: 14,
     paddingHorizontal: 16,
-    borderBottomWidth: 1,
+    borderBottomWidth: StyleSheet.hairlineWidth,
     gap: 12,
+    minHeight: 52,
   },
   clickableRow: {
     flexDirection: 'row',
@@ -361,11 +346,10 @@ const styles = StyleSheet.create({
     paddingVertical: 14,
     paddingHorizontal: 16,
     gap: 12,
+    minHeight: 52,
   },
-  iconWrap: {
-    width: 38,
-    height: 38,
-    borderRadius: 12,
+  iconSlot: {
+    width: 24,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -374,12 +358,12 @@ const styles = StyleSheet.create({
     gap: 2,
   },
   rowTitle: {
-    fontSize: 14.5,
-    fontFamily: 'GoogleSansFlex_600SemiBold',
+    fontSize: 15,
+    fontFamily: 'GoogleSansFlex_500Medium',
     letterSpacing: -0.1,
   },
   rowSub: {
-    fontSize: 11.5,
+    fontSize: 12,
     fontFamily: 'GoogleSansFlex_400Regular',
   },
 

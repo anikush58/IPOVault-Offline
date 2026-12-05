@@ -159,6 +159,83 @@ export async function runAllotmentNotificationFlowTestSuite() {
     assert(dedupeKey === dedupeKeyExpected, 'Deduplication Key', 'Generates unique stable deduplication key per IPO event');
   }
 
+  // Test 5: Static guard — no per-application NOT_ALLOTTED notifications from saveAllotmentResult or duplicate checker banners
+  {
+    const fs = require('fs');
+    const path = require('path');
+    const dbContextSrc = fs.readFileSync(path.resolve(__dirname, '../context/DBContext.tsx'), 'utf8');
+    const engineSrc = fs.readFileSync(path.resolve(__dirname, '../services/notifications/notificationEngine.ts'), 'utf8');
+    const checkerSrc = fs.readFileSync(path.resolve(__dirname, '../app/allotment-checker.tsx'), 'utf8');
+
+    assert(
+      !dbContextSrc.includes('triggerAllotmentNotification('),
+      'No Per-App Push Loop',
+      'DBContext.saveAllotmentResult must not emit per-application notifications across 29+ users'
+    );
+    assert(
+      !engineSrc.includes("type: NotificationType = 'NOT_ALLOTTED'") &&
+        engineSrc.includes('inFlightNotificationDedupeKeys'),
+      'Suppress NOT_ALLOTTED & Race Guard',
+      'notificationEngine strictly excludes NOT_ALLOTTED and guards concurrent in-flight dedupe keys'
+    );
+    const checkerNotifMatches = checkerSrc.match(/createDeduplicatedNotification\(/g) || [];
+    assert(
+      checkerNotifMatches.length === 1,
+      'Single Summary Alert Site',
+      'allotment-checker.tsx emits at most 1 consolidated allotment notification per IPO check when >=1 account wins'
+    );
+  }
+
+  // Test 6: Backend push deep-link mapping, inbox sync, preference sync, and event-driven NotificationContext
+  {
+    const { resolveNotificationRoute } = require('../services/notifications/notificationEngine');
+    const backendAllotmentRoute = resolveNotificationRoute({
+      type: 'ALLOTTED_RESULT_AVAILABLE',
+      ipoId: 'uuid-ipo-999',
+      symbol: 'ACME',
+    });
+    assert(
+      backendAllotmentRoute.pathname === '/allotment-checker' &&
+        backendAllotmentRoute.params?.ipoId === 'uuid-ipo-999',
+      'Backend Allotment Deep-Link',
+      'Backend ALLOTTED_RESULT_AVAILABLE push taps route directly to /allotment-checker'
+    );
+
+    const backendOpenRoute = resolveNotificationRoute({
+      type: 'IPO_OPENED',
+      ipoId: 'uuid-ipo-999',
+    });
+    assert(
+      backendOpenRoute.pathname === '/ipo-details' &&
+        backendOpenRoute.params?.id === 'uuid-ipo-999',
+      'Backend Lifecycle Deep-Link',
+      'Backend IPO_OPENED push taps route directly to /ipo-details'
+    );
+
+    const fs = require('fs');
+    const path = require('path');
+    const ctxSrc = fs.readFileSync(path.resolve(__dirname, '../context/NotificationContext.tsx'), 'utf8');
+    const engineSrc = fs.readFileSync(path.resolve(__dirname, '../services/notifications/notificationEngine.ts'), 'utf8');
+    const layoutSrc = fs.readFileSync(path.resolve(__dirname, '../app/_layout.tsx'), 'utf8');
+
+    assert(
+      !ctxSrc.includes('setInterval(') &&
+        ctxSrc.includes('syncBackendNotificationsToLocal') &&
+        ctxSrc.includes("event === 'push_received'") &&
+        ctxSrc.includes('backendSyncEmitter.subscribe'),
+      'Event-Driven Inbox Sync',
+      'NotificationContext replaces 30s polling with backendSyncEmitter + push_received + remote inbox sync'
+    );
+    assert(
+      engineSrc.includes('syncPreferenceToBackend') &&
+        engineSrc.includes('syncNotificationPreferencesFromBackend') &&
+        layoutSrc.includes('setupPushTokenRefreshListener') &&
+        layoutSrc.includes('setupForegroundNotificationReceivedListener'),
+      'Prefs & Push Token Listeners',
+      'Notification preferences sync to backend and token refresh + foreground receive listeners are mounted'
+    );
+  }
+
   console.log('====================================================');
   console.log('ALL ALLOTMENT NOTIFICATION & MODAL TESTS PASSED!');
   console.log('====================================================');

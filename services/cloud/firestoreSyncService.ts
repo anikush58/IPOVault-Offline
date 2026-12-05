@@ -1153,7 +1153,7 @@ export async function applyCriticalDeltaToSQLite(
               app.user_id,
               app.ipo_id,
               app.category || 'RETAIL',
-              app.status || 'Applied',
+              (app.status === 'Mandate Approved' ? 'Applied' : app.status) || 'Applied',
               app.shares_count ?? app.quantity ?? null,
               app.sell_price ?? null,
               app.sale_date ?? null,
@@ -1345,7 +1345,7 @@ export async function applySecondaryDeltaToSQLite(
         db,
         `UPDATE ipo_applications
          SET status = 'Not Allotted', updated_at = ?
-         WHERE status IN ('Applied', 'Mandate Approved')
+         WHERE status = 'Applied'
            AND id IN (
              SELECT application_id FROM ipo_allotments
              WHERE UPPER(TRIM(allotment_status)) IN ('NOT_ALLOTTED', 'NOT ALLOTTED', 'REJECTED')
@@ -1357,7 +1357,7 @@ export async function applySecondaryDeltaToSQLite(
         db,
         `UPDATE ipo_applications
          SET status = 'Allotted', updated_at = ?
-         WHERE status IN ('Applied', 'Mandate Approved')
+         WHERE status = 'Applied'
            AND id IN (
              SELECT application_id FROM ipo_allotments
              WHERE UPPER(TRIM(allotment_status)) = 'ALLOTTED'
@@ -1369,7 +1369,7 @@ export async function applySecondaryDeltaToSQLite(
         db,
         `UPDATE ipo_applications
          SET status = 'Partially Allotted', updated_at = ?
-         WHERE status IN ('Applied', 'Mandate Approved')
+         WHERE status = 'Applied'
            AND id IN (
              SELECT application_id FROM ipo_allotments
              WHERE UPPER(TRIM(allotment_status)) IN ('PARTIALLY_ALLOTTED', 'PARTIALLY ALLOTTED')

@@ -8,6 +8,7 @@ import {
 import { Icon, IconName } from '@/components/ui/Icon';
 import * as Haptics from 'expo-haptics';
 import { useColors } from '@/hooks/useColors';
+import { useResponsiveDimensions } from '@/hooks/useResponsiveDimensions';
 import { DesignSystem } from '@/constants/DesignSystem';
 
 export type IconButtonVariant = 'surface' | 'primary' | 'ghost' | 'destructive';
@@ -43,6 +44,7 @@ export function IconButton({
   testID,
 }: IconButtonProps) {
   const colors = useColors();
+  const responsive = useResponsiveDimensions();
 
   const handlePress = () => {
     if (disabled) return;
@@ -53,15 +55,15 @@ export function IconButton({
   };
 
   const getSpecs = (): { dimension: number; iconSize: number; radius: number; bg: string; border: string; iconColor: string } => {
-    let dimension = 44;
-    let iconSize = customIconSize ?? (name === 'x' ? 22 : 18);
+    let dimension = responsive.header.iconBtnSize;
+    let iconSize = customIconSize ?? (name === 'x' ? Math.round(dimension * 0.5) : responsive.header.iconBtnIconSize);
 
     if (size === 'lg') {
-      dimension = 50;
-      iconSize = customIconSize ?? (name === 'x' ? 25 : 22);
+      dimension = responsive.scaleWidth(50);
+      iconSize = customIconSize ?? (name === 'x' ? Math.round(dimension * 0.5) : Math.round(dimension * 0.44));
     } else if (size === 'sm') {
-      dimension = 36;
-      iconSize = customIconSize ?? (name === 'x' ? 18 : 16);
+      dimension = responsive.scaleWidth(36);
+      iconSize = customIconSize ?? (name === 'x' ? Math.round(dimension * 0.5) : Math.round(dimension * 0.44));
     }
 
     let radius: number = round ? dimension / 2 : DesignSystem.radius.sm;
@@ -71,7 +73,7 @@ export function IconButton({
     let iconColor = colors.foreground;
 
     if (name === 'x' && (variant === 'primary' || variant === 'surface')) {
-      iconSize = customIconSize ?? (size === 'lg' ? 25 : size === 'sm' ? 18 : 22);
+      iconSize = customIconSize ?? Math.round(dimension * 0.5);
       bg = colors.primary;
       border = 'transparent';
       iconColor = colors.primaryForeground;

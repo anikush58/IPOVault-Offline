@@ -35,6 +35,7 @@ import { remoteConfigService } from '@/services/remoteConfig/remoteConfigService
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import { DesignSystem } from '@/constants/DesignSystem';
 import { PrimaryCTAButton } from '@/components/ui/PrimaryCTAButton';
+import { TierBadge } from '@/components/ui/TierBadge';
 
 interface ComparisonRow {
   label: string;
@@ -45,8 +46,8 @@ interface ComparisonRow {
 const COMPARISON_MATRIX: ComparisonRow[] = [
   { label: 'Family PANs', freeValue: '2', proValue: 'Unlimited' },
   { label: 'Tracked IPOs', freeValue: '3', proValue: 'Unlimited' },
-  { label: 'Bulk Allotment', freeValue: 'With Ads', proValue: 'Zero Ads' },
-  { label: 'Experience', freeValue: 'With Ads', proValue: 'Zero Ads' },
+  { label: 'Allotment Checks', freeValue: 'With Ads', proValue: 'Ad-Free' },
+  { label: 'Advertising', freeValue: 'Standard', proValue: 'None' },
 ];
 
 export default function ProDetailsScreen() {
@@ -285,17 +286,7 @@ export default function ProDetailsScreen() {
           paddingBottom: Math.max(insets.bottom, 16) + 96,
         }}
       >
-        {/* ── EDITORIAL INTRO ── */}
-        <View style={styles.heroHeader}>
-          <Text style={[styles.heroHeadline, { color: colors.foreground }]}>
-            Built for multi-PAN IPO portfolios.
-          </Text>
-          <Text style={[styles.heroSubline, { color: colors.mutedForeground }]}>
-            Unlimited family accounts, 1-tap bulk allotment checks, and zero ads.
-          </Text>
-        </View>
-
-        {/* ── ACCOUNT STATUS STRIP ── */}
+        {/* ── ACCOUNT STATUS CARD ── */}
         <View
           style={[
             styles.accountCard,
@@ -335,25 +326,20 @@ export default function ProDetailsScreen() {
               </Text>
             </View>
 
-            <View
-              style={[
-                styles.statusBadge,
-                {
-                  backgroundColor: isUserPro ? '#10B981' : isDark ? '#1E293B' : '#F1F5F9',
-                  borderColor: isUserPro ? '#10B981' : colors.border,
-                },
-              ]}
-            >
-              <Text
-                style={[
-                  styles.statusBadgeText,
-                  { color: isUserPro ? '#FFFFFF' : colors.mutedForeground },
-                ]}
-              >
-                {isUserPro ? (isLaunchPromo ? 'EARLY ACCESS' : 'PRO ACTIVE') : 'FREE'}
-              </Text>
-            </View>
+            <TierBadge
+              tier={isUserPro ? (isLaunchPromo ? 'early_access' : 'pro') : 'free'}
+              label={isUserPro ? (isLaunchPromo ? 'EARLY ACCESS' : 'PRO ACTIVE') : 'FREE'}
+              size="md"
+            />
           </View>
+
+          <Text style={[styles.accountSummaryLine, { color: colors.mutedForeground, borderTopColor: colors.border }]}>
+            {isUserPro && isLaunchPromo
+              ? 'All Pro features are temporarily unlocked for free during Launch Early Access.'
+              : isUserPro
+              ? 'Unlimited family PANs, allotment tracking, and an ad-free workspace are active.'
+              : 'Track unlimited family PANs, applications, and check allotments with zero ads.'}
+          </Text>
         </View>
 
         {/* ── FREE VS PRO COMPARISON MATRIX ── */}
@@ -390,7 +376,7 @@ export default function ProDetailsScreen() {
                 <Text style={[styles.matrixColTier, styles.matrixFreeVal, { color: colors.mutedForeground }]}>
                   {row.freeValue}
                 </Text>
-                <Text style={[styles.matrixColTier, styles.matrixProVal, { color: '#10B981' }]}>
+                <Text style={[styles.matrixColTier, styles.matrixProVal, { color: isDark ? '#34D399' : '#059669' }]}>
                   {row.proValue}
                 </Text>
               </View>
@@ -401,7 +387,7 @@ export default function ProDetailsScreen() {
         {/* ── PLAN SELECTOR ── */}
         {plans.length > 0 && (
           <View style={styles.plansSection}>
-            <Text style={[styles.sectionLabel, { color: colors.mutedForeground }]}>SELECT PLAN</Text>
+            <Text style={[styles.sectionLabel, { color: colors.mutedForeground }]}>PLANS</Text>
             <View style={styles.tierTabsContainer}>
               <View style={styles.planCardsRow}>
                 {plans.map((p) => {
@@ -420,9 +406,8 @@ export default function ProDetailsScreen() {
                     styles.planCardItem,
                     {
                       backgroundColor: colors.card,
-                      borderColor: isSelected ? colors.primary : colors.border,
+                      borderColor: isSelected ? colors.foreground : colors.border,
                       borderWidth: isSelected ? 1.5 : 1,
-                      opacity: canSelectPlan ? 1 : 0.78,
                     },
                   ];
 
@@ -443,13 +428,13 @@ export default function ProDetailsScreen() {
                             style={[
                               styles.planRadioCircle,
                               {
-                                borderColor: isSelected ? colors.primary : colors.border,
-                                backgroundColor: isSelected ? colors.primary : 'transparent',
+                                borderColor: isSelected ? colors.foreground : colors.border,
+                                backgroundColor: isSelected ? colors.foreground : 'transparent',
                               },
                             ]}
                           >
                             {isSelected && (
-                              <Icon name="check" size={11} color={colors.primaryForeground} strokeWidth={3} />
+                              <Icon name="check" size={11} color={colors.background} strokeWidth={3} />
                             )}
                           </View>
                         )}
@@ -501,7 +486,7 @@ export default function ProDetailsScreen() {
         {/* ── PLAN BENEFITS (DYNAMIC) ── */}
         {planBenefits.length > 0 && (
           <View style={styles.benefitsSection}>
-            <Text style={[styles.sectionLabel, { color: colors.mutedForeground }]}>INCLUDED IN PRO</Text>
+            <Text style={[styles.sectionLabel, { color: colors.mutedForeground }]}>INCLUDED FEATURES</Text>
             <View style={[styles.matrixCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
               {planBenefits.map((benefit, idx) => {
                 const isLast = idx === planBenefits.length - 1;
@@ -516,12 +501,10 @@ export default function ProDetailsScreen() {
                       },
                     ]}
                   >
-                    <Text style={[styles.benefitTitle, { color: colors.foreground }]}>{benefit.title}</Text>
-                    {benefit.description ? (
-                      <Text style={[styles.benefitDesc, { color: colors.mutedForeground }]}>
-                        {benefit.description}
-                      </Text>
-                    ) : null}
+                    <Icon name="check" size={15} color={isDark ? '#34D399' : '#059669'} strokeWidth={2.3} />
+                    <Text style={[styles.benefitTitle, { color: colors.foreground }]} numberOfLines={1}>
+                      {benefit.title}
+                    </Text>
                   </View>
                 );
               })}
@@ -625,12 +608,20 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     borderWidth: 1,
     padding: 14,
-    marginBottom: 22,
+    marginBottom: 20,
+    gap: 12,
   },
   accountRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
+  },
+  accountSummaryLine: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+    paddingTop: 10,
+    fontSize: 12.5,
+    fontFamily: DesignSystem.typography.fontRegular,
+    lineHeight: 17.5,
   },
   accountAvatarWrap: {
     width: 40,
@@ -746,18 +737,16 @@ const styles = StyleSheet.create({
     marginBottom: 4,
   },
   benefitRow: {
-    paddingVertical: 11,
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 12,
     paddingHorizontal: 14,
-    gap: 2,
+    gap: 10,
   },
   benefitTitle: {
-    fontSize: 13.5,
-    fontFamily: DesignSystem.typography.fontSemiBold,
-  },
-  benefitDesc: {
-    fontSize: 12,
-    fontFamily: DesignSystem.typography.fontRegular,
-    lineHeight: 17,
+    flex: 1,
+    fontSize: 14,
+    fontFamily: DesignSystem.typography.fontMedium,
   },
   planCardsRow: {
     flexDirection: 'row',
@@ -822,7 +811,7 @@ const styles = StyleSheet.create({
   },
   primaryCtaBtn: {
     height: 48,
-    borderRadius: 12,
+    borderRadius: 9999,
     alignItems: 'center',
     justifyContent: 'center',
   },

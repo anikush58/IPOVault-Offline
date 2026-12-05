@@ -19,6 +19,8 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useSQLiteContext } from 'expo-sqlite';
 import { useColors } from '@/hooks/useColors';
+import { useResponsiveDimensions } from '@/hooks/useResponsiveDimensions';
+import { getIpoCardLogoMetrics } from '@/utils/responsive';
 import { useDialog } from '@/context/DialogContext';
 import { useDB, User } from '@/context/DBContext';
 import { Button } from '@/components/ui/Button';
@@ -29,6 +31,7 @@ import { IPOMasterRecord } from '@/services/ipo/types';
 import { formatCurrency, formatDate, maskPAN, getResolvedLogoUrl } from '@/utils/formatters';
 import { backendIpoApiService } from '@/services/ipo/BackendIpoApiService';
 import { BackendIpo } from '@/types/backend-ipo';
+import { IpoSegmentBadge } from '@/components/ipo/IpoBadges';
 import { backendSyncEmitter } from '@/services/ipo/BackendSyncEmitter';
 import { getCustomAvatarUrl } from '@/utils/avatarUtils';
 import { safeRunAsync } from '@/utils/sqliteDebug';
@@ -120,8 +123,8 @@ const ApplicantRowItem = React.memo(function ApplicantRowItem({
       style={[
         styles.applicantCard,
         {
-          backgroundColor: isSelected ? (isDark ? colors.card : '#FFFFFF') : colors.card,
-          borderColor: isSelected ? '#10B981' : colors.border,
+          backgroundColor: colors.card,
+          borderColor: isSelected ? colors.foreground : colors.border,
           borderWidth: isSelected ? 1.5 : 1,
           opacity: isApplied ? 0.65 : 1,
         },
@@ -154,27 +157,35 @@ const ApplicantRowItem = React.memo(function ApplicantRowItem({
           <View>
             <Text style={[styles.applicantName, { color: colors.foreground }]}>{user.name}</Text>
             <Text style={[styles.applicantMeta, { color: colors.mutedForeground }]}>
-              PAN: {user.pan_number ? maskPAN(user.pan_number) : '-'}{dematVal ? ` · Demat: ${dematVal}` : ''}
+              {user.pan_number ? maskPAN(user.pan_number) : '-'}{dematVal ? ` · ${dematVal}` : ''}
             </Text>
           </View>
         </View>
 
         <View style={styles.applicantHeaderRight}>
-          {isSelected && (
-            <View style={[styles.selectedCheckBadge, { backgroundColor: '#10B981' }]}>
-              <Feather name="check" size={11} color="#FFFFFF" />
-            </View>
-          )}
           <View style={[styles.brokerBadge, { backgroundColor: colors.surface, borderColor: colors.border }]}>
             <Text style={[styles.brokerText, { color: colors.mutedForeground }]}>
               {user.broker ? user.broker.toUpperCase() : 'CDSL'}
             </Text>
           </View>
+          {isSelected && (
+            <View style={[styles.selectedCheckBadge, { backgroundColor: colors.foreground }]}>
+              <Feather name="check" size={11} color={colors.background} />
+            </View>
+          )}
         </View>
       </View>
 
-      {/* Category Selection Pills */}
-      <View style={styles.categoryPillRow}>
+      {/* Category Segmented Control */}
+      <View
+        style={[
+          styles.categoryTrack,
+          {
+            backgroundColor: isDark ? 'rgba(255,255,255,0.06)' : '#F1F5F9',
+            borderColor: colors.border,
+          },
+        ]}
+      >
         {(['RETAIL', 'SHAREHOLDER', 'HNI'] as IpoCategory[]).map((catKey) => {
           const isCatActive = selectedCategory === catKey;
           const info = CATEGORY_OPTIONS[catKey];
@@ -185,12 +196,12 @@ const ApplicantRowItem = React.memo(function ApplicantRowItem({
                 e.stopPropagation();
                 onCategorySelect(user.id, catKey);
               }}
-              activeOpacity={0.7}
+              activeOpacity={0.75}
               style={[
                 styles.categoryPill,
-                {
-                  backgroundColor: isCatActive ? info.badgeBorder : (isDark ? 'rgba(255, 255, 255, 0.05)' : 'rgba(0, 0, 0, 0.03)'),
-                  borderColor: isCatActive ? info.badgeBorder : colors.border,
+                isCatActive && {
+                  backgroundColor: colors.card,
+                  borderColor: colors.border,
                 },
               ]}
             >
@@ -198,8 +209,8 @@ const ApplicantRowItem = React.memo(function ApplicantRowItem({
                 style={[
                   styles.categoryPillText,
                   {
-                    color: isCatActive ? '#FFFFFF' : colors.mutedForeground,
-                    fontWeight: isCatActive ? '700' : '500',
+                    color: isCatActive ? colors.foreground : colors.mutedForeground,
+                    fontFamily: isCatActive ? 'GoogleSansFlex_600SemiBold' : 'GoogleSansFlex_500Medium',
                   },
                 ]}
               >
@@ -212,7 +223,7 @@ const ApplicantRowItem = React.memo(function ApplicantRowItem({
 
       {selectedCategory === 'SHAREHOLDER' && (
         <Text style={[styles.categoryNoticeText, { color: colors.mutedForeground }]}>
-          Shareholder quota requires parent equity held on record date (max ₹2L).
+          Requires parent company shares held on record date (max ₹2L)
         </Text>
       )}
 
@@ -224,8 +235,8 @@ const ApplicantRowItem = React.memo(function ApplicantRowItem({
           activeOpacity={0.7}
         >
           <Feather name="credit-card" size={12} color={colors.mutedForeground} />
-          <Text style={[styles.configText, { color: colors.foreground }]} numberOfLines={1}>
-            {selectedBank}
+          <Text style={[styles.configText, { color: selectedBank ? colors.foreground : colors.mutedForeground }]} numberOfLines={1}>
+            {selectedBank || 'Bank (Optional)'}
           </Text>
           <Feather name="chevron-down" size={12} color={colors.mutedForeground} />
         </TouchableOpacity>
@@ -238,8 +249,8 @@ const ApplicantRowItem = React.memo(function ApplicantRowItem({
           activeOpacity={0.7}
         >
           <Feather name="smartphone" size={12} color={colors.mutedForeground} />
-          <Text style={[styles.configText, { color: colors.foreground }]} numberOfLines={1}>
-            {selectedUPI}
+          <Text style={[styles.configText, { color: selectedUPI ? colors.foreground : colors.mutedForeground }]} numberOfLines={1}>
+            {selectedUPI || 'UPI (Optional)'}
           </Text>
           <Feather name="chevron-down" size={12} color={colors.mutedForeground} />
         </TouchableOpacity>
@@ -250,7 +261,7 @@ const ApplicantRowItem = React.memo(function ApplicantRowItem({
         <View style={[styles.appliedNoticeRow, { borderTopColor: colors.border }]}>
           <Feather name="check-circle" size={14} color={isDark ? '#34D399' : '#059669'} />
           <Text style={[styles.appliedNoticeText, { color: isDark ? '#34D399' : '#059669' }]}>
-            Application already submitted ({CATEGORY_OPTIONS[selectedCategory].shortLabel})
+            Already submitted ({CATEGORY_OPTIONS[selectedCategory].shortLabel})
           </Text>
         </View>
       ) : (
@@ -272,8 +283,8 @@ const ApplicantRowItem = React.memo(function ApplicantRowItem({
             style={[
               styles.lotSelectTrigger,
               {
-                borderColor: currentLots > 0 ? 'rgba(0, 0, 0, 0.75)' : colors.border,
-                backgroundColor: currentLots > 0 ? 'rgba(0, 0, 0, 0.05)' : colors.surface,
+                borderColor: currentLots > 0 ? colors.foreground : colors.border,
+                backgroundColor: currentLots > 0 ? colors.surface : 'transparent',
               },
             ]}
           >
@@ -303,6 +314,8 @@ function ApplyIPOScreenContent() {
   const isDark = colorScheme === 'dark';
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const { card } = useResponsiveDimensions();
+  const logoMetrics = getIpoCardLogoMetrics(card.logoSize);
 
   const db = useSQLiteContext();
   const params = useLocalSearchParams<{
@@ -360,7 +373,7 @@ function ApplyIPOScreenContent() {
   }, [parsedItem]);
 
   // Pickers State
-  const [showIPOPicker, setShowIPOPicker] = useState(false);
+  const [hasManualIpoSelection] = useState(false);
   const [activeLotPickerUserId, setActiveLotPickerUserId] = useState<string | null>(null);
   const [activeBankPickerUserId, setActiveBankPickerUserId] = useState<string | null>(null);
   const [activeUpiPickerUserId, setActiveUpiPickerUserId] = useState<string | null>(null);
@@ -387,7 +400,8 @@ function ApplyIPOScreenContent() {
   // Fetch record from ipo_master or backend API if selectedIpoId is passed
   useEffect(() => {
     async function resolveMaster() {
-      if (!selectedIpoId || backendIpoRecord || parsedItem) return;
+      if (!selectedIpoId) return;
+      if (!hasManualIpoSelection && (backendIpoRecord || parsedItem)) return;
       try {
         const found = await repo.getById(selectedIpoId);
         if (found) {
@@ -408,7 +422,7 @@ function ApplyIPOScreenContent() {
       }
     }
     resolveMaster();
-  }, [selectedIpoId, repo, backendIpoRecord, parsedItem]);
+  }, [selectedIpoId, repo, backendIpoRecord, parsedItem, hasManualIpoSelection]);
 
   // Match selected IPO by id, company_name, or ipo_name from master or local listings
   const selectedIPO = useMemo(() => {
@@ -416,7 +430,7 @@ function ApplyIPOScreenContent() {
     const target = selectedIpoId.toLowerCase().trim();
 
     // 1. Check backend IPO record (from passed params or API fetch)
-    const bIpo = backendIpoRecord || parsedItem;
+    const bIpo = hasManualIpoSelection ? backendIpoRecord : (backendIpoRecord || parsedItem);
     if (
       bIpo &&
       (bIpo.id?.toLowerCase() === target ||
@@ -461,7 +475,7 @@ function ApplyIPOScreenContent() {
     }
 
     // 2. Check master record fetched from ipo_master
-    if (masterRecord) {
+    if (masterRecord && masterRecord.id?.toLowerCase() === target) {
       const price = masterRecord.price_band_max || masterRecord.price_band_min || 0;
       return {
         id: masterRecord.id,
@@ -473,11 +487,34 @@ function ApplyIPOScreenContent() {
         exchange: masterRecord.exchange || 'NSE, BSE',
         close_date: masterRecord.close_date || '',
         open_date: masterRecord.open_date || '',
+        logo_url: masterRecord.logo_url || '',
       };
     }
 
-    // 3. Fallback to passed params
-    if (params.name || params.company_name || params.ipo_name) {
+    // 3. Check local ipo_listings from useDB()
+    const fromListings = ipos.find(
+      (i) =>
+        i.id?.toLowerCase() === target ||
+        (i as any).company_name?.toLowerCase().trim() === target ||
+        i.ipo_name?.toLowerCase().trim() === target
+    );
+    if (fromListings) {
+      return {
+        id: fromListings.id,
+        company_name: fromListings.ipo_name,
+        ipo_name: fromListings.ipo_name,
+        buy_price: fromListings.buy_price,
+        quantity: fromListings.quantity,
+        issue_type: fromListings.issue_type,
+        exchange: fromListings.exchange,
+        close_date: fromListings.close_date,
+        open_date: fromListings.open_date,
+        logo_url: fromListings.logo_url || '',
+      };
+    }
+
+    // 4. Fallback to passed params (when opened directly from an IPO card)
+    if (!hasManualIpoSelection && (params.name || params.company_name || params.ipo_name)) {
       const compName = params.company_name || params.ipo_name || params.name || 'IPO';
       const p = params.buy_price
         ? parseFloat(params.buy_price)
@@ -499,29 +536,8 @@ function ApplyIPOScreenContent() {
       };
     }
 
-    // 4. Check local ipo_listings from useDB()
-    const fromListings = ipos.find(
-      (i) =>
-        i.id?.toLowerCase() === target ||
-        (i as any).company_name?.toLowerCase().trim() === target ||
-        i.ipo_name?.toLowerCase().trim() === target
-    );
-    if (fromListings) {
-      return {
-        id: fromListings.id,
-        company_name: fromListings.ipo_name,
-        ipo_name: fromListings.ipo_name,
-        buy_price: fromListings.buy_price,
-        quantity: fromListings.quantity,
-        issue_type: fromListings.issue_type,
-        exchange: fromListings.exchange,
-        close_date: fromListings.close_date,
-        open_date: fromListings.open_date,
-      };
-    }
-
     return undefined;
-  }, [ipos, selectedIpoId, masterRecord, backendIpoRecord, parsedItem, params]);
+  }, [ipos, selectedIpoId, masterRecord, backendIpoRecord, parsedItem, params, hasManualIpoSelection]);
 
   const isSme = useMemo(() => {
     const bIpo = backendIpoRecord || parsedItem;
@@ -744,8 +760,8 @@ function ApplyIPOScreenContent() {
         const upiAppMap: Record<string, string> = {};
         Array.from(selectedUserIds).forEach((uid) => {
           const u = users.find((usr) => usr.id === uid);
-          const selectedBank = userSelectedBank[uid] || u?.bank_name || (bankAccounts[0]?.bank_name ?? '');
-          const selectedUPI = userSelectedUPI[uid] || u?.upi_id || u?.upi_app || 'HDFC UPI';
+          const selectedBank = userSelectedBank[uid] !== undefined ? userSelectedBank[uid] : (u?.bank_name || '');
+          const selectedUPI = userSelectedUPI[uid] !== undefined ? userSelectedUPI[uid] : (u?.upi_id || u?.upi_app || '');
           if (selectedBank) bankNameMap[uid] = selectedBank;
           if (selectedUPI) upiAppMap[uid] = selectedUPI;
         });
@@ -858,25 +874,24 @@ function ApplyIPOScreenContent() {
         <View
           style={[styles.ipoShowcaseCard, { backgroundColor: colors.card, borderColor: colors.border }]}
         >
-          <View style={styles.ipoShowcaseTop}>
+          <View style={[styles.ipoShowcaseTop, { gap: 10 }]}>
             {/* Logo / Avatar */}
             {(() => {
-              const bIpo = backendIpoRecord || parsedItem;
+              const bIpo = hasManualIpoSelection ? backendIpoRecord : (backendIpoRecord || parsedItem);
               const logoUrl =
+                (selectedIPO as any)?.logo_url ||
                 bIpo?.company?.logoUrl ||
                 bIpo?.logoUrl ||
                 (bIpo as any)?.logo_url ||
-                masterRecord?.logo_url ||
-                params.logoUrl;
+                (masterRecord?.id?.toLowerCase() === selectedIpoId?.toLowerCase().trim() ? masterRecord?.logo_url : undefined) ||
+                (!hasManualIpoSelection ? params.logoUrl : undefined);
               const ipoName =
                 selectedIPO?.company_name ||
                 selectedIPO?.ipo_name ||
                 bIpo?.company?.displayName ||
                 bIpo?.companyName ||
                 bIpo?.symbol ||
-                masterRecord?.company_name ||
-                params.name ||
-                params.company_name ||
+                (!hasManualIpoSelection ? (params.name || params.company_name) : '') ||
                 '';
               const initials = ipoName
                 .replace(/[^a-zA-Z0-9\s]/g, '')
@@ -886,44 +901,56 @@ function ApplyIPOScreenContent() {
                 .join('')
                 .toUpperCase();
               return logoUrl ? (
-                <View style={[styles.showcaseLogoWrap, { borderColor: isDark ? '#334155' : '#E2E8F0', backgroundColor: '#FFFFFF' }]}>
+                <View
+                  style={[
+                    styles.showcaseLogoWrap,
+                    {
+                      width: logoMetrics.size,
+                      height: logoMetrics.size,
+                      borderRadius: logoMetrics.radius,
+                      borderColor: isDark ? '#334155' : '#E2E8F0',
+                      backgroundColor: '#FFFFFF',
+                    },
+                  ]}
+                >
                   <Image source={{ uri: getResolvedLogoUrl(logoUrl) || logoUrl }} style={styles.showcaseLogo} resizeMode="contain" />
                 </View>
               ) : ipoName ? (
-                <View style={[styles.showcaseLogoWrap, { borderColor: isDark ? '#334155' : '#E5E7EB', backgroundColor: '#FFFFFF' }]}>
+                <View
+                  style={[
+                    styles.showcaseLogoWrap,
+                    {
+                      width: logoMetrics.size,
+                      height: logoMetrics.size,
+                      borderRadius: logoMetrics.radius,
+                      borderColor: isDark ? '#334155' : '#E5E7EB',
+                      backgroundColor: '#FFFFFF',
+                    },
+                  ]}
+                >
                   <LinearGradient
                     colors={getAvatarGradient(ipoName)}
                     start={{ x: 0, y: 0 }}
                     end={{ x: 1, y: 1 }}
                     style={styles.showcaseAvatar}
                   >
-                    <Text style={styles.showcaseAvatarText}>{initials || '?'}</Text>
+                    <Text style={[styles.showcaseAvatarText, { fontSize: logoMetrics.avatarFontSize }]}>{initials || '?'}</Text>
                   </LinearGradient>
                 </View>
               ) : null;
             })()}
 
-            <View style={{ flex: 1, paddingLeft: 10, paddingRight: 8 }}>
+            <View style={{ flex: 1, minWidth: 0, paddingLeft: 2, paddingRight: 4 }}>
               <Text style={[styles.ipoShowcaseTitle, { color: colors.foreground }]} numberOfLines={1}>
                 {selectedIPO?.company_name ||
                   selectedIPO?.ipo_name ||
-                  backendIpoRecord?.company?.displayName ||
-                  backendIpoRecord?.companyName ||
-                  masterRecord?.company_name ||
-                  params.name ||
-                  params.company_name ||
+                  (!hasManualIpoSelection ? (backendIpoRecord?.company?.displayName || backendIpoRecord?.companyName || params.name || params.company_name) : undefined) ||
                   'No IPO Selected'}
               </Text>
-              <Text style={[styles.ipoShowcaseSub, { color: colors.mutedForeground }]}>
-                {selectedIPO?.issue_type ||
-                  (backendIpoRecord?.marketSegment === 'SME' ? 'SME' : 'Mainboard') ||
-                  'Mainboard'}{' '}
-                · {selectedIPO?.exchange || backendIpoRecord?.exchange || 'NSE, BSE'}
-              </Text>
-            </View>
-
-            <View style={[styles.statusBadgeLive, { backgroundColor: isDark ? 'rgba(16, 185, 129, 0.16)' : '#ECFDF5', borderWidth: 1, borderColor: isDark ? 'rgba(52, 211, 153, 0.35)' : '#A7F3D0' }]}>
-              <Text style={[styles.liveBadgeText, { color: isDark ? '#34D399' : '#059669' }]}>Live</Text>
+              <IpoSegmentBadge
+                isSme={isSme}
+                style={{ marginTop: 5, alignSelf: 'flex-start' }}
+              />
             </View>
           </View>
 
@@ -932,15 +959,19 @@ function ApplyIPOScreenContent() {
               <Text style={[styles.metricKey, { color: colors.mutedForeground }]}>PRICE BAND</Text>
               <Text style={[styles.metricVal, { color: colors.foreground }]}>
                 {(() => {
-                  const bIpo = backendIpoRecord || parsedItem;
+                  const bIpo = hasManualIpoSelection ? backendIpoRecord : (backendIpoRecord || parsedItem);
+                  const activeMaster =
+                    masterRecord?.id?.toLowerCase() === selectedIpoId?.toLowerCase().trim()
+                      ? masterRecord
+                      : null;
                   const high =
                     bIpo?.priceBandHigh != null
                       ? Number(bIpo.priceBandHigh)
                       : (bIpo as any)?.price_band_max != null
                       ? Number((bIpo as any).price_band_max)
-                      : masterRecord?.price_band_max != null
-                      ? Number(masterRecord.price_band_max)
-                      : params.priceBandHigh
+                      : activeMaster?.price_band_max != null
+                      ? Number(activeMaster.price_band_max)
+                      : !hasManualIpoSelection && params.priceBandHigh
                       ? Number(params.priceBandHigh)
                       : null;
                   const low =
@@ -948,9 +979,9 @@ function ApplyIPOScreenContent() {
                       ? Number(bIpo.priceBandLow)
                       : (bIpo as any)?.price_band_min != null
                       ? Number((bIpo as any).price_band_min)
-                      : masterRecord?.price_band_min != null
-                      ? Number(masterRecord.price_band_min)
-                      : params.priceBandLow
+                      : activeMaster?.price_band_min != null
+                      ? Number(activeMaster.price_band_min)
+                      : !hasManualIpoSelection && params.priceBandLow
                       ? Number(params.priceBandLow)
                       : null;
 
@@ -971,12 +1002,16 @@ function ApplyIPOScreenContent() {
               <Text style={[styles.metricKey, { color: colors.mutedForeground }]}>LOT SIZE</Text>
               <Text style={[styles.metricVal, { color: colors.foreground }]}>
                 {(() => {
-                  const bIpo = backendIpoRecord || parsedItem;
+                  const bIpo = hasManualIpoSelection ? backendIpoRecord : (backendIpoRecord || parsedItem);
+                  const activeMaster =
+                    masterRecord?.id?.toLowerCase() === selectedIpoId?.toLowerCase().trim()
+                      ? masterRecord
+                      : null;
                   const lot =
                     selectedIPO?.quantity ||
                     bIpo?.lotSize ||
-                    masterRecord?.lot_size ||
-                    (params.lotSize ? parseInt(params.lotSize, 10) : null);
+                    activeMaster?.lot_size ||
+                    (!hasManualIpoSelection && params.lotSize ? parseInt(params.lotSize, 10) : null);
                   return lot ? `${lot} Shares` : '1 Lot';
                 })()}
               </Text>
@@ -988,12 +1023,16 @@ function ApplyIPOScreenContent() {
               <Text style={[styles.metricKey, { color: colors.mutedForeground }]}>CLOSING DATE</Text>
               <Text style={[styles.metricVal, { color: isDark ? '#F87171' : '#DC2626' }]}>
                 {(() => {
-                  const bIpo = backendIpoRecord || parsedItem;
+                  const bIpo = hasManualIpoSelection ? backendIpoRecord : (backendIpoRecord || parsedItem);
+                  const activeMaster =
+                    masterRecord?.id?.toLowerCase() === selectedIpoId?.toLowerCase().trim()
+                      ? masterRecord
+                      : null;
                   const cDate =
                     selectedIPO?.close_date ||
                     bIpo?.closeDate ||
-                    masterRecord?.close_date ||
-                    params.closeDate;
+                    activeMaster?.close_date ||
+                    (!hasManualIpoSelection ? params.closeDate : undefined);
                   if (cDate && cDate.trim() && cDate.toLowerCase() !== 'open') {
                     const formatted = formatDate(cDate);
                     return formatted !== 'N/A' ? formatted : cDate;
@@ -1038,8 +1077,8 @@ function ApplyIPOScreenContent() {
             const isApplied = appliedUserCategorySet.has(`${u.id}_${userCategory}`);
             const isSelected = selectedUserIds.has(u.id) && !isApplied;
             const currentLots = isSelected ? (userLotQuantities[u.id] || defaultLotCount) : 0;
-            const selectedBank = userSelectedBank[u.id] || u.bank_name || (bankAccounts[0]?.bank_name ?? 'Default Bank');
-            const selectedUPI = userSelectedUPI[u.id] || u.upi_id || u.upi_app || 'HDFC UPI';
+            const selectedBank = userSelectedBank[u.id] !== undefined ? userSelectedBank[u.id] : (u.bank_name || '');
+            const selectedUPI = userSelectedUPI[u.id] !== undefined ? userSelectedUPI[u.id] : (u.upi_id || u.upi_app || '');
 
             return (
               <ApplicantRowItem
@@ -1101,47 +1140,6 @@ function ApplyIPOScreenContent() {
           />
         </View>
       </View>
-
-      {/* ── Active IPO Selector Modal ── */}
-      <Modal visible={showIPOPicker} transparent animationType="fade" onRequestClose={() => setShowIPOPicker(false)}>
-        <TouchableOpacity style={styles.modalOverlay} activeOpacity={1} onPress={() => setShowIPOPicker(false)}>
-          <View style={[styles.modalCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
-            <View style={[styles.modalHeader, { borderBottomColor: colors.border }]}>
-              <Text style={[styles.modalTitle, { color: colors.foreground }]}>Select Target IPO</Text>
-              <TouchableOpacity onPress={() => setShowIPOPicker(false)} hitSlop={8}>
-                <Feather name="x" size={18} color={colors.mutedForeground} />
-              </TouchableOpacity>
-            </View>
-            <ScrollView keyboardShouldPersistTaps="handled">
-              {activeIPOs.length === 0 ? (
-                <Text style={[styles.modalEmptyText, { color: colors.mutedForeground }]}>No active IPOs available.</Text>
-              ) : (
-                activeIPOs.map((ipo) => (
-                  <TouchableOpacity
-                    key={ipo.id}
-                    onPress={() => {
-                      setSelectedIpoId(ipo.id);
-                      setShowIPOPicker(false);
-                    }}
-                    style={[
-                      styles.modalOptionRow,
-                      { borderBottomColor: colors.border, backgroundColor: selectedIpoId === ipo.id ? colors.surface : 'transparent' },
-                    ]}
-                  >
-                    <View style={{ flex: 1 }}>
-                      <Text style={[styles.modalOptionName, { color: colors.foreground }]}>{ipo.ipo_name}</Text>
-                      <Text style={{ fontSize: 12, color: colors.mutedForeground, marginTop: 2 }}>
-                        Price: ₹{ipo.buy_price || '-'} · Lot Size: {ipo.quantity || '-'}
-                      </Text>
-                    </View>
-                    {selectedIpoId === ipo.id && <Feather name="check" size={16} color={colors.primary} />}
-                  </TouchableOpacity>
-                ))
-              )}
-            </ScrollView>
-          </View>
-        </TouchableOpacity>
-      </Modal>
 
       {/* ── Lot Selector Modal ── */}
       <Modal visible={Boolean(activeLotPickerUserId)} transparent animationType="fade" onRequestClose={() => setActiveLotPickerUserId(null)}>
@@ -1207,14 +1205,47 @@ function ApplyIPOScreenContent() {
               </TouchableOpacity>
             </View>
             <ScrollView keyboardShouldPersistTaps="handled">
+              {(() => {
+                const currentBank = activeBankPickerUserId
+                  ? (userSelectedBank[activeBankPickerUserId] !== undefined
+                      ? userSelectedBank[activeBankPickerUserId]
+                      : (users.find((u) => u.id === activeBankPickerUserId)?.bank_name || ''))
+                  : '';
+                return (
+                  <TouchableOpacity
+                    onPress={() => {
+                      if (activeBankPickerUserId) {
+                        setUserSelectedBank((prev) => ({ ...prev, [activeBankPickerUserId]: '' }));
+                        Haptics.selectionAsync();
+                      }
+                      setActiveBankPickerUserId(null);
+                    }}
+                    style={[
+                      styles.modalOptionRow,
+                      {
+                        borderBottomColor: colors.border,
+                        backgroundColor: currentBank === '' ? colors.surface : 'transparent',
+                        justifyContent: 'space-between',
+                      },
+                    ]}
+                  >
+                    <Text style={[styles.modalOptionName, { color: currentBank === '' ? colors.primary : colors.mutedForeground }]}>
+                      None (Optional)
+                    </Text>
+                    {currentBank === '' && <Feather name="check" size={16} color={colors.primary} />}
+                  </TouchableOpacity>
+                );
+              })()}
               {bankAccounts.length === 0 ? (
-                <Text style={[styles.modalEmptyText, { color: colors.mutedForeground }]}>No bank accounts added yet.</Text>
+                <Text style={[styles.modalEmptyText, { color: colors.mutedForeground }]}>
+                  No bank accounts added yet. Bank selection is optional.
+                </Text>
               ) : (
                 bankAccounts.map((b) => {
                   const currentBank = activeBankPickerUserId
-                    ? (userSelectedBank[activeBankPickerUserId] ||
-                       users.find((u) => u.id === activeBankPickerUserId)?.bank_name ||
-                       (bankAccounts[0]?.bank_name ?? ''))
+                    ? (userSelectedBank[activeBankPickerUserId] !== undefined
+                        ? userSelectedBank[activeBankPickerUserId]
+                        : (users.find((u) => u.id === activeBankPickerUserId)?.bank_name || ''))
                     : '';
                   const isSelected = currentBank === b.bank_name;
                   return (
@@ -1260,12 +1291,46 @@ function ApplyIPOScreenContent() {
               </TouchableOpacity>
             </View>
             <ScrollView keyboardShouldPersistTaps="handled">
+              {(() => {
+                const currentUpi = activeUpiPickerUserId
+                  ? (userSelectedUPI[activeUpiPickerUserId] !== undefined
+                      ? userSelectedUPI[activeUpiPickerUserId]
+                      : (users.find((u) => u.id === activeUpiPickerUserId)?.upi_id ||
+                         users.find((u) => u.id === activeUpiPickerUserId)?.upi_app ||
+                         ''))
+                  : '';
+                return (
+                  <TouchableOpacity
+                    onPress={() => {
+                      if (activeUpiPickerUserId) {
+                        setUserSelectedUPI((prev) => ({ ...prev, [activeUpiPickerUserId]: '' }));
+                        Haptics.selectionAsync();
+                      }
+                      setActiveUpiPickerUserId(null);
+                    }}
+                    style={[
+                      styles.modalOptionRow,
+                      {
+                        borderBottomColor: colors.border,
+                        backgroundColor: currentUpi === '' ? colors.surface : 'transparent',
+                        justifyContent: 'space-between',
+                      },
+                    ]}
+                  >
+                    <Text style={[styles.modalOptionName, { color: currentUpi === '' ? colors.primary : colors.mutedForeground }]}>
+                      None (Optional)
+                    </Text>
+                    {currentUpi === '' && <Feather name="check" size={16} color={colors.primary} />}
+                  </TouchableOpacity>
+                );
+              })()}
               {DEFAULT_UPI_APPS.map((app) => {
                 const currentUpi = activeUpiPickerUserId
-                  ? (userSelectedUPI[activeUpiPickerUserId] ||
-                     users.find((u) => u.id === activeUpiPickerUserId)?.upi_id ||
-                     users.find((u) => u.id === activeUpiPickerUserId)?.upi_app ||
-                     'HDFC UPI')
+                  ? (userSelectedUPI[activeUpiPickerUserId] !== undefined
+                      ? userSelectedUPI[activeUpiPickerUserId]
+                      : (users.find((u) => u.id === activeUpiPickerUserId)?.upi_id ||
+                         users.find((u) => u.id === activeUpiPickerUserId)?.upi_app ||
+                         ''))
                   : '';
                 const isSelected = currentUpi === app;
                 return (
@@ -1375,7 +1440,7 @@ const styles = StyleSheet.create({
     letterSpacing: 0.8,
   },
   changeIpoText: {
-    fontSize: 12,
+    fontSize: 11.5,
     fontFamily: 'GoogleSansFlex_600SemiBold',
   },
 
@@ -1396,11 +1461,6 @@ const styles = StyleSheet.create({
     fontFamily: 'GoogleSansFlex_700Bold',
     letterSpacing: -0.3,
   },
-  ipoShowcaseSub: {
-    fontSize: 12,
-    fontFamily: 'GoogleSansFlex_400Regular',
-    marginTop: 2,
-  },
   showcaseLogoWrap: {
     width: 44,
     height: 44,
@@ -1412,11 +1472,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     position: 'relative',
+    flexShrink: 0,
   },
   showcaseLogo: {
     ...StyleSheet.absoluteFillObject,
-    width: 44,
-    height: 44,
     resizeMode: 'contain',
   },
   showcaseAvatar: {
@@ -1430,26 +1489,6 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontFamily: 'GoogleSansFlex_700Bold',
   },
-  statusBadgeLive: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 5,
-    borderWidth: 1,
-  },
-  livePulseDot: {
-    width: 7,
-    height: 7,
-    borderRadius: 4,
-  },
-  liveBadgeText: {
-    fontSize: 10,
-    fontFamily: 'GoogleSansFlex_700Bold',
-    letterSpacing: 0.6,
-  },
-
   metricsBar: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1556,23 +1595,24 @@ const styles = StyleSheet.create({
     fontFamily: 'GoogleSansFlex_700Bold',
   },
 
-  categoryPillRow: {
+  categoryTrack: {
     flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
+    borderRadius: 11,
+    borderWidth: 1,
+    padding: 3,
+    gap: 4,
   },
   categoryPill: {
     flex: 1,
-    paddingVertical: 5,
-    paddingHorizontal: 8,
+    minHeight: 32,
     borderRadius: 8,
-    borderWidth: 1,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'transparent',
     alignItems: 'center',
     justifyContent: 'center',
   },
   categoryPillText: {
-    fontSize: 11,
-    fontFamily: 'GoogleSansFlex_700Bold',
+    fontSize: 12,
   },
   categoryNoticeBox: {
     flexDirection: 'row',

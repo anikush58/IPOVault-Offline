@@ -6,18 +6,15 @@ import {
   Image,
   InteractionManager,
   Keyboard,
-  Modal,
   NativeScrollEvent,
   NativeSyntheticEvent,
   Platform,
-  Pressable,
   RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
   TextInput,
   TouchableOpacity,
-  useWindowDimensions,
   View,
 } from 'react-native';
 import * as SplashScreen from 'expo-splash-screen';
@@ -30,12 +27,16 @@ import * as Haptics from 'expo-haptics';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useColors } from '@/hooks/useColors';
 import { useColorScheme } from '@/hooks/use-color-scheme';
+import { useResponsiveDimensions, type ResponsiveDimensions } from '@/hooks/useResponsiveDimensions';
+import { getIpoCardLogoMetrics } from '@/utils/responsive';
 import { Icon } from '@/components/ui/Icon';
 import { IconButton } from '@/components/ui/IconButton';
-import { IOSToggle } from '@/components/ui/IOSToggle';
-import { PrimaryCTAButton } from '@/components/ui/PrimaryCTAButton';
-import { ScoopedBottomSheet } from '@/components/ui/ScoopedBottomSheet';
 import { Tabs } from '@/components/ui/Tabs';
+import {
+  IPOHubFilterSheet,
+  type IpoHubMarketFilterOption,
+  type IpoHubSortOption,
+} from '@/components/ipo/IPOHubFilterSheet';
 import { NativeAdCard } from '@/components/ads/NativeAdCard';
 import { AdBannerSlot } from '@/components/ads/AdBannerSlot';
 import { IPOSkeletonList } from '@/components/ipo/IPOSkeleton';
@@ -60,8 +61,8 @@ import {
   getFirstAvailableIpoHubTab,
 } from '@/utils/ipoHubTabUtils';
 export { NewIpoTab, getFirstAvailableIpoHubTab };
-export type SortOption = 'DEFAULT' | 'GMP' | 'CLOSING_SOON';
-export type MarketFilterOption = 'ALL' | 'MAINBOARD' | 'SME';
+export type SortOption = IpoHubSortOption;
+export type MarketFilterOption = IpoHubMarketFilterOption;
 
 export const MARKET_OPTIONS: {
   key: MarketFilterOption;
@@ -71,6 +72,65 @@ export const MARKET_OPTIONS: {
   { key: 'MAINBOARD', label: 'Mainboard' },
   { key: 'SME', label: 'SME' },
 ];
+
+const TAB_LABELS: Record<NewIpoTab, string> = {
+  live: 'Live',
+  upcoming: 'Upcoming',
+  closed: 'Closed',
+  listed: 'Listed',
+};
+
+function isSmeBackendIpo(item: BackendIpo): boolean {
+  return item.marketSegment === 'SME' || ((item as any).issue_type || '').toUpperCase().includes('SME');
+}
+
+function matchesIpoTab(item: BackendIpo, tab: NewIpoTab): boolean {
+  const st = (item.status || '').toUpperCase().trim();
+  if (tab === 'live') {
+    return st === 'OPEN' || st === 'ACTIVE' || st === 'LIVE' || st === 'CLOSING_TODAY';
+  }
+  if (tab === 'upcoming') {
+    return item.status === 'UPCOMING';
+  }
+  if (tab === 'closed') {
+    return (
+      (st === 'CLOSED' || st.includes('ALLOT') || st.includes('AWAIT') || st === 'LISTING_PENDING') &&
+      st !== 'CLOSING_TODAY'
+    );
+  }
+  return st === 'LISTED' || st === 'LISTING_PENDING';
+}
+
+function filterBackendIposList(
+  items: BackendIpo[],
+  opts: {
+    marketFilter: MarketFilterOption;
+    onlyActiveGmp: boolean;
+    onlyClosingToday: boolean;
+    searchQuery: string;
+  }
+): BackendIpo[] {
+  let list = items;
+  if (opts.marketFilter === 'MAINBOARD') {
+    list = list.filter((i) => !isSmeBackendIpo(i));
+  } else if (opts.marketFilter === 'SME') {
+    list = list.filter(isSmeBackendIpo);
+  }
+  if (opts.onlyActiveGmp) {
+    list = list.filter(hasActiveGmp);
+  }
+  if (opts.onlyClosingToday) {
+    list = list.filter(isClosingToday);
+  }
+  if (opts.searchQuery.trim()) {
+    const q = opts.searchQuery.toLowerCase().trim();
+    list = list.filter((i) => {
+      const name = (i.company?.displayName || i.companyName || i.symbol || '').toLowerCase();
+      return name.includes(q);
+    });
+  }
+  return list;
+}
 
 function parseIpoDateToTimestamp(str?: string | null): number {
   if (!str) return Infinity;
@@ -101,28 +161,6 @@ function parseIpoDateToTimestamp(str?: string | null): number {
   const d = new Date(clean);
   return isNaN(d.getTime()) ? Infinity : d.getTime();
 }
-
-const SORT_OPTIONS: {
-  key: SortOption;
-  label: string;
-  sub: string;
-}[] = [
-  {
-    key: 'DEFAULT',
-    label: 'Timeline',
-    sub: 'Upcoming, live, then closed',
-  },
-  {
-    key: 'GMP',
-    label: 'Highest expected GMP',
-    sub: 'Top profit potential first',
-  },
-  {
-    key: 'CLOSING_SOON',
-    label: 'Closing soon',
-    sub: 'Nearest closing date first',
-  },
-];
 
 function getSortOptionLabel(key: SortOption): string {
   switch (key) {
@@ -306,6 +344,7 @@ interface NewIpoCardItemProps {
   tab: NewIpoTab;
   colors: any;
   isDark: boolean;
+  responsive: ResponsiveDimensions;
   onPress: (item: BackendIpo) => void;
 }
 
@@ -315,6 +354,7 @@ const NewIpoCardItem = React.memo(
     tab,
     colors,
     isDark,
+    responsive,
     onPress,
   }: NewIpoCardItemProps) {
     const router = useRouter();
@@ -432,8 +472,8 @@ const NewIpoCardItem = React.memo(
       (item as any).listing_date;
     const listingDateStr = formatSingleDate(listingDateRaw);
 
-    const dateLabel = isListed ? 'Listing Date' : 'Apply Dates';
-    const dateValueStr = isListed ? listingDateStr : applyDateStr;
+    const dateLabel = isListed ? 'Listing Date' : 'Bid Price';
+    const dateValueStr = isListed ? listingDateStr : priceBandText;
 
     const minInvestmentLabel = isListed ? 'Issue Price' : 'Min Investment';
     const minInvestmentValue = isListed
@@ -480,23 +520,23 @@ const NewIpoCardItem = React.memo(
       ? (exptProfitPerLot >= 0 ? `₹${exptProfitPerLot.toLocaleString('en-IN')}` : `-₹${Math.abs(exptProfitPerLot).toLocaleString('en-IN')}`)
       : '—';
 
-    const profitColor = exptProfitPerLot != null
-      ? (exptProfitPerLot >= 0 ? '#10B981' : '#EF4444')
-      : colors.mutedForeground;
-
     const row2Col1Label = isListed ? 'Listing Price' : 'Expt. GMP';
     const row2Col1Val = isListed
       ? (listingPrice != null ? `₹${listingPrice}` : gmpDisplay)
       : gmpDisplay;
     const row2Col1Color = isListed ? colors.foreground : gmpColor;
 
-    const row2Col2Label = isListed ? 'Listing Gain' : 'Expt. Profit/Lot';
+    const row2Col2Label = isListed ? 'Listing Gain' : 'Apply Dates';
     const row2Col2Val = isListed
-      ? (listingGainPct != null ? `${listingGainPct > 0 ? '+' : ''}${listingGainPct.toFixed(1)}%` : exptProfitDisplay)
-      : exptProfitDisplay;
+      ? (listingGainPct != null ? `${listingGainPct > 0 ? '+' : ''}${listingGainPct.toFixed(1)}%` : '—')
+      : applyDateStr;
     const row2Col2Color = isListed
-      ? (listingGainPct != null ? (listingGainPct >= 0 ? '#10B981' : '#EF4444') : profitColor)
-      : profitColor;
+      ? (listingGainPct != null ? (listingGainPct >= 0 ? '#10B981' : '#EF4444') : colors.mutedForeground)
+      : colors.foreground;
+
+    const categoryBaseColor = isSme ? '#EC4899' : '#4F46E5';
+    const categoryStrokeAndText = isDark ? (isSme ? '#F472B6' : '#818CF8') : categoryBaseColor;
+    const categoryFill = isSme ? 'rgba(236, 72, 153, 0.10)' : 'rgba(79, 70, 229, 0.10)';
 
     const row2Col3Label = isPro ? 'Applied' : (isListed ? 'Profit/Lot' : 'Allotment');
     const row2Col3Val = isPro
@@ -563,6 +603,13 @@ const NewIpoCardItem = React.memo(
       ? 'award'
       : 'lock';
 
+    const { card } = responsive;
+    const isNarrow = responsive.isNarrow;
+    const logoMetrics = getIpoCardLogoMetrics(card.logoSize);
+    const categoryPadH = Math.max(4, Math.round(card.badgePaddingH * 0.6));
+    const categoryPadV = Number(Math.max(1.5, card.badgePaddingV * 0.54).toFixed(1));
+    const categoryFontSize = Number(Math.max(8.5, card.badgeFontSize * 0.86).toFixed(1));
+
     return (
       <TouchableOpacity
         activeOpacity={0.88}
@@ -570,82 +617,105 @@ const NewIpoCardItem = React.memo(
         style={[
           styles.itemCard,
           {
+            marginHorizontal: card.marginHorizontal,
+            marginBottom: card.marginBottom,
             backgroundColor: colors.card,
             borderColor: colors.border,
           },
         ]}
       >
-        {/* Card Header Row: Logo + Company Title & Bid Price + Badges */}
-        <View style={styles.cardHeaderRow}>
-          <View style={styles.headerLeftCol}>
-            <View
-              style={[
-                styles.logoWrap,
-                {
-                  backgroundColor: '#FFFFFF',
-                  borderColor: isDark ? '#334155' : '#E5E7EB',
-                },
-              ]}
-            >
-              {logoUrl ? (
-                <Image source={{ uri: getResolvedLogoUrl(logoUrl) || logoUrl }} style={styles.logoImage} resizeMode="contain" />
-              ) : (
-                <LinearGradient
-                  colors={getAvatarGradient(companyName)}
-                  start={{ x: 0, y: 0 }}
-                  end={{ x: 1, y: 1 }}
-                  style={styles.avatar}
-                >
-                  <Text style={styles.avatarText}>{initials}</Text>
-                </LinearGradient>
-              )}
-            </View>
-
-            <View style={{ flex: 1, justifyContent: 'center' }}>
-              <Text style={[styles.companyTitle, { color: colors.foreground }]} numberOfLines={1} ellipsizeMode="tail">
-                {companyName}
-              </Text>
-              <View style={styles.bidPriceRow}>
-                <Text style={[styles.bidPriceLabel, { color: isDark ? '#94A3B8' : '#64748B' }]}>
-                  Bid Price:{' '}
-                </Text>
-                <Text style={[styles.bidPriceVal, { color: colors.foreground }]}>
-                  {priceBandText}
-                </Text>
-              </View>
-            </View>
+        {/* Card Header Row: Logo + (Title & Status on top, Category badge below) */}
+        <View style={[styles.cardHeaderRow, { paddingHorizontal: isNarrow ? 7 : 9 }]}>
+          <View
+            style={[
+              styles.logoWrap,
+              {
+                width: logoMetrics.size,
+                height: logoMetrics.size,
+                borderRadius: logoMetrics.radius,
+                marginRight: isNarrow ? 9 : 11,
+                backgroundColor: '#FFFFFF',
+                borderColor: isDark ? '#334155' : '#E5E7EB',
+              },
+            ]}
+          >
+            {logoUrl ? (
+              <Image source={{ uri: getResolvedLogoUrl(logoUrl) || logoUrl }} style={styles.logoImage} resizeMode="contain" />
+            ) : (
+              <LinearGradient
+                colors={getAvatarGradient(companyName)}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 1 }}
+                style={styles.avatar}
+              >
+                <Text style={[styles.avatarText, { fontSize: logoMetrics.avatarFontSize }]}>{initials}</Text>
+              </LinearGradient>
+            )}
           </View>
 
-          <View style={styles.badgesRow}>
-            {/* Segment Pill (Mainboard / SME) */}
-            <View
-              style={[
-                styles.segmentBadge,
-                {
-                  backgroundColor: isSme ? '#EC4899' : '#4F46E5',
-                  borderColor: isSme ? '#EC4899' : '#4F46E5',
-                },
-              ]}
-            >
-              <Text style={styles.segmentBadgeText}>
-                {isSme ? 'SME' : 'Mainboard'}
+          <View style={styles.headerRightContent}>
+            <View style={styles.headerTitleAndBadgesRow}>
+              <Text
+                style={[
+                  styles.companyTitle,
+                  { color: colors.foreground, fontSize: Math.max(12, card.titleFontSize - 2) },
+                ]}
+                numberOfLines={1}
+                ellipsizeMode="tail"
+                maxFontSizeMultiplier={1.2}
+              >
+                {companyName}
               </Text>
+
+              <View style={[styles.badgesRow, { gap: isNarrow ? 3.5 : 5 }]}>
+                {/* Status Pill */}
+                <View
+                  style={[
+                    styles.statusPillNew,
+                    {
+                      paddingHorizontal: card.badgePaddingH,
+                      paddingVertical: card.badgePaddingV,
+                      backgroundColor: statusPillBg,
+                      borderColor: statusPillBg,
+                    },
+                  ]}
+                >
+                  <Icon name={statusPillIcon as any} size={isNarrow ? 10 : 11} color="#FFFFFF" />
+                  <Text
+                    style={[styles.statusTextNew, { fontSize: card.badgeFontSize }]}
+                    numberOfLines={1}
+                    maxFontSizeMultiplier={1.12}
+                  >
+                    {statusPillLabel}
+                  </Text>
+                </View>
+              </View>
             </View>
 
-            {/* Status Pill */}
-            <View
-              style={[
-                styles.statusPillNew,
-                {
-                  backgroundColor: statusPillBg,
-                  borderColor: statusPillBg,
-                },
-              ]}
-            >
-              <Icon name={statusPillIcon as any} size={11} color="#FFFFFF" />
-              <Text style={styles.statusTextNew}>
-                {statusPillLabel}
-              </Text>
+            {/* Segment Pill (Mainboard / SME) below IPO name */}
+            <View style={styles.segmentBadgeRow}>
+              <View
+                style={[
+                  styles.segmentBadge,
+                  {
+                    paddingHorizontal: categoryPadH,
+                    paddingVertical: categoryPadV,
+                    backgroundColor: categoryFill,
+                    borderColor: categoryStrokeAndText,
+                  },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.segmentBadgeText,
+                    { fontSize: categoryFontSize, color: categoryStrokeAndText },
+                  ]}
+                  numberOfLines={1}
+                  maxFontSizeMultiplier={1.12}
+                >
+                  {isSme ? 'SME' : 'Mainboard'}
+                </Text>
+              </View>
             </View>
           </View>
         </View>
@@ -655,108 +725,208 @@ const NewIpoCardItem = React.memo(
           style={[
             styles.innerDataCardBox,
             {
+              paddingVertical: card.innerPadV,
+              paddingHorizontal: card.innerPadH,
               backgroundColor: colors.cardAlt,
               borderColor: colors.border,
             },
           ]}
         >
-          {/* Row 1: Apply Dates | Min Investment | Issue Size | Subscription */}
-          <View style={styles.innerDataRow}>
-            <View style={{ flex: 1.2 }}>
-              <Text style={[styles.innerDataLabel, { color: isDark ? '#94A3B8' : '#64748B' }]}>
+          {/* Row 1: Bid Price | Min Investment | Issue Size | Subscription */}
+          <View style={[styles.innerDataRow, { gap: card.colGap }]}>
+            <View style={{ flex: 1.05, minWidth: 0 }}>
+              <Text
+                style={[styles.innerDataLabel, { fontSize: card.dataLabelSize, color: isDark ? '#94A3B8' : '#64748B' }]}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.72}
+                maxFontSizeMultiplier={1.15}
+              >
                 {dateLabel}
               </Text>
-              <Text style={[styles.innerDataVal, { color: colors.foreground }]} numberOfLines={1}>
+              <Text
+                style={[styles.innerDataVal, { fontSize: card.dataValSize, color: colors.foreground }]}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.72}
+                maxFontSizeMultiplier={1.15}
+              >
                 {dateValueStr}
               </Text>
             </View>
 
-            <View style={{ flex: 1.2 }}>
-              <Text style={[styles.innerDataLabel, { color: isDark ? '#94A3B8' : '#64748B' }]}>
+            <View style={{ flex: 1.25, minWidth: 0 }}>
+              <Text
+                style={[styles.innerDataLabel, { fontSize: card.dataLabelSize, color: isDark ? '#94A3B8' : '#64748B' }]}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.72}
+                maxFontSizeMultiplier={1.15}
+              >
                 {minInvestmentLabel}
               </Text>
-              <Text style={[styles.innerDataVal, { color: colors.foreground }]} numberOfLines={1}>
+              <Text
+                style={[styles.innerDataVal, { fontSize: card.dataValSize, color: colors.foreground }]}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.72}
+                maxFontSizeMultiplier={1.15}
+              >
                 {minInvestmentValue}
               </Text>
             </View>
 
-            <View style={{ flex: 0.95 }}>
-              <Text style={[styles.innerDataLabel, { color: isDark ? '#94A3B8' : '#64748B' }]}>
+            <View style={{ flex: 0.9, minWidth: 0 }}>
+              <Text
+                style={[styles.innerDataLabel, { fontSize: card.dataLabelSize, color: isDark ? '#94A3B8' : '#64748B' }]}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.72}
+                maxFontSizeMultiplier={1.15}
+              >
                 Issue Size
               </Text>
-              <Text style={[styles.innerDataVal, { color: colors.foreground }]} numberOfLines={1}>
+              <Text
+                style={[styles.innerDataVal, { fontSize: card.dataValSize, color: colors.foreground }]}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.72}
+                maxFontSizeMultiplier={1.15}
+              >
                 {formatIssueSize(item.issueSize ?? (item as any).issue_size ?? (item as any).totalIssueSize ?? (item as any).total_issue_size)}
               </Text>
             </View>
 
-            <View style={{ flex: 1.05, alignItems: 'flex-end' }}>
-              <View style={{ width: 85, alignItems: 'flex-start' }}>
-                <Text style={[styles.innerDataLabel, { color: isDark ? '#94A3B8' : '#64748B' }]}>
-                  Subscription
-                </Text>
-                <Text style={[styles.innerDataVal, { color: colors.foreground }]} numberOfLines={1}>
-                  {subDisplay}
-                </Text>
-              </View>
+            <View style={{ flex: 1, minWidth: 0, alignItems: 'flex-end' }}>
+              <Text
+                style={[
+                  styles.innerDataLabel,
+                  { fontSize: card.dataLabelSize, color: isDark ? '#94A3B8' : '#64748B', textAlign: 'right' },
+                ]}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.72}
+                maxFontSizeMultiplier={1.15}
+              >
+                Subscription
+              </Text>
+              <Text
+                style={[
+                  styles.innerDataVal,
+                  { fontSize: card.dataValSize, color: colors.foreground, textAlign: 'right' },
+                ]}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.72}
+                maxFontSizeMultiplier={1.15}
+              >
+                {subDisplay}
+              </Text>
             </View>
           </View>
 
-          {/* Row 2: Expt. GMP | Expt. Profit/Lot | Allotment | Listing (or Listing Price | Listing Gain | Profit/Lot | Lot Size for Listed) */}
-          <View style={[styles.innerDataRow, { marginTop: 14, alignItems: 'center' }]}>
-            <View style={{ flex: 1.2 }}>
-              <Text style={[styles.innerDataLabel, { color: isDark ? '#94A3B8' : '#64748B' }]}>
+          {/* Row 2: Expt. GMP | Apply Dates | Allotment | Listing (or Listing Price | Listing Gain | Profit/Lot | Lot Size for Listed) */}
+          <View style={[styles.innerDataRow, { marginTop: card.rowGap, gap: card.colGap, alignItems: 'center' }]}>
+            <View style={{ flex: 1.05, minWidth: 0 }}>
+              <Text
+                style={[styles.innerDataLabel, { fontSize: card.dataLabelSize, color: isDark ? '#94A3B8' : '#64748B' }]}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.72}
+                maxFontSizeMultiplier={1.15}
+              >
                 {row2Col1Label}
               </Text>
-              <Text style={[styles.innerDataVal, { color: row2Col1Color }]} numberOfLines={1}>
+              <Text
+                style={[styles.innerDataVal, { fontSize: card.dataValSize, color: row2Col1Color }]}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.72}
+                maxFontSizeMultiplier={1.15}
+              >
                 {row2Col1Val}
               </Text>
             </View>
 
-            <View style={{ flex: 1.2 }}>
-              <Text style={[styles.innerDataLabel, { color: isDark ? '#94A3B8' : '#64748B' }]}>
+            <View style={{ flex: 1.25, minWidth: 0 }}>
+              <Text
+                style={[styles.innerDataLabel, { fontSize: card.dataLabelSize, color: isDark ? '#94A3B8' : '#64748B' }]}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.72}
+                maxFontSizeMultiplier={1.15}
+              >
                 {row2Col2Label}
               </Text>
-              <Text style={[styles.innerDataVal, { color: row2Col2Color }]} numberOfLines={1}>
+              <Text
+                style={[styles.innerDataVal, { fontSize: card.dataValSize, color: row2Col2Color }]}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.72}
+                maxFontSizeMultiplier={1.15}
+              >
                 {row2Col2Val}
               </Text>
             </View>
 
-            <View style={{ flex: 0.95 }}>
-              <Text style={[styles.innerDataLabel, { color: isDark ? '#94A3B8' : '#64748B' }]}>
+            <View style={{ flex: 0.9, minWidth: 0 }}>
+              <Text
+                style={[styles.innerDataLabel, { fontSize: card.dataLabelSize, color: isDark ? '#94A3B8' : '#64748B' }]}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.72}
+                maxFontSizeMultiplier={1.15}
+              >
                 {row2Col3Label}
               </Text>
               <Text
                 style={[
                   styles.innerDataVal,
                   {
+                    fontSize: card.dataValSize,
                     color: row2Col3Color,
                     fontFamily: isAllotmentOut && !isListed ? 'GoogleSansFlex_700Bold' : 'GoogleSansFlex_600SemiBold',
                   },
                 ]}
                 numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.72}
+                maxFontSizeMultiplier={1.15}
               >
                 {row2Col3Val}
               </Text>
             </View>
 
-            <View style={{ flex: 1.05, alignItems: 'flex-end' }}>
-              <View style={{ width: 85, alignItems: 'flex-start' }}>
-                <Text style={[styles.innerDataLabel, { color: isDark ? '#94A3B8' : '#64748B' }]}>
-                  {row2Col4Label}
-                </Text>
-                <Text
-                  style={[
-                    styles.innerDataVal,
-                    {
-                      color: row2Col4Color,
-                      fontFamily: isPro && allottedCount > 0 ? 'GoogleSansFlex_700Bold' : 'GoogleSansFlex_600SemiBold',
-                    },
-                  ]}
-                  numberOfLines={1}
-                >
-                  {row2Col4Val}
-                </Text>
-              </View>
+            <View style={{ flex: 1, minWidth: 0, alignItems: 'flex-end' }}>
+              <Text
+                style={[
+                  styles.innerDataLabel,
+                  { fontSize: card.dataLabelSize, color: isDark ? '#94A3B8' : '#64748B', textAlign: 'right' },
+                ]}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.72}
+                maxFontSizeMultiplier={1.15}
+              >
+                {row2Col4Label}
+              </Text>
+              <Text
+                style={[
+                  styles.innerDataVal,
+                  {
+                    fontSize: card.dataValSize,
+                    color: row2Col4Color,
+                    textAlign: 'right',
+                    fontFamily: isPro && allottedCount > 0 ? 'GoogleSansFlex_700Bold' : 'GoogleSansFlex_600SemiBold',
+                  },
+                ]}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.72}
+                maxFontSizeMultiplier={1.15}
+              >
+                {row2Col4Val}
+              </Text>
             </View>
           </View>
         </View>
@@ -823,14 +993,16 @@ export default function NewIposScreen() {
 
   const searchBarHeight = searchAnim.interpolate({
     inputRange: [0, 1],
-    outputRange: [0, 52],
+    outputRange: [0, 54],
   });
   const searchBarOpacity = searchAnim.interpolate({
     inputRange: [0, 0.4, 1],
     outputRange: [0, 0, 1],
   });
 
-  const { width: screenWidth } = useWindowDimensions();
+  const responsive = useResponsiveDimensions();
+  const screenWidth = responsive.width;
+  const [measuredHeaderHeight, setMeasuredHeaderHeight] = useState(0);
   const horizontalScrollViewRef = useRef<ScrollView>(null);
   const userSelectedTabRef = useRef<boolean>(false);
   const hasAutoSelectedTabRef = useRef<boolean>(false);
@@ -849,12 +1021,6 @@ export default function NewIposScreen() {
   const [showFilterModal, setShowFilterModal] = useState(false);
 
   const hasActiveFilter = marketFilter !== 'ALL' || onlyActiveGmp || onlyClosingToday || sortBy !== 'DEFAULT';
-
-  const activeFilterCount =
-    (tempMarketFilter !== 'ALL' ? 1 : 0) +
-    (tempOnlyActiveGmp ? 1 : 0) +
-    (tempOnlyClosingToday ? 1 : 0) +
-    (tempSortBy !== 'DEFAULT' ? 1 : 0);
 
   const filterChipLabel = useMemo(() => {
     const labels: string[] = [];
@@ -1205,56 +1371,79 @@ export default function NewIposScreen() {
     }
   }, [fetchBackendIpos]);
 
-  const filteredRawIpos = useMemo(() => {
-    let list = rawIpos;
-    if (marketFilter === 'MAINBOARD') {
-      list = list.filter((i) => i.marketSegment !== 'SME');
-    } else if (marketFilter === 'SME') {
-      list = list.filter((i) => i.marketSegment === 'SME' || ((i as any).issue_type || '').toUpperCase().includes('SME'));
-    }
-    if (onlyActiveGmp) {
-      list = list.filter(hasActiveGmp);
-    }
-    if (onlyClosingToday) {
-      list = list.filter(isClosingToday);
-    }
-    if (searchQuery.trim()) {
-      const q = searchQuery.toLowerCase().trim();
-      list = list.filter((i) => {
-        const name = (i.company?.displayName || i.companyName || i.symbol || '').toLowerCase();
-        return name.includes(q);
-      });
-    }
-    return list;
-  }, [rawIpos, marketFilter, onlyActiveGmp, onlyClosingToday, searchQuery]);
+  const filteredRawIpos = useMemo(
+    () =>
+      filterBackendIposList(rawIpos, {
+        marketFilter,
+        onlyActiveGmp,
+        onlyClosingToday,
+        searchQuery,
+      }),
+    [rawIpos, marketFilter, onlyActiveGmp, onlyClosingToday, searchQuery]
+  );
 
-  const liveList = useMemo(() => {
-    return filteredRawIpos.filter((item) => {
-      const st = (item.status || '').toUpperCase().trim();
-      return st === 'OPEN' || st === 'ACTIVE' || st === 'LIVE' || st === 'CLOSING_TODAY';
+  const filterSheetStats = useMemo(() => {
+    if (!showFilterModal) {
+      return {
+        activeTabMatchCount: 0,
+        totalMatchCount: 0,
+        counts: { all: 0, mainboard: 0, sme: 0, positiveGmp: 0, closingToday: 0 },
+      };
+    }
+    const baseSearchList = filterBackendIposList(rawIpos, {
+      marketFilter: 'ALL',
+      onlyActiveGmp: false,
+      onlyClosingToday: false,
+      searchQuery,
     });
-  }, [filteredRawIpos]);
+    const smeCount = baseSearchList.filter(isSmeBackendIpo).length;
+    const mainboardCount = baseSearchList.length - smeCount;
 
-  const upcomingList = useMemo(() => {
-    return filteredRawIpos.filter((item) => item.status === 'UPCOMING');
-  }, [filteredRawIpos]);
-
-  const closedList = useMemo(() => {
-    return filteredRawIpos.filter((item) => {
-      const st = (item.status || '').toUpperCase();
-      return (
-        (st === 'CLOSED' || st.includes('ALLOT') || st.includes('AWAIT') || st === 'LISTING_PENDING') &&
-        st !== 'CLOSING_TODAY'
-      );
+    const marketScoped = filterBackendIposList(baseSearchList, {
+      marketFilter: tempMarketFilter,
+      onlyActiveGmp: false,
+      onlyClosingToday: false,
+      searchQuery: '',
     });
-  }, [filteredRawIpos]);
-
-  const listedList = useMemo(() => {
-    return filteredRawIpos.filter((item) => {
-      const st = (item.status || '').toUpperCase();
-      return st === 'LISTED' || st === 'LISTING_PENDING';
+    const draftMatched = filterBackendIposList(marketScoped, {
+      marketFilter: 'ALL',
+      onlyActiveGmp: tempOnlyActiveGmp,
+      onlyClosingToday: tempOnlyClosingToday,
+      searchQuery: '',
     });
-  }, [filteredRawIpos]);
+
+    return {
+      activeTabMatchCount: draftMatched.filter((item) => matchesIpoTab(item, activeTab)).length,
+      totalMatchCount: draftMatched.length,
+      counts: {
+        all: baseSearchList.length,
+        mainboard: mainboardCount,
+        sme: smeCount,
+        positiveGmp: marketScoped.filter(hasActiveGmp).length,
+        closingToday: marketScoped.filter(isClosingToday).length,
+      },
+    };
+  }, [showFilterModal, rawIpos, searchQuery, tempMarketFilter, tempOnlyActiveGmp, tempOnlyClosingToday, activeTab]);
+
+  const liveList = useMemo(
+    () => filteredRawIpos.filter((item) => matchesIpoTab(item, 'live')),
+    [filteredRawIpos]
+  );
+
+  const upcomingList = useMemo(
+    () => filteredRawIpos.filter((item) => matchesIpoTab(item, 'upcoming')),
+    [filteredRawIpos]
+  );
+
+  const closedList = useMemo(
+    () => filteredRawIpos.filter((item) => matchesIpoTab(item, 'closed')),
+    [filteredRawIpos]
+  );
+
+  const listedList = useMemo(
+    () => filteredRawIpos.filter((item) => matchesIpoTab(item, 'listed')),
+    [filteredRawIpos]
+  );
 
   // Pre-sorted lists for all 4 tabs so tab switching never executes array sorts
   const sortedTabLists = useMemo(() => {
@@ -1380,6 +1569,7 @@ export default function NewIposScreen() {
               tab={tab}
               colors={colors}
               isDark={isDark}
+              responsive={responsive}
               onPress={handleCardPress}
             />
             {showNativeAd && <NativeAdCard />}
@@ -1388,7 +1578,7 @@ export default function NewIposScreen() {
       };
       return TabIpoCard;
     },
-    [colors, isDark, handleCardPress, liveList.length, upcomingList.length, closedList.length, listedList.length]
+    [colors, isDark, responsive, handleCardPress, liveList.length, upcomingList.length, closedList.length, listedList.length]
   );
 
   const renderLiveItem = useMemo(() => renderItemForTab('live'), [renderItemForTab]);
@@ -1408,7 +1598,18 @@ export default function NewIposScreen() {
     [liveList.length, upcomingList.length, closedList.length, listedList.length]
   );
 
-  const listTopPad = topPad + (showSearch ? 168 : 120) + (hasActiveFilter ? 44 : 0);
+  const estimatedHeaderHeight =
+    topPad +
+    responsive.header.minHeight +
+    8 +
+    (showSearch ? 54 : 0) +
+    responsive.tabs.pillTrackMinHeight +
+    (hasActiveFilter ? 46 : 16);
+  const listTopPad = measuredHeaderHeight > 0 ? measuredHeaderHeight : estimatedHeaderHeight;
+  const listBottomPad = Math.max(
+    insets.bottom + responsive.nav.capsuleHeight + 24,
+    responsive.nav.capsuleHeight + 36,
+  );
 
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
@@ -1416,6 +1617,12 @@ export default function NewIposScreen() {
 
       {/* Floating Blurred App Bar & Sub-Tabs Header */}
       <View
+        onLayout={(e) => {
+          const h = Math.ceil(e.nativeEvent.layout.height);
+          if (h > 0 && Math.abs(h - measuredHeaderHeight) > 1) {
+            setMeasuredHeaderHeight(h);
+          }
+        }}
         style={[
           styles.floatingHeaderContainer,
           {
@@ -1442,9 +1649,30 @@ export default function NewIposScreen() {
         </Animated.View>
 
         {/* App Bar Header */}
-        <View style={styles.header}>
+        <View
+          style={[
+            styles.header,
+            {
+              minHeight: responsive.header.minHeight,
+              paddingHorizontal: responsive.header.horizontalPadding,
+            },
+          ]}
+        >
           <View style={styles.headerTitleRow}>
-            <Text style={[styles.headerTitle, { color: colors.foreground }]}>
+            <Text
+              style={[
+                styles.headerTitle,
+                {
+                  color: colors.foreground,
+                  fontSize: responsive.header.titleFontSize,
+                  lineHeight: responsive.header.titleLineHeight,
+                },
+              ]}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.8}
+              maxFontSizeMultiplier={1.2}
+            >
               IPO Hub
             </Text>
             {!!syncStatusLabel && (
@@ -1460,6 +1688,9 @@ export default function NewIposScreen() {
                 <Text
                   style={[styles.statusChipText, { color: colors.mutedForeground }]}
                   numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.82}
+                  maxFontSizeMultiplier={1.15}
                 >
                   {syncStatusLabel}
                 </Text>
@@ -1467,7 +1698,7 @@ export default function NewIposScreen() {
             )}
           </View>
 
-          <View style={styles.headerRightActions}>
+          <View style={[styles.headerRightActions, { gap: responsive.header.actionGap }]}>
             <IconButton
               name={showSearch ? 'x' : 'search'}
               variant={showSearch ? 'primary' : 'surface'}
@@ -1488,11 +1719,13 @@ export default function NewIposScreen() {
           style={[
             styles.searchWrap,
             {
+              paddingHorizontal: responsive.header.horizontalPadding,
               height: searchBarHeight,
               opacity: searchBarOpacity,
               overflow: 'hidden',
             },
           ]}
+          pointerEvents={showSearch ? 'auto' : 'none'}
         >
           <View
             style={[
@@ -1509,6 +1742,7 @@ export default function NewIposScreen() {
               placeholderTextColor={colors.mutedForeground}
               style={[styles.searchInput, { color: colors.foreground }]}
               autoCorrect={false}
+              returnKeyType="search"
             />
             {searchQuery.length > 0 && (
               <TouchableOpacity onPress={() => setSearchQuery('')} hitSlop={10}>
@@ -1519,10 +1753,16 @@ export default function NewIposScreen() {
         </Animated.View>
 
         {/* Sub-Tab Bar matching Manage Users spacing & badge pills */}
-        <View style={{ paddingHorizontal: 16, marginTop: 4, marginBottom: hasActiveFilter ? 8 : 12 }}>
+        <View
+          style={{
+            paddingHorizontal: responsive.header.horizontalPadding,
+            marginTop: 4,
+            marginBottom: hasActiveFilter ? 8 : 10,
+          }}
+        >
           <Tabs
             variant="pills"
-            height={36}
+            height={responsive.tabs.pillTrackMinHeight}
             tabs={tabsConfig}
             activeTab={activeTab}
             onChange={(newTab) => handleTabPress(newTab as NewIpoTab)}
@@ -1625,7 +1865,7 @@ export default function NewIposScreen() {
                     ListHeaderComponent={ipoHubAdHeader}
                     contentContainerStyle={{
                       paddingTop: listTopPad,
-                      paddingBottom: Math.max(insets.bottom + 85, 100),
+                      paddingBottom: listBottomPad,
                     }}
                     showsVerticalScrollIndicator={false}
                     initialNumToRender={6}
@@ -1653,237 +1893,37 @@ export default function NewIposScreen() {
         </ScrollView>
       )}
 
-      {/* Filter & Sort Modal Dialog */}
-      {/* Filter & Sort Modal Dialog */}
-      <Modal
+      {/* Redesigned IPO Hub Filter & Sort Sheet */}
+      <IPOHubFilterSheet
         visible={showFilterModal}
-        animationType="fade"
-        transparent
-        onRequestClose={() => {
+        onClose={() => setShowFilterModal(false)}
+        marketFilter={tempMarketFilter}
+        onChangeMarketFilter={setTempMarketFilter}
+        onlyActiveGmp={tempOnlyActiveGmp}
+        onChangeOnlyActiveGmp={setTempOnlyActiveGmp}
+        onlyClosingToday={tempOnlyClosingToday}
+        onChangeOnlyClosingToday={setTempOnlyClosingToday}
+        sortBy={tempSortBy}
+        onChangeSortBy={setTempSortBy}
+        onReset={() => {
+          setTempMarketFilter('ALL');
+          setTempOnlyActiveGmp(false);
+          setTempOnlyClosingToday(false);
+          setTempSortBy('DEFAULT');
+        }}
+        onApply={() => {
+          setMarketFilter(tempMarketFilter);
+          setIncludeSme(tempMarketFilter !== 'MAINBOARD');
+          setOnlyActiveGmp(tempOnlyActiveGmp);
+          setOnlyClosingToday(tempOnlyClosingToday);
+          setSortBy(tempSortBy);
           setShowFilterModal(false);
         }}
-      >
-        <View style={styles.centerModalOverlay}>
-          <Pressable
-            style={styles.backdropDismiss}
-            onPress={() => {
-              setShowFilterModal(false);
-            }}
-          />
-          <View
-            style={[
-              styles.modalCard,
-              {
-                backgroundColor: colors.card,
-                borderColor: colors.border,
-              },
-            ]}
-          >
-            {/* Modal Header */}
-            <View style={[styles.modalHeader, { borderBottomColor: colors.border }]}>
-              <View style={styles.modalHeaderTitleGroup}>
-                <View>
-                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                    <Text style={[styles.modalTitle, { color: colors.foreground }]}>Filter & Sort</Text>
-                    {activeFilterCount > 0 && (
-                      <View style={[styles.modalActiveBadge, { backgroundColor: colors.primary }]}>
-                        <Text style={[styles.modalActiveBadgeText, { color: colors.primaryForeground }]}>
-                          {activeFilterCount}
-                        </Text>
-                      </View>
-                    )}
-                  </View>
-                </View>
-              </View>
-
-              <TouchableOpacity
-                onPress={() => {
-                  setShowFilterModal(false);
-                }}
-                style={[
-                  styles.modalCloseBtn,
-                  { backgroundColor: colors.surface, borderColor: colors.border },
-                ]}
-                hitSlop={8}
-                activeOpacity={0.7}
-              >
-                <Icon name="x" size={16} color={colors.mutedForeground} />
-              </TouchableOpacity>
-            </View>
-
-            <ScrollView
-              style={{ flexShrink: 1, flexGrow: 0 }}
-              showsVerticalScrollIndicator={false}
-              bounces={false}
-              keyboardShouldPersistTaps="handled"
-              contentContainerStyle={styles.modalScrollContent}
-            >
-              {/* SECTION: Market as Single-Select Chips */}
-              <View style={styles.sectionContainer}>
-                <Text style={[styles.sectionTitle, { color: colors.mutedForeground }]}>MARKET</Text>
-                <View style={styles.chipRow}>
-                  {MARKET_OPTIONS.map((opt) => {
-                    const isSelected = tempMarketFilter === opt.key;
-                    return (
-                      <TouchableOpacity
-                        key={opt.key}
-                        activeOpacity={0.75}
-                        onPress={() => {
-                          setTempMarketFilter(opt.key);
-                          try { Haptics.selectionAsync(); } catch {}
-                        }}
-                        style={[
-                          styles.chip,
-                          {
-                            backgroundColor: isSelected
-                              ? (isDark ? 'rgba(99, 102, 241, 0.14)' : '#EEF2FF')
-                              : colors.surface,
-                            borderColor: isSelected ? colors.primary : colors.border,
-                          },
-                        ]}
-                      >
-                        <Text
-                          style={[
-                            styles.chipText,
-                            { color: isSelected ? colors.primary : colors.foreground },
-                          ]}
-                        >
-                          {opt.label}
-                        </Text>
-                        {isSelected && (
-                          <Icon name="check" size={12} color={colors.primary} style={{ marginLeft: 4 }} />
-                        )}
-                      </TouchableOpacity>
-                    );
-                  })}
-                </View>
-              </View>
-
-              {/* SECTION: Conditions */}
-              <View style={styles.sectionContainer}>
-                <Text style={[styles.sectionTitle, { color: colors.mutedForeground }]}>CONDITIONS</Text>
-                <View style={[styles.filterTogglesCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-                  <View style={styles.filterSwitchRow}>
-                    <View style={{ flex: 1, paddingRight: 12 }}>
-                      <Text style={[styles.filterSwitchLabel, { color: colors.foreground }]}>
-                        Positive GMP Only
-                      </Text>
-                      <Text style={[styles.filterSwitchSub, { color: colors.mutedForeground }]}>
-                        Hide IPOs without positive grey market premium
-                      </Text>
-                    </View>
-                    <IOSToggle
-                      value={tempOnlyActiveGmp}
-                      onValueChange={(val) => {
-                        setTempOnlyActiveGmp(val);
-                        try { Haptics.selectionAsync(); } catch {}
-                      }}
-                      activeColor={colors.primary}
-                    />
-                  </View>
-
-                  <View style={[styles.filterSwitchDivider, { backgroundColor: colors.border }]} />
-
-                  <View style={styles.filterSwitchRow}>
-                    <View style={{ flex: 1, paddingRight: 12 }}>
-                      <Text style={[styles.filterSwitchLabel, { color: colors.foreground }]}>
-                        Closing Today
-                      </Text>
-                      <Text style={[styles.filterSwitchSub, { color: colors.mutedForeground }]}>
-                        Show IPOs whose bidding window closes today
-                      </Text>
-                    </View>
-                    <IOSToggle
-                      value={tempOnlyClosingToday}
-                      onValueChange={(val) => {
-                        setTempOnlyClosingToday(val);
-                        try { Haptics.selectionAsync(); } catch {}
-                      }}
-                      activeColor={colors.primary}
-                    />
-                  </View>
-                </View>
-              </View>
-
-              {/* SECTION: Sort by as Single-Select Chips */}
-              <View style={styles.sectionContainer}>
-                <Text style={[styles.sectionTitle, { color: colors.mutedForeground }]}>SORT BY</Text>
-                <View style={styles.chipRow}>
-                  {SORT_OPTIONS.map((opt) => {
-                    const isSelected = tempSortBy === opt.key;
-                    return (
-                      <TouchableOpacity
-                        key={opt.key}
-                        activeOpacity={0.75}
-                        onPress={() => {
-                          setTempSortBy(opt.key);
-                          try { Haptics.selectionAsync(); } catch {}
-                        }}
-                        style={[
-                          styles.chip,
-                          {
-                            backgroundColor: isSelected
-                              ? (isDark ? 'rgba(99, 102, 241, 0.14)' : '#EEF2FF')
-                              : colors.surface,
-                            borderColor: isSelected ? colors.primary : colors.border,
-                          },
-                        ]}
-                      >
-                        <Text
-                          style={[
-                            styles.chipText,
-                            { color: isSelected ? colors.primary : colors.foreground },
-                          ]}
-                        >
-                          {opt.label}
-                        </Text>
-                        {isSelected && (
-                          <Icon name="check" size={12} color={colors.primary} style={{ marginLeft: 4 }} />
-                        )}
-                      </TouchableOpacity>
-                    );
-                  })}
-                </View>
-              </View>
-            </ScrollView>
-
-            {/* Modal Footer: Reset & Apply */}
-            <View style={[styles.modalFooter, { borderTopColor: colors.border }]}>
-              <TouchableOpacity
-                onPress={() => {
-                  setTempMarketFilter('ALL');
-                  setTempOnlyActiveGmp(false);
-                  setTempOnlyClosingToday(false);
-                  setTempSortBy('DEFAULT');
-                  try { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); } catch {}
-                }}
-                style={[
-                  styles.modalResetBtn,
-                  { backgroundColor: colors.surface, borderColor: colors.border },
-                ]}
-                activeOpacity={0.8}
-              >
-                <Icon name="rotate-ccw" size={13} color={colors.foreground} style={{ marginRight: 6 }} />
-                <Text style={[styles.modalResetBtnText, { color: colors.foreground }]}>Reset</Text>
-              </TouchableOpacity>
-
-              <PrimaryCTAButton
-                onPress={() => {
-                  setMarketFilter(tempMarketFilter);
-                  setIncludeSme(tempMarketFilter !== 'MAINBOARD');
-                  setOnlyActiveGmp(tempOnlyActiveGmp);
-                  setOnlyClosingToday(tempOnlyClosingToday);
-                  setSortBy(tempSortBy);
-                  setShowFilterModal(false);
-                  try { Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success); } catch {}
-                }}
-                title="Apply"
-                style={{ flex: 1 }}
-              />
-            </View>
-          </View>
-        </View>
-      </Modal>
+        activeTabLabel={TAB_LABELS[activeTab]}
+        activeTabMatchCount={filterSheetStats.activeTabMatchCount}
+        totalMatchCount={filterSheetStats.totalMatchCount}
+        counts={filterSheetStats.counts}
+      />
     </View>
   );
 }
@@ -1900,7 +1940,8 @@ const styles = StyleSheet.create({
   },
   header: {
     paddingHorizontal: 16,
-    height: 56,
+    minHeight: 48,
+    paddingVertical: 4,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
@@ -1910,6 +1951,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
+    flexShrink: 0,
   },
   headerEyebrowRow: {
     flexDirection: 'row',
@@ -1926,6 +1968,7 @@ const styles = StyleSheet.create({
   },
   headerTitleRow: {
     flex: 1,
+    minWidth: 0,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
@@ -1937,6 +1980,7 @@ const styles = StyleSheet.create({
     borderRadius: 9999,
     borderWidth: 1,
     flexShrink: 1,
+    minWidth: 0,
     justifyContent: 'center',
   },
   statusChipText: {
@@ -1945,16 +1989,15 @@ const styles = StyleSheet.create({
     lineHeight: 14,
   },
   headerTitle: {
-    fontSize: 30,
+    fontSize: 28,
     fontFamily: 'GoogleSansFlex_700Bold',
-    letterSpacing: -0.8,
-    lineHeight: 34,
-    flexShrink: 0,
+    letterSpacing: -0.7,
+    lineHeight: 33,
+    flexShrink: 1,
   },
   searchWrap: {
     paddingHorizontal: 16,
-    paddingTop: 8,
-    paddingBottom: 4,
+    justifyContent: 'center',
   },
   searchInputWrap: {
     flexDirection: 'row',
@@ -1967,8 +2010,13 @@ const styles = StyleSheet.create({
   },
   searchInput: {
     flex: 1,
+    minWidth: 0,
     fontSize: 14,
     fontFamily: 'GoogleSansFlex_400Regular',
+    padding: 0,
+    paddingVertical: 0,
+    includeFontPadding: false,
+    textAlignVertical: 'center',
   },
   subTabBarWrap: {
     paddingTop: 4,
@@ -2079,20 +2127,28 @@ const styles = StyleSheet.create({
   },
   cardHeaderRow: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
+    justifyContent: 'flex-start',
     alignItems: 'center',
     marginBottom: 12,
     paddingHorizontal: 9,
   },
-  headerLeftCol: {
+  headerRightContent: {
+    flex: 1,
+    minWidth: 0,
+    justifyContent: 'center',
+  },
+  headerTitleAndBadgesRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    flex: 1,
-    marginRight: 8,
+    justifyContent: 'space-between',
+    gap: 6,
+    marginBottom: 4,
+  },
+  segmentBadgeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
   },
   logoWrap: {
-    width: 44,
-    height: 44,
     borderRadius: 12,
     borderWidth: 1,
     overflow: 'hidden',
@@ -2100,13 +2156,11 @@ const styles = StyleSheet.create({
     margin: 0,
     alignItems: 'center',
     justifyContent: 'center',
-    marginRight: 10,
     position: 'relative',
+    flexShrink: 0,
   },
   logoImage: {
     ...StyleSheet.absoluteFillObject,
-    width: 44,
-    height: 44,
     resizeMode: 'contain',
   },
   avatar: {
@@ -2121,39 +2175,28 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
   },
   companyTitle: {
-    fontSize: 16.5,
+    flex: 1,
+    minWidth: 0,
+    fontSize: 14.5,
     fontFamily: 'GoogleSansFlex_700Bold',
     letterSpacing: -0.2,
-    marginBottom: 2,
-  },
-  bidPriceRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  bidPriceLabel: {
-    fontSize: 12.5,
-    fontFamily: 'GoogleSansFlex_400Regular',
-  },
-  bidPriceVal: {
-    fontSize: 12.5,
-    fontFamily: 'GoogleSansFlex_700Bold',
   },
   badgesRow: {
     flexDirection: 'row',
     alignItems: 'center',
+    flexShrink: 0,
     gap: 5,
   },
   segmentBadge: {
-    borderRadius: 6,
+    borderRadius: 5,
     borderWidth: 1,
-    paddingHorizontal: 7,
-    paddingVertical: 3.5,
+    paddingHorizontal: 4,
+    paddingVertical: 1.8,
     alignItems: 'center',
     justifyContent: 'center',
   },
   segmentBadgeText: {
-    color: '#FFFFFF',
-    fontSize: 10,
+    fontSize: 9,
     fontFamily: 'GoogleSansFlex_700Bold',
   },
   statusPillNew: {
@@ -2191,7 +2234,7 @@ const styles = StyleSheet.create({
     fontFamily: 'GoogleSansFlex_700Bold',
   },
   innerApplyBtn: {
-    width: 94,
+    width: '100%',
     borderRadius: 9999,
     paddingVertical: 7.5,
     alignItems: 'center',
@@ -2231,165 +2274,6 @@ const styles = StyleSheet.create({
   },
   statusPillText: {
     fontSize: 9.5,
-    fontFamily: 'GoogleSansFlex_700Bold',
-  },
-  centerModalOverlay: {
-    flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.55)',
-    justifyContent: 'center',
-    alignItems: 'center',
-    padding: 20,
-  },
-  backdropDismiss: {
-    ...StyleSheet.absoluteFillObject,
-  },
-  modalCard: {
-    width: '100%',
-    maxWidth: 420,
-    maxHeight: '88%',
-    borderRadius: 24,
-    borderWidth: 1,
-    overflow: 'hidden',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 10 },
-    shadowOpacity: 0.18,
-    shadowRadius: 24,
-    elevation: 10,
-  },
-  modalHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 20,
-    paddingVertical: 16,
-    borderBottomWidth: 1,
-  },
-  modalHeaderTitleGroup: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    flex: 1,
-  },
-  modalHeaderIconWrap: {
-    width: 38,
-    height: 38,
-    borderRadius: 12,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  modalTitle: {
-    fontSize: 17,
-    fontFamily: 'GoogleSansFlex_700Bold',
-    letterSpacing: -0.2,
-  },
-  modalSubtitle: {
-    fontSize: 11.5,
-    fontFamily: 'GoogleSansFlex_400Regular',
-    marginTop: 1,
-  },
-  modalActiveBadge: {
-    paddingHorizontal: 7,
-    paddingVertical: 1,
-    borderRadius: 10,
-  },
-  modalActiveBadgeText: {
-    fontSize: 10,
-    fontFamily: 'GoogleSansFlex_700Bold',
-  },
-  modalCloseBtn: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  modalScrollContent: {
-    paddingHorizontal: 20,
-    paddingTop: 16,
-    paddingBottom: 16,
-    gap: 16,
-  },
-  sectionContainer: {},
-  sectionTitle: {
-    fontSize: 10.5,
-    fontFamily: 'GoogleSansFlex_700Bold',
-    letterSpacing: 0.8,
-    marginBottom: 10,
-    textTransform: 'uppercase',
-  },
-  chipRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
-  },
-  chip: {
-    height: 38,
-    paddingHorizontal: 14,
-    borderRadius: 12,
-    borderWidth: 1.5,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  chipText: {
-    fontSize: 12.5,
-    fontFamily: 'GoogleSansFlex_600SemiBold',
-  },
-  filterTogglesCard: {
-    borderRadius: 14,
-    borderWidth: 1,
-    paddingHorizontal: 14,
-    paddingVertical: 4,
-  },
-  filterSwitchRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingVertical: 11,
-  },
-  filterSwitchLabel: {
-    fontSize: 13.5,
-    fontFamily: 'GoogleSansFlex_600SemiBold',
-  },
-  filterSwitchSub: {
-    fontSize: 11,
-    fontFamily: 'GoogleSansFlex_400Regular',
-    marginTop: 2,
-  },
-  filterSwitchDivider: {
-    height: 1,
-  },
-  modalFooter: {
-    flexDirection: 'row',
-    gap: 12,
-    paddingHorizontal: 20,
-    paddingVertical: 14,
-    borderTopWidth: 1,
-  },
-  modalResetBtn: {
-    flex: 1,
-    height: 46,
-    borderRadius: 14,
-    borderWidth: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  modalResetBtnText: {
-    fontSize: 13.5,
-    fontFamily: 'GoogleSansFlex_600SemiBold',
-  },
-  modalApplyBtn: {
-    flex: 1.5,
-    height: 46,
-    borderRadius: 14,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  modalApplyBtnText: {
-    fontSize: 14,
     fontFamily: 'GoogleSansFlex_700Bold',
   },
 });

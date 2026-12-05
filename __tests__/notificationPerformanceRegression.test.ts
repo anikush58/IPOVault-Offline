@@ -345,10 +345,10 @@ async function runRegressionTestSuite() {
     const durationMs = performance.now() - tStart;
 
     // Check how many SELECT queries were executed:
-    // With batch preloading: 1 for dedupe keys, 1 for tracker rows (+ 1 delete for stale)
+    // With batch preloading: 1 for dedupe keys (+ 1 delete for stale)
     const selectQueries = db.executedQueries.filter((q) => q.startsWith('SELECT'));
 
-    assert(selectQueries.length === 2, 'Batch Preloaded in 2 Queries', `Only 2 SELECT queries executed for 50 IPOs (got ${selectQueries.length}, avoided 100+ sequential queries)`);
+    assert(selectQueries.length === 1, 'Batch Preloaded in 1 Query', `Only 1 SELECT query executed for 50 IPOs (got ${selectQueries.length}, avoided 100+ sequential queries)`);
     assert(durationMs < 1000, 'Sub-Second Execution', `50 IPO notifications evaluated in ${durationMs.toFixed(2)}ms (down from 8,150ms unbatched, sub-second with event-loop yields)`);
   }
 

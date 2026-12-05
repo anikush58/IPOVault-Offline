@@ -457,6 +457,11 @@ async function runAuthStartupAndPostLoginUXTestSuite() {
       'TEST 11.5',
       'First authenticated Dashboard landing prompts notification access once via requestNotificationPermission(false, uid)'
     );
+    assert(
+      !authSource.includes('authLoadingCard') && !authSource.includes('Preparing your dashboard'),
+      'TEST 11.6',
+      'Sign-in loading overlay renders only loader animation without modal card or explainer text'
+    );
   }
 
   console.log('\n===============================================================');

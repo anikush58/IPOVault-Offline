@@ -6,6 +6,8 @@ import * as Haptics from 'expo-haptics';
 import { useRouter } from 'expo-router';
 import { useColors } from '@/hooks/useColors';
 import { useColorScheme } from '@/hooks/use-color-scheme';
+import { useResponsiveDimensions } from '@/hooks/useResponsiveDimensions';
+import { getIpoCardLogoMetrics } from '@/utils/responsive';
 import { IPOMasterRecord } from '@/services/ipo/types';
 import { formatIssueSize, getResolvedLogoUrl } from '@/utils/formatters';
 import { useCompare } from '@/context/CompareContext';
@@ -110,6 +112,8 @@ export const IPOCard = React.memo(function IPOCard({ ipo, onPress, onToggleFavor
   const colors = useColors();
   const colorScheme = useColorScheme();
   const isDark = colorScheme === 'dark';
+  const responsive = useResponsiveDimensions();
+  const { card, isNarrow } = responsive;
   const router = useRouter();
   const { isInCompare, toggleCompare } = useCompare();
   const { isPro } = useAppExperience();
@@ -176,6 +180,13 @@ export const IPOCard = React.memo(function IPOCard({ ipo, onPress, onToggleFavor
   // Issue Type (SME vs Mainboard)
   const isSme = (ipo.issue_type || '').toUpperCase().includes('SME');
   const issueTypeLabel = isSme ? 'SME' : 'Mainboard';
+  const logoMetrics = getIpoCardLogoMetrics(card.logoSize);
+  const categoryBaseColor = isSme ? '#EC4899' : '#4F46E5';
+  const categoryStrokeAndText = isDark ? (isSme ? '#F472B6' : '#818CF8') : categoryBaseColor;
+  const categoryFill = isSme ? 'rgba(236, 72, 153, 0.10)' : 'rgba(79, 70, 229, 0.10)';
+  const categoryPadH = Math.max(4, Math.round(card.badgePaddingH * 0.6));
+  const categoryPadV = Number(Math.max(1.5, card.badgePaddingV * 0.54).toFixed(1));
+  const categoryFontSize = Number(Math.max(8.5, card.badgeFontSize * 0.86).toFixed(1));
 
   // Calculated min investment amount
   const lotValue = React.useMemo(() => {
@@ -236,43 +247,6 @@ export const IPOCard = React.memo(function IPOCard({ ipo, onPress, onToggleFavor
   }, [gmpAmt, gmpPct]);
 
   const gmpColor = hasGmp ? ((gmpAmt || gmpPct || 0) >= 0 ? '#10B981' : '#EF4444') : colors.mutedForeground;
-
-  // Expected Profit / Lot calculation
-  const issuePrice = ipo.price_band_max || ipo.price_band_min || 0;
-  const listingPrice = (ipo as any).listing_price != null ? Number((ipo as any).listing_price) : null;
-  const profitAmt = (ipo as any).profit_amount != null
-    ? Number((ipo as any).profit_amount)
-    : (listingPrice && issuePrice > 0 && ipo.lot_size ? (listingPrice - issuePrice) * ipo.lot_size : null);
-
-  const exptProfitPerLot = React.useMemo(() => {
-    if (gmpAmt != null && ipo.lot_size) {
-      return Math.round(gmpAmt * ipo.lot_size);
-    }
-    if (gmpPct != null && lotValue) {
-      return Math.round(lotValue * (gmpPct / 100));
-    }
-    if (isListed && profitAmt != null) {
-      return Math.round(profitAmt);
-    }
-    return null;
-  }, [gmpAmt, ipo.lot_size, gmpPct, lotValue, isListed, profitAmt]);
-
-  const exptProfitDisplay = React.useMemo(() => {
-    if (exptProfitPerLot != null) {
-      if (exptProfitPerLot > 0) {
-        return `₹${exptProfitPerLot.toLocaleString('en-IN')}`;
-      }
-      if (exptProfitPerLot < 0) {
-        return `-₹${Math.abs(exptProfitPerLot).toLocaleString('en-IN')}`;
-      }
-      return '₹0';
-    }
-    return '—';
-  }, [exptProfitPerLot]);
-
-  const profitColor = exptProfitPerLot != null
-    ? (exptProfitPerLot >= 0 ? '#10B981' : '#EF4444')
-    : colors.mutedForeground;
 
   // Subscription Display
   const subDisplay = React.useMemo(() => {
@@ -338,182 +312,194 @@ export const IPOCard = React.memo(function IPOCard({ ipo, onPress, onToggleFavor
       style={[
         styles.card,
         {
+          marginHorizontal: card.marginHorizontal,
+          marginBottom: card.marginBottom,
           backgroundColor: colors.card,
           borderColor: isCompared ? colors.primary : colors.border,
         },
         isCompared && { borderWidth: 1.5 },
       ]}
     >
-      {/* Top Header: Logo + Title & Price on Left, Badges on Right */}
-      <View style={styles.cardHeaderRow}>
-        <View style={styles.headerLeftWrap}>
-          <View
-            style={[
-              styles.logoWrap,
-              {
-                backgroundColor: '#FFFFFF',
-                borderColor: isDark ? '#334155' : '#E2E8F0',
-              },
-            ]}
-          >
-            {resolvedLogo && !logoError ? (
-              <Image
-                source={{ uri: resolvedLogo }}
-                style={styles.logoImage}
-                resizeMode="contain"
-                onError={() => setLogoError(true)}
-              />
-            ) : (
-              <LinearGradient
-                colors={avatarGradient}
-                start={{ x: 0, y: 0 }}
-                end={{ x: 1, y: 1 }}
-                style={styles.avatar}
-              >
-                <Text style={styles.avatarText}>{initials}</Text>
-              </LinearGradient>
-            )}
-          </View>
+      {/* Top Header: Logo + (Title & Status on top, Category badge below) */}
+      <View style={[styles.cardHeaderRow, { paddingHorizontal: isNarrow ? 7 : 9 }]}>
+        <View
+          style={[
+            styles.logoWrap,
+            {
+              width: logoMetrics.size,
+              height: logoMetrics.size,
+              borderRadius: logoMetrics.radius,
+              marginRight: isNarrow ? 9 : 11,
+              backgroundColor: '#FFFFFF',
+              borderColor: isDark ? '#334155' : '#E2E8F0',
+            },
+          ]}
+        >
+          {resolvedLogo && !logoError ? (
+            <Image
+              source={{ uri: resolvedLogo }}
+              style={styles.logoImage}
+              resizeMode="contain"
+              onError={() => setLogoError(true)}
+            />
+          ) : (
+            <LinearGradient
+              colors={avatarGradient}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 1 }}
+              style={styles.avatar}
+            >
+              <Text style={[styles.avatarText, { fontSize: logoMetrics.avatarFontSize }]}>{initials}</Text>
+            </LinearGradient>
+          )}
+        </View>
 
-          <View style={styles.titleAndPriceWrap}>
+        <View style={styles.titleAndPriceWrap}>
+          <View style={styles.titleAndBadgesRow}>
             <Text
-              style={[styles.companyTitle, { color: colors.foreground }]}
+              style={[styles.companyTitle, { color: colors.foreground, fontSize: card.titleFontSize }]}
               numberOfLines={1}
               ellipsizeMode="tail"
+              maxFontSizeMultiplier={1.2}
             >
               {companyNameStr}
             </Text>
-            <View style={styles.bidPriceRow}>
-              <Text style={[styles.bidPriceLabel, { color: isDark ? '#94A3B8' : '#64748B' }]}>
-                Bid Price:{' '}
-              </Text>
-              <Text style={[styles.bidPriceVal, { color: colors.foreground }]}>
-                {priceBandText}
-              </Text>
+
+            {/* Right Status Badge */}
+            <View style={[styles.badgesRow, { gap: isNarrow ? 3.5 : 5 }]}>
+              {/* Status Pill */}
+              <View
+                style={[
+                  styles.statusPill,
+                  {
+                    paddingHorizontal: card.badgePaddingH,
+                    paddingVertical: card.badgePaddingV,
+                  },
+                  isClosingToday
+                    ? {
+                        backgroundColor: '#F59E0B',
+                        borderColor: '#F59E0B',
+                      }
+                    : isOpen
+                    ? {
+                        backgroundColor: '#10B981',
+                        borderColor: '#10B981',
+                      }
+                    : isUpcoming
+                    ? {
+                        backgroundColor: '#3B82F6',
+                        borderColor: '#3B82F6',
+                      }
+                    : isAllotmentOut
+                    ? {
+                        backgroundColor: '#06B6D4',
+                        borderColor: '#06B6D4',
+                      }
+                    : isListed
+                    ? {
+                        backgroundColor: '#8B5CF6',
+                        borderColor: '#8B5CF6',
+                      }
+                    : isAllotmentPending
+                    ? {
+                        backgroundColor: '#F97316',
+                        borderColor: '#F97316',
+                      }
+                    : {
+                        backgroundColor: '#64748B',
+                        borderColor: '#64748B',
+                      },
+                ]}
+              >
+                {isClosingToday && (
+                  <Feather
+                    name="clock"
+                    size={isNarrow ? 10 : 11}
+                    color="#FFFFFF"
+                    style={{ marginRight: 2 }}
+                  />
+                )}
+                {isOpen && (
+                  <Feather
+                    name="zap"
+                    size={isNarrow ? 10 : 11}
+                    color="#FFFFFF"
+                    style={{ marginRight: 2 }}
+                  />
+                )}
+                {isUpcoming && (
+                  <Feather
+                    name="calendar"
+                    size={isNarrow ? 10 : 11}
+                    color="#FFFFFF"
+                    style={{ marginRight: 2 }}
+                  />
+                )}
+                {isAllotmentOut && (
+                  <Feather
+                    name="check-circle"
+                    size={isNarrow ? 10 : 11}
+                    color="#FFFFFF"
+                    style={{ marginRight: 2 }}
+                  />
+                )}
+                {isListed && (
+                  <Feather
+                    name="award"
+                    size={isNarrow ? 10 : 11}
+                    color="#FFFFFF"
+                    style={{ marginRight: 2 }}
+                  />
+                )}
+                {isAllotmentPending && (
+                  <Feather
+                    name="clock"
+                    size={isNarrow ? 10 : 11}
+                    color="#FFFFFF"
+                    style={{ marginRight: 2 }}
+                  />
+                )}
+                <Text
+                  style={[
+                    styles.statusText,
+                    {
+                      color: '#FFFFFF',
+                      fontSize: card.badgeFontSize,
+                    },
+                  ]}
+                  numberOfLines={1}
+                  maxFontSizeMultiplier={1.12}
+                >
+                  {getLifecycleStatusLabel(normStatus)}
+                </Text>
+              </View>
             </View>
           </View>
-        </View>
 
-        {/* Right Badges */}
-        <View style={styles.badgesRow}>
-          {/* Issue Type Pill */}
-          <View
-            style={[
-              styles.issueTypePill,
-              {
-                backgroundColor: isSme ? '#EC4899' : '#4F46E5',
-                borderColor: isSme ? '#EC4899' : '#4F46E5',
-              },
-            ]}
-          >
-            <Text
+          {/* Issue Type Pill below IPO name */}
+          <View style={styles.segmentBadgeRow}>
+            <View
               style={[
-                styles.issueTypeText,
-                { color: '#FFFFFF' },
-              ]}
-            >
-              {issueTypeLabel}
-            </Text>
-          </View>
-
-          {/* Status Pill */}
-          <View
-            style={[
-              styles.statusPill,
-              isClosingToday
-                ? {
-                    backgroundColor: '#F59E0B',
-                    borderColor: '#F59E0B',
-                  }
-                : isOpen
-                ? {
-                    backgroundColor: '#10B981',
-                    borderColor: '#10B981',
-                  }
-                : isUpcoming
-                ? {
-                    backgroundColor: '#3B82F6',
-                    borderColor: '#3B82F6',
-                  }
-                : isAllotmentOut
-                ? {
-                    backgroundColor: '#06B6D4',
-                    borderColor: '#06B6D4',
-                  }
-                : isListed
-                ? {
-                    backgroundColor: '#8B5CF6',
-                    borderColor: '#8B5CF6',
-                  }
-                : isAllotmentPending
-                ? {
-                    backgroundColor: '#F97316',
-                    borderColor: '#F97316',
-                  }
-                : {
-                    backgroundColor: '#64748B',
-                    borderColor: '#64748B',
-                  },
-            ]}
-          >
-            {isClosingToday && (
-              <Feather
-                name="clock"
-                size={11.5}
-                color="#FFFFFF"
-                style={{ marginRight: 2 }}
-              />
-            )}
-            {isOpen && (
-              <Feather
-                name="zap"
-                size={11.5}
-                color="#FFFFFF"
-                style={{ marginRight: 2 }}
-              />
-            )}
-            {isUpcoming && (
-              <Feather
-                name="calendar"
-                size={11.5}
-                color="#FFFFFF"
-                style={{ marginRight: 2 }}
-              />
-            )}
-            {isAllotmentOut && (
-              <Feather
-                name="check-circle"
-                size={11.5}
-                color="#FFFFFF"
-                style={{ marginRight: 2 }}
-              />
-            )}
-            {isListed && (
-              <Feather
-                name="award"
-                size={11.5}
-                color="#FFFFFF"
-                style={{ marginRight: 2 }}
-              />
-            )}
-            {isAllotmentPending && (
-              <Feather
-                name="clock"
-                size={11.5}
-                color="#FFFFFF"
-                style={{ marginRight: 2 }}
-              />
-            )}
-            <Text
-              style={[
-                styles.statusText,
+                styles.issueTypePill,
                 {
-                  color: '#FFFFFF',
+                  paddingHorizontal: categoryPadH,
+                  paddingVertical: categoryPadV,
+                  backgroundColor: categoryFill,
+                  borderColor: categoryStrokeAndText,
                 },
               ]}
             >
-              {getLifecycleStatusLabel(normStatus)}
-            </Text>
+              <Text
+                style={[
+                  styles.issueTypeText,
+                  { color: categoryStrokeAndText, fontSize: categoryFontSize },
+                ]}
+                numberOfLines={1}
+                maxFontSizeMultiplier={1.12}
+              >
+                {issueTypeLabel}
+              </Text>
+            </View>
           </View>
         </View>
       </View>
@@ -523,77 +509,161 @@ export const IPOCard = React.memo(function IPOCard({ ipo, onPress, onToggleFavor
         style={[
           styles.innerDataCard,
           {
+            paddingVertical: card.innerPadV,
+            paddingHorizontal: card.innerPadH,
             backgroundColor: colors.cardAlt,
             borderColor: colors.border,
           },
         ]}
       >
-        {/* Row 1: Apply Dates | Min Investment | Lot Size | Issue Size */}
-        <View style={styles.dataRow}>
+        {/* Row 1: Bid Price | Min Investment | Lot Size | Issue Size */}
+        <View style={[styles.dataRow, { gap: card.colGap }]}>
           <View style={styles.dataColFirst}>
-            <Text style={[styles.dataLabel, { color: isDark ? '#94A3B8' : '#64748B' }]}>
-              {dateColLabel}
+            <Text
+              style={[styles.dataLabel, { fontSize: card.dataLabelSize, color: isDark ? '#94A3B8' : '#64748B' }]}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.72}
+              maxFontSizeMultiplier={1.15}
+            >
+              Bid Price
             </Text>
-            <Text style={[styles.dataVal, { color: dateColColor }]} numberOfLines={1}>
-              {dateColValue}
+            <Text
+              style={[styles.dataVal, { fontSize: card.dataValSize, color: colors.foreground }]}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.72}
+              maxFontSizeMultiplier={1.15}
+            >
+              {priceBandText}
             </Text>
           </View>
 
           <View style={styles.dataColMiddle}>
-            <Text style={[styles.dataLabel, { color: isDark ? '#94A3B8' : '#64748B' }]}>
+            <Text
+              style={[styles.dataLabel, { fontSize: card.dataLabelSize, color: isDark ? '#94A3B8' : '#64748B' }]}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.72}
+              maxFontSizeMultiplier={1.15}
+            >
               Min Investment
             </Text>
-            <Text style={[styles.dataVal, { color: colors.foreground }]} numberOfLines={1}>
+            <Text
+              style={[styles.dataVal, { fontSize: card.dataValSize, color: colors.foreground }]}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.72}
+              maxFontSizeMultiplier={1.15}
+            >
               {lotValue ? `₹${lotValue.toLocaleString('en-IN')}` : '—'}
             </Text>
           </View>
 
           <View style={styles.dataColLot}>
-            <Text style={[styles.dataLabel, { color: isDark ? '#94A3B8' : '#64748B' }]}>
+            <Text
+              style={[styles.dataLabel, { fontSize: card.dataLabelSize, color: isDark ? '#94A3B8' : '#64748B' }]}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.72}
+              maxFontSizeMultiplier={1.15}
+            >
               Lot Size
             </Text>
-            <Text style={[styles.dataVal, { color: colors.foreground }]} numberOfLines={1}>
+            <Text
+              style={[styles.dataVal, { fontSize: card.dataValSize, color: colors.foreground }]}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.72}
+              maxFontSizeMultiplier={1.15}
+            >
               {ipo.lot_size ? `${ipo.lot_size}` : '—'}
             </Text>
           </View>
 
           <View style={styles.dataColLast}>
-            <View style={styles.issueSizeWrap}>
-              <Text style={[styles.dataLabel, { color: isDark ? '#94A3B8' : '#64748B' }]}>
-                Issue Size
-              </Text>
-              <Text style={[styles.dataVal, { color: colors.foreground }]} numberOfLines={1}>
-                {formatIssueSize(ipo.issue_size ?? (ipo as any).issueSize ?? (ipo as any).total_issue_size)}
-              </Text>
-            </View>
+            <Text
+              style={[styles.dataLabel, { fontSize: card.dataLabelSize, color: isDark ? '#94A3B8' : '#64748B', textAlign: 'right' }]}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.72}
+              maxFontSizeMultiplier={1.15}
+            >
+              Issue Size
+            </Text>
+            <Text
+              style={[styles.dataVal, { fontSize: card.dataValSize, color: colors.foreground, textAlign: 'right' }]}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.72}
+              maxFontSizeMultiplier={1.15}
+            >
+              {formatIssueSize(ipo.issue_size ?? (ipo as any).issueSize ?? (ipo as any).total_issue_size)}
+            </Text>
           </View>
         </View>
 
-        {/* Row 2: Expt. GMP | Expt. Profit/Lot | Subscription | Action Button */}
-        <View style={[styles.dataRow, { marginTop: 14, alignItems: 'center' }]}>
+        {/* Row 2: Expt. GMP | Apply Dates | Subscription | Action Button */}
+        <View style={[styles.dataRow, { marginTop: card.rowGap, gap: card.colGap, alignItems: 'center' }]}>
           <View style={styles.dataColFirst}>
-            <Text style={[styles.dataLabel, { color: isDark ? '#94A3B8' : '#64748B' }]}>
+            <Text
+              style={[styles.dataLabel, { fontSize: card.dataLabelSize, color: isDark ? '#94A3B8' : '#64748B' }]}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.72}
+              maxFontSizeMultiplier={1.15}
+            >
               Expt. GMP
             </Text>
-            <Text style={[styles.dataVal, { color: gmpColor }]} numberOfLines={1}>
+            <Text
+              style={[styles.dataVal, { fontSize: card.dataValSize, color: gmpColor }]}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.72}
+              maxFontSizeMultiplier={1.15}
+            >
               {gmpDisplay}
             </Text>
           </View>
 
           <View style={styles.dataColMiddle}>
-            <Text style={[styles.dataLabel, { color: isDark ? '#94A3B8' : '#64748B' }]}>
-              Expt. Profit/Lot
+            <Text
+              style={[styles.dataLabel, { fontSize: card.dataLabelSize, color: isDark ? '#94A3B8' : '#64748B' }]}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.72}
+              maxFontSizeMultiplier={1.15}
+            >
+              {dateColLabel}
             </Text>
-            <Text style={[styles.dataVal, { color: profitColor }]} numberOfLines={1}>
-              {exptProfitDisplay}
+            <Text
+              style={[styles.dataVal, { fontSize: card.dataValSize, color: dateColColor }]}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.72}
+              maxFontSizeMultiplier={1.15}
+            >
+              {dateColValue}
             </Text>
           </View>
 
           <View style={styles.dataColLot}>
-            <Text style={[styles.dataLabel, { color: isDark ? '#94A3B8' : '#64748B' }]}>
+            <Text
+              style={[styles.dataLabel, { fontSize: card.dataLabelSize, color: isDark ? '#94A3B8' : '#64748B' }]}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.72}
+              maxFontSizeMultiplier={1.15}
+            >
               Subscription
             </Text>
-            <Text style={[styles.dataVal, { color: colors.foreground }]} numberOfLines={1}>
+            <Text
+              style={[styles.dataVal, { fontSize: card.dataValSize, color: colors.foreground }]}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.72}
+              maxFontSizeMultiplier={1.15}
+            >
               {subDisplay}
             </Text>
           </View>
@@ -602,9 +672,9 @@ export const IPOCard = React.memo(function IPOCard({ ipo, onPress, onToggleFavor
             <PrimaryCTAButton
               onPress={handleButtonPress}
               title={buttonLabel}
-              style={{ width: 94 }}
-              contentStyle={{ minHeight: 34, paddingHorizontal: 10, paddingVertical: 6 }}
-              textStyle={styles.applyBtnText}
+              style={{ width: '100%' }}
+              contentStyle={{ minHeight: card.ctaMinHeight, paddingHorizontal: isNarrow ? 6 : 10, paddingVertical: 5 }}
+              textStyle={[styles.applyBtnText, { fontSize: isNarrow ? 11 : 12 }]}
             />
           </View>
         </View>
@@ -626,20 +696,12 @@ const styles = StyleSheet.create({
   },
   cardHeaderRow: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
+    justifyContent: 'flex-start',
     alignItems: 'center',
     marginBottom: 12,
     paddingHorizontal: 9,
   },
-  headerLeftWrap: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    flex: 1,
-    marginRight: 8,
-  },
   logoWrap: {
-    width: 44,
-    height: 44,
     borderRadius: 12,
     borderWidth: 1,
     overflow: 'hidden',
@@ -647,13 +709,11 @@ const styles = StyleSheet.create({
     margin: 0,
     alignItems: 'center',
     justifyContent: 'center',
-    marginRight: 10,
     position: 'relative',
+    flexShrink: 0,
   },
   logoImage: {
     ...StyleSheet.absoluteFillObject,
-    width: 44,
-    height: 44,
     resizeMode: 'contain',
   },
   avatar: {
@@ -669,41 +729,43 @@ const styles = StyleSheet.create({
   },
   titleAndPriceWrap: {
     flex: 1,
+    minWidth: 0,
     justifyContent: 'center',
   },
-  companyTitle: {
-    fontSize: 17,
-    fontFamily: 'GoogleSansFlex_700Bold',
-    letterSpacing: -0.2,
-    marginBottom: 2,
+  titleAndBadgesRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 6,
+    marginBottom: 4,
   },
-  bidPriceRow: {
+  segmentBadgeRow: {
     flexDirection: 'row',
     alignItems: 'center',
   },
-  bidPriceLabel: {
-    fontSize: 13,
-    fontFamily: 'GoogleSansFlex_400Regular',
-  },
-  bidPriceVal: {
-    fontSize: 13,
+  companyTitle: {
+    flex: 1,
+    minWidth: 0,
+    fontSize: 17,
     fontFamily: 'GoogleSansFlex_700Bold',
+    letterSpacing: -0.2,
   },
   badgesRow: {
     flexDirection: 'row',
     alignItems: 'center',
+    flexShrink: 0,
     gap: 6,
   },
   issueTypePill: {
-    borderRadius: 6,
+    borderRadius: 5,
     borderWidth: 1,
-    paddingHorizontal: 7,
-    paddingVertical: 3.5,
+    paddingHorizontal: 4,
+    paddingVertical: 1.8,
     alignItems: 'center',
     justifyContent: 'center',
   },
   issueTypeText: {
-    fontSize: 10,
+    fontSize: 9,
     fontFamily: 'GoogleSansFlex_700Bold',
   },
   statusPill: {
@@ -730,24 +792,25 @@ const styles = StyleSheet.create({
     alignItems: 'flex-start',
   },
   dataColFirst: {
-    flex: 1.2,
+    flex: 1.05,
+    minWidth: 0,
   },
   dataColMiddle: {
-    flex: 1.2,
+    flex: 1.25,
+    minWidth: 0,
   },
   dataColLot: {
-    flex: 0.85,
+    flex: 0.9,
+    minWidth: 0,
   },
   dataColLast: {
-    flex: 1.15,
+    flex: 1.0,
+    minWidth: 0,
     alignItems: 'flex-end',
   },
-  issueSizeWrap: {
-    width: 94,
-    alignItems: 'flex-start',
-  },
   dataColLastBtn: {
-    flex: 1.15,
+    flex: 1.0,
+    minWidth: 0,
     alignItems: 'flex-end',
     justifyContent: 'center',
   },
@@ -761,7 +824,7 @@ const styles = StyleSheet.create({
     fontFamily: 'GoogleSansFlex_700Bold',
   },
   applyBtn: {
-    width: 94,
+    width: '100%',
     borderRadius: 9999,
     paddingVertical: 7.5,
     alignItems: 'center',

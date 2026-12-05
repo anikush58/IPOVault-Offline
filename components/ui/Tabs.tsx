@@ -13,6 +13,7 @@ import * as Haptics from 'expo-haptics';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useColors } from '@/hooks/useColors';
 import { useColorScheme } from '@/hooks/use-color-scheme';
+import { useResponsiveDimensions } from '@/hooks/useResponsiveDimensions';
 import { DesignSystem } from '@/constants/DesignSystem';
 import { FIGMA_CTA_GRADIENT_COLORS } from '@/components/ui/PrimaryCTAButton';
 
@@ -57,15 +58,17 @@ export function Tabs<T extends string = string>({
   const colors = useColors();
   const colorScheme = useColorScheme();
   const isDark = colorScheme === 'dark';
+  const responsive = useResponsiveDimensions();
 
-  const pillTrackHeight = height || 30;
-  const pillBtnHeight = pillTrackHeight - 6;
-  const pillRadius = pillTrackHeight / 2;
-  const pillBtnRadius = pillBtnHeight / 2;
-  const pillFontSize = pillTrackHeight >= 36 ? 11.5 : 10.5;
-  const pillBadgeSize = pillTrackHeight >= 36 ? 18 : 16;
+  const pillTrackMinHeight = height ? Math.max(30, Math.round(height * responsive.widthScale)) : responsive.tabs.pillTrackMinHeight;
+  const pillBtnMinHeight = pillTrackMinHeight - 6;
+  const pillRadius = pillTrackMinHeight / 2;
+  const pillBtnRadius = pillBtnMinHeight / 2;
+  const pillFontSize = height && height < 34 ? Math.min(10.5, responsive.tabs.pillFontSize) : responsive.tabs.pillFontSize;
+  const pillBadgeSize = responsive.tabs.pillBadgeMinSize;
   const pillBadgeRadius = pillBadgeSize / 2;
-  const pillBadgeFontSize = pillTrackHeight >= 36 ? 10 : 9.5;
+  const pillBadgeFontSize = responsive.tabs.pillBadgeFontSize;
+  const pillPaddingH = responsive.tabs.pillPaddingH;
 
   const handlePress = (key: T) => {
     if (key !== activeTab) {
@@ -90,6 +93,7 @@ export function Tabs<T extends string = string>({
           style={[
             styles.underlineTabBtn,
             {
+              minHeight: responsive.tabs.segmentedMinHeight,
               borderBottomColor: isActive ? activeColor : 'transparent',
               borderBottomWidth: isActive ? 2.5 : 0,
             },
@@ -100,21 +104,21 @@ export function Tabs<T extends string = string>({
             {tab.icon ? (
               <Feather
                 name={tab.icon}
-                size={14}
+                size={responsive.isNarrow ? 12 : 14}
                 color={isActive ? activeColor : colors.mutedForeground}
               />
             ) : null}
             <Text
               style={[
                 styles.underlineText,
-                { color: isActive ? activeColor : colors.mutedForeground },
+                { color: isActive ? activeColor : colors.mutedForeground, flexShrink: 1 },
                 isActive ? styles.fontBold : styles.fontSemiBold,
                 textStyle,
               ]}
               numberOfLines={1}
               adjustsFontSizeToFit
-              minimumFontScale={0.8}
-              maxFontSizeMultiplier={1.25}
+              minimumFontScale={0.75}
+              maxFontSizeMultiplier={1.2}
             >
               {tab.label}
             </Text>
@@ -153,8 +157,9 @@ export function Tabs<T extends string = string>({
           style={[
             styles.pillTabBtn,
             {
-              minHeight: pillBtnHeight,
+              minHeight: pillBtnMinHeight,
               borderRadius: pillBtnRadius,
+              paddingHorizontal: pillPaddingH,
               overflow: 'hidden',
             },
             !scrollable && styles.pillTabBtnFlex,
@@ -177,11 +182,11 @@ export function Tabs<T extends string = string>({
               pointerEvents="none"
             />
           )}
-          <View style={styles.contentRow}>
+          <View style={[styles.contentRow, { gap: responsive.isNarrow ? 3 : 4 }]}>
             {tab.icon ? (
               <Feather
                 name={tab.icon}
-                size={pillTrackHeight >= 36 ? 12 : 11}
+                size={pillTrackMinHeight >= 34 ? 12 : 11}
                 color={isActive ? '#FFFFFF' : colors.mutedForeground}
               />
             ) : null}
@@ -190,6 +195,7 @@ export function Tabs<T extends string = string>({
                 styles.pillText,
                 {
                   fontSize: pillFontSize,
+                  flexShrink: 1,
                   color: isActive
                     ? '#FFFFFF'
                     : colors.mutedForeground,
@@ -199,8 +205,8 @@ export function Tabs<T extends string = string>({
               ]}
               numberOfLines={1}
               adjustsFontSizeToFit
-              minimumFontScale={0.8}
-              maxFontSizeMultiplier={1.2}
+              minimumFontScale={0.7}
+              maxFontSizeMultiplier={1.15}
             >
               {tab.label}
             </Text>
@@ -210,8 +216,9 @@ export function Tabs<T extends string = string>({
                   styles.countBadgePill,
                   {
                     minWidth: pillBadgeSize,
-                    height: pillBadgeSize,
+                    minHeight: pillBadgeSize,
                     borderRadius: pillBadgeRadius,
+                    flexShrink: 0,
                     backgroundColor: isActive
                       ? colors.negative
                       : (isDark ? 'rgba(255, 255, 255, 0.12)' : '#DDE1E6'),
@@ -223,12 +230,13 @@ export function Tabs<T extends string = string>({
                     styles.countTextPill,
                     {
                       fontSize: pillBadgeFontSize,
-                      lineHeight: pillBadgeSize - 3,
                       color: isActive
                         ? '#FFFFFF'
                         : colors.mutedForeground,
                     },
                   ]}
+                  numberOfLines={1}
+                  maxFontSizeMultiplier={1.15}
                 >
                   {tab.count}
                 </Text>
@@ -260,7 +268,7 @@ export function Tabs<T extends string = string>({
           onPress={() => handlePress(itemKey)}
           style={[
             styles.segmentedTabBtn,
-            { overflow: 'hidden' },
+            { minHeight: responsive.tabs.segmentedMinHeight, paddingHorizontal: responsive.isNarrow ? 8 : 12, overflow: 'hidden' },
             isActive && [
               isSecondarySegmented && styles.segmentedActiveCard,
               {
@@ -285,21 +293,21 @@ export function Tabs<T extends string = string>({
             {tab.icon ? (
               <Feather
                 name={tab.icon}
-                size={14}
+                size={responsive.isNarrow ? 12 : 14}
                 color={isActive ? activeTextColor : colors.mutedForeground}
               />
             ) : null}
             <Text
               style={[
                 styles.segmentedText,
-                { color: isActive ? activeTextColor : colors.mutedForeground },
+                { color: isActive ? activeTextColor : colors.mutedForeground, flexShrink: 1 },
                 isActive ? styles.fontBold : styles.fontSemiBold,
                 textStyle,
               ]}
               numberOfLines={1}
               adjustsFontSizeToFit
-              minimumFontScale={0.8}
-              maxFontSizeMultiplier={1.25}
+              minimumFontScale={0.75}
+              maxFontSizeMultiplier={1.18}
             >
               {tab.label}
             </Text>
@@ -342,39 +350,39 @@ export function Tabs<T extends string = string>({
           style={style}
           testID={testID}
         >
-          <View
-            style={[
-              styles.pillTrackScrollContainer,
-              {
-                minHeight: pillTrackHeight,
-                borderRadius: pillRadius,
-                backgroundColor: isDark ? colors.surfaceElevated : '#ECEEF1',
-                borderColor: colors.border,
-              },
-            ]}
-          >
-            {tabs.map(renderTabItem)}
-          </View>
-        </ScrollView>
-      );
-    }
+        <View
+          style={[
+            styles.pillTrackScrollContainer,
+            {
+              minHeight: pillTrackMinHeight,
+              borderRadius: pillRadius,
+              backgroundColor: isDark ? colors.surfaceElevated : '#ECEEF1',
+              borderColor: colors.border,
+            },
+          ]}
+        >
+          {tabs.map(renderTabItem)}
+        </View>
+      </ScrollView>
+    );
+  }
 
-    return (
-      <View
-        style={[
-          styles.pillTrackContainer,
-          {
-            minHeight: pillTrackHeight,
-            borderRadius: pillRadius,
-            backgroundColor: isDark ? colors.surfaceElevated : '#ECEEF1',
-            borderColor: colors.border,
-          },
-          style,
-        ]}
-        testID={testID}
-      >
-        {tabs.map(renderTabItem)}
-      </View>
+  return (
+    <View
+      style={[
+        styles.pillTrackContainer,
+        {
+          minHeight: pillTrackMinHeight,
+          borderRadius: pillRadius,
+          backgroundColor: isDark ? colors.surfaceElevated : '#ECEEF1',
+          borderColor: colors.border,
+        },
+        style,
+      ]}
+      testID={testID}
+    >
+      {tabs.map(renderTabItem)}
+    </View>
     );
   }
 
@@ -436,12 +444,15 @@ const styles = StyleSheet.create({
     gap: 3,
   },
   segmentedTabBtn: {
-    flex: 1,
-    height: 36,
+    flexGrow: 1,
+    flexShrink: 1,
+    minWidth: 0,
+    minHeight: 34,
     alignItems: 'center',
     justifyContent: 'center',
     borderRadius: 10,
-    paddingHorizontal: 15,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
   },
   segmentedActiveCard: {
     borderWidth: 1,
@@ -452,12 +463,15 @@ const styles = StyleSheet.create({
 
   // Underline Variant
   underlineTabBtn: {
-    flex: 1,
-    height: 36,
+    flexGrow: 1,
+    flexShrink: 1,
+    minWidth: 0,
+    minHeight: 34,
     alignItems: 'center',
     justifyContent: 'center',
     borderBottomWidth: 2.5,
-    paddingHorizontal: 15,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
   },
   underlineText: {
     fontSize: 13,
@@ -472,7 +486,7 @@ const styles = StyleSheet.create({
     borderRadius: 15,
     borderWidth: 1,
     padding: 2.5,
-    gap: 3,
+    gap: 2,
   },
   pillTrackScrollContainer: {
     flexDirection: 'row',
@@ -486,7 +500,7 @@ const styles = StyleSheet.create({
   },
   pillTabBtn: {
     minHeight: 24,
-    paddingHorizontal: 8,
+    paddingHorizontal: 6,
     paddingVertical: 2,
     borderRadius: 12,
     alignItems: 'center',
@@ -494,7 +508,9 @@ const styles = StyleSheet.create({
     backgroundColor: 'transparent',
   },
   pillTabBtnFlex: {
-    flex: 1,
+    flexGrow: 1,
+    flexShrink: 1,
+    minWidth: 0,
   },
   pillTabBtnActive: {
     shadowColor: '#000',
@@ -505,7 +521,7 @@ const styles = StyleSheet.create({
   },
   pillText: {
     fontSize: 10.5,
-    letterSpacing: 0.15,
+    letterSpacing: 0.1,
   },
 
   // Common Typography & Elements
@@ -513,7 +529,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 4.5,
+    gap: 4,
+    maxWidth: '100%',
   },
   countBadge: {
     paddingHorizontal: 6,
@@ -525,9 +542,10 @@ const styles = StyleSheet.create({
     fontFamily: 'GoogleSansFlex_700Bold',
   },
   countBadgePill: {
-    minWidth: 16,
-    height: 16,
+    minWidth: 15,
+    minHeight: 15,
     paddingHorizontal: 4,
+    paddingVertical: 1,
     borderRadius: 8,
     alignItems: 'center',
     justifyContent: 'center',
@@ -535,7 +553,6 @@ const styles = StyleSheet.create({
   countTextPill: {
     fontSize: 9.5,
     fontFamily: 'GoogleSansFlex_700Bold',
-    lineHeight: 12,
   },
   dot: {
     width: 6,

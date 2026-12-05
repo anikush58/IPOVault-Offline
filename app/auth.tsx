@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
+  Animated,
   View,
   Text,
   TextInput,
@@ -109,33 +110,94 @@ export default function AuthScreen() {
   const isDark = false;
   const colors = defaultColors.light;
   const router = useRouter();
-  const params = useLocalSearchParams<{ returnTo?: string }>();
-  const { user, signInWithEmail, signUpWithEmail, signInWithGoogle, resetPassword } = useAuth();
+  const params = useLocalSearchParams<{
+    returnTo?: string;
+    prefillEmail?: string;
+    passwordUpdated?: string;
+  }>();
+  const {
+    user,
+    signInWithEmail,
+    signUpWithEmail,
+    signInWithGoogle,
+    requestPasswordResetOtp,
+  } = useAuth();
   const { awaitCriticalCloudRestore } = useDB();
   const insets = useSafeAreaInsets();
-  const { showError, showSuccess } = useDialog();
+  const { showError } = useDialog();
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const isSmallScreen = windowHeight < 720;
   const isNarrow = windowWidth < 360;
 
-  const [email, setEmail] = useState('');
+  const [email, setEmail] = useState(() =>
+    typeof params.prefillEmail === 'string' ? params.prefillEmail.trim() : '',
+  );
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
 
   const [loadingAction, setLoadingAction] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const toastAnim = React.useRef(new Animated.Value(0)).current;
+  const passwordInputRef = React.useRef<TextInput>(null);
 
   // Dismiss native splash as soon as Auth screen is rendered
   useEffect(() => {
     SplashScreen.hideAsync().catch(() => {});
   }, []);
 
-  // Forgot password modal
+  // Sync prefilled email and display toast when returning from password reset
+  useEffect(() => {
+    const incomingEmail =
+      typeof params.prefillEmail === 'string' ? params.prefillEmail.trim() : '';
+    if (incomingEmail) {
+      setEmail(incomingEmail);
+      setPassword('');
+      setErrorMessage(null);
+    }
+
+    if (params.passwordUpdated === '1') {
+      setToastMessage('Password updated successfully');
+      toastAnim.setValue(0);
+      Animated.spring(toastAnim, {
+        toValue: 1,
+        friction: 8,
+        tension: 75,
+        useNativeDriver: true,
+      }).start();
+
+      const focusTimer = setTimeout(() => {
+        passwordInputRef.current?.focus();
+      }, 260);
+
+      const hideTimer = setTimeout(() => {
+        Animated.timing(toastAnim, {
+          toValue: 0,
+          duration: 220,
+          useNativeDriver: true,
+        }).start(() => {
+          setToastMessage(null);
+        });
+      }, 3800);
+
+      return () => {
+        clearTimeout(focusTimer);
+        clearTimeout(hideTimer);
+      };
+    }
+  }, [params.prefillEmail, params.passwordUpdated, toastAnim]);
+
+  // Forgot password OTP request modal
   const [showForgotModal, setShowForgotModal] = useState(false);
   const [resetEmail, setResetEmail] = useState('');
+  const [resetError, setResetError] = useState<string | null>(null);
   const [resetLoading, setResetLoading] = useState(false);
 
   const topPad = Platform.OS === 'web' ? 24 : insets.top;
+  const ctaGap = isNarrow ? 8 : 12;
+  const fallbackCtaRowWidth = Math.max(200, Math.min(420, windowWidth - 48));
+  const [measuredCtaRowWidth, setMeasuredCtaRowWidth] = useState<number | null>(null);
+  const halfCtaWidth = Math.max(100, ((measuredCtaRowWidth ?? fallbackCtaRowWidth) - ctaGap) / 2);
   const hasNavigatedRef = React.useRef(false);
 
   const handleNavigateReturn = React.useCallback(
@@ -308,26 +370,43 @@ export default function AuthScreen() {
     }
   };
 
-  const handleSendResetEmail = async () => {
-    if (!resetEmail.trim()) {
-      showError('Reset Password', 'Please enter your email address to receive reset instructions.');
+  const openForgotModal = () => {
+    setResetEmail(email.trim());
+    setResetError(null);
+    setShowForgotModal(true);
+  };
+
+  const closeForgotModal = () => {
+    setShowForgotModal(false);
+    setResetError(null);
+  };
+
+  const handleSendResetOtp = async () => {
+    const targetEmail = resetEmail.trim();
+    if (!targetEmail) {
+      setResetError('Please enter your email address.');
       return;
     }
+    setResetError(null);
     setResetLoading(true);
     try {
-      const res = await resetPassword(resetEmail.trim());
-      if (res.error) {
-        showError('Password Reset Failed', res.error);
+      const res = await requestPasswordResetOtp(targetEmail);
+      if (res.error || !res.challengeToken) {
+        setResetError(res.error || 'Failed to send verification code.');
       } else {
-        setShowForgotModal(false);
-        showSuccess(
-          'Check Your Inbox',
-          `Password reset link has been sent to ${resetEmail.trim()}. Please check your email to create a new password.`,
-        );
-        setResetEmail('');
+        closeForgotModal();
+        router.push({
+          pathname: '/reset-password',
+          params: {
+            email: targetEmail,
+            challengeToken: res.challengeToken,
+            expiresInSeconds: String(res.expiresInSeconds),
+            cooldownSeconds: String(res.cooldownSeconds),
+          },
+        } as any);
       }
     } catch (err: any) {
-      showError('Reset Error', err?.message || 'Failed to send password reset email.');
+      setResetError(err?.message || 'Failed to send verification code.');
     } finally {
       setResetLoading(false);
     }
@@ -409,13 +488,12 @@ export default function AuthScreen() {
               style={[
                 styles.errorBanner,
                 {
-                  backgroundColor: isDark ? 'rgba(239, 68, 68, 0.15)' : '#FEF2F2',
-                  borderColor: isDark ? 'rgba(239, 68, 68, 0.3)' : '#FECACA',
+                  backgroundColor: '#EF4444',
+                  borderColor: '#DC2626',
                 },
               ]}
             >
-              <Feather name="alert-circle" size={16} color="#EF4444" style={{ marginRight: 8 }} />
-              <Text style={[styles.errorBannerText, { color: '#EF4444' }]}>{errorMessage}</Text>
+              <Text style={styles.errorBannerText}>{errorMessage}</Text>
             </View>
           ) : null}
 
@@ -454,10 +532,7 @@ export default function AuthScreen() {
                 PASSWORD
               </Text>
               <TouchableOpacity
-                onPress={() => {
-                  setResetEmail(email);
-                  setShowForgotModal(true);
-                }}
+                onPress={openForgotModal}
                 hitSlop={8}
               >
                 <Text style={[styles.forgotText, { color: colors.primary }]}>
@@ -476,6 +551,7 @@ export default function AuthScreen() {
             >
               <Feather name="lock" size={18} color={colors.mutedForeground} style={styles.inputIcon} />
               <TextInput
+                ref={passwordInputRef}
                 style={[styles.textInput, { color: colors.foreground }]}
                 placeholder="Enter your password"
                 placeholderTextColor={colors.mutedForeground}
@@ -498,14 +574,30 @@ export default function AuthScreen() {
             </View>
           </View>
 
-          {/* Dual Action Buttons: Create Account (First) & Sign In (Second), side by side, half half */}
-          <View style={[styles.ctaRow, isNarrow && { gap: 8 }, isSmallScreen && { marginTop: 14, marginBottom: 24 }]}>
+          {/* Dual Action Buttons: Create Account (First) & Sign In (Second), side by side, equal width */}
+          <View
+            style={[
+              styles.ctaRow,
+              { gap: ctaGap },
+              isSmallScreen && { marginTop: 14, marginBottom: 24 },
+            ]}
+            onLayout={(event) => {
+              const layoutWidth = event.nativeEvent.layout.width;
+              if (
+                layoutWidth > 0 &&
+                (measuredCtaRowWidth === null || Math.abs(layoutWidth - measuredCtaRowWidth) > 0.5)
+              ) {
+                setMeasuredCtaRowWidth(layoutWidth);
+              }
+            }}
+          >
             <TouchableOpacity
               style={[
                 styles.ctaButton,
                 styles.createAccountButton,
                 isNarrow && { paddingHorizontal: 6 },
                 {
+                  width: halfCtaWidth,
                   borderColor: isDark ? 'rgba(255, 255, 255, 0.5)' : 'rgba(15, 23, 42, 0.5)',
                 },
               ]}
@@ -532,8 +624,12 @@ export default function AuthScreen() {
             </TouchableOpacity>
 
             <PrimaryCTAButton
-              style={{ flex: 1 }}
-              contentStyle={isNarrow ? { paddingHorizontal: 6 } : undefined}
+              style={{ width: halfCtaWidth }}
+              contentStyle={{
+                width: '100%',
+                height: 52,
+                paddingHorizontal: isNarrow ? 6 : 12,
+              }}
               textStyle={[styles.signInButtonText, isNarrow && { fontSize: 13.5 }]}
               onPress={handleSignIn}
               loading={loadingAction === 'Signing in…'}
@@ -587,26 +683,41 @@ export default function AuthScreen() {
         </View>
       </ScrollView>
 
+      {/* Floating Success Toast */}
+      {toastMessage ? (
+        <Animated.View
+          pointerEvents="box-none"
+          renderToHardwareTextureAndroid
+          style={[
+            styles.toastWrap,
+            {
+              top: topPad + 14,
+              opacity: toastAnim,
+              transform: [
+                {
+                  translateY: toastAnim.interpolate({
+                    inputRange: [0, 1],
+                    outputRange: [-18, 0],
+                  }),
+                },
+              ],
+            },
+          ]}
+        >
+          <TouchableOpacity
+            onPress={() => setToastMessage(null)}
+            activeOpacity={0.9}
+            style={styles.toastPill}
+          >
+            <Text style={styles.toastText}>{toastMessage}</Text>
+          </TouchableOpacity>
+        </Animated.View>
+      ) : null}
+
       {/* Full-Screen Sign-In Transition Loader */}
       {(loadingAction !== null || (user !== null && !params.returnTo)) && (
         <View style={styles.authLoadingOverlay} pointerEvents="auto">
-          <View
-            style={[
-              styles.authLoadingCard,
-              {
-                backgroundColor: isDark ? '#141821' : '#FFFFFF',
-                borderColor: isDark ? 'rgba(255,255,255,0.08)' : '#E2E8F0',
-              },
-            ]}
-          >
-            <ActivityIndicator size="large" color={colors.primary} />
-            <Text style={[styles.authLoadingTitle, { color: colors.foreground }]}>
-              {loadingAction || 'Signing you in…'}
-            </Text>
-            <Text style={[styles.authLoadingSub, { color: colors.mutedForeground }]}>
-              Preparing your dashboard and cloud backup
-            </Text>
-          </View>
+          <ActivityIndicator size="large" color="#FFFFFF" />
         </View>
       )}
 
@@ -615,7 +726,7 @@ export default function AuthScreen() {
         visible={showForgotModal}
         transparent
         animationType="fade"
-        onRequestClose={() => setShowForgotModal(false)}
+        onRequestClose={closeForgotModal}
       >
         <View style={styles.modalBackdrop}>
           <View
@@ -625,9 +736,11 @@ export default function AuthScreen() {
             ]}
           >
             <View style={styles.modalHeader}>
-              <Text style={[styles.modalTitle, { color: colors.foreground }]}>Reset Password</Text>
+              <Text style={[styles.modalTitle, { color: colors.foreground }]}>
+                Reset Password
+              </Text>
               <TouchableOpacity
-                onPress={() => setShowForgotModal(false)}
+                onPress={closeForgotModal}
                 hitSlop={10}
                 style={styles.modalClose}
               >
@@ -636,27 +749,48 @@ export default function AuthScreen() {
             </View>
 
             <Text style={[styles.modalDesc, { color: colors.mutedForeground }]}>
-              Enter your registered email address. We will send you a secure link to reset your password.
+              Enter your registered email address. You will receive a 6-digit OTP to reset your password.
             </Text>
 
-            <View style={[styles.inputWrap, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+            {resetError && (
+              <View
+                style={[
+                  styles.errorBanner,
+                  { backgroundColor: '#EF4444', borderColor: '#DC2626', marginBottom: 14 },
+                ]}
+              >
+                <Text style={[styles.errorBannerText, { fontSize: 12.5 }]}>
+                  {resetError}
+                </Text>
+              </View>
+            )}
+
+            <View
+              style={[
+                styles.inputWrap,
+                { backgroundColor: colors.surface, borderColor: colors.border, marginBottom: 16 },
+              ]}
+            >
               <Feather name="mail" size={18} color={colors.mutedForeground} style={styles.inputIcon} />
               <TextInput
                 style={[styles.textInput, { color: colors.foreground }]}
                 placeholder="name@example.com"
                 placeholderTextColor={colors.mutedForeground}
                 value={resetEmail}
-                onChangeText={setResetEmail}
+                onChangeText={(text) => {
+                  setResetEmail(text);
+                  if (resetError) setResetError(null);
+                }}
                 autoCapitalize="none"
                 keyboardType="email-address"
               />
             </View>
 
             <PrimaryCTAButton
-              onPress={handleSendResetEmail}
+              onPress={handleSendResetOtp}
               loading={resetLoading}
               disabled={resetLoading}
-              title="Send Reset Link"
+              title="Send Code"
             />
           </View>
         </View>
@@ -725,18 +859,21 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
   },
   errorBanner: {
-    flexDirection: 'row',
+    alignSelf: 'center',
     alignItems: 'center',
-    paddingHorizontal: 14,
+    justifyContent: 'center',
+    paddingHorizontal: 16,
     paddingVertical: 10,
     borderRadius: 12,
     borderWidth: 1,
     marginBottom: 16,
+    maxWidth: '100%',
   },
   errorBannerText: {
+    color: '#FFFFFF',
     fontSize: 13,
-    fontFamily: 'GoogleSansFlex_500Medium',
-    flex: 1,
+    fontFamily: 'GoogleSansFlex_600SemiBold',
+    textAlign: 'center',
     lineHeight: 18,
   },
   ctaRow: {
@@ -748,7 +885,6 @@ const styles = StyleSheet.create({
     marginBottom: 33,
   },
   ctaButton: {
-    flex: 1,
     height: 52,
     borderRadius: 9999,
     alignItems: 'center',
@@ -877,14 +1013,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginBottom: 14,
   },
-  modalIconWrap: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginRight: 10,
-  },
   modalTitle: {
     fontSize: 18,
     fontFamily: 'GoogleSansFlex_700Bold',
@@ -918,31 +1046,24 @@ const styles = StyleSheet.create({
     padding: 24,
     zIndex: 50,
   },
-  authLoadingCard: {
-    width: '100%',
-    maxWidth: 300,
-    borderRadius: 24,
-    borderWidth: 1,
-    paddingVertical: 28,
-    paddingHorizontal: 24,
+  toastWrap: {
+    position: 'absolute',
+    left: 20,
+    right: 20,
     alignItems: 'center',
-    gap: 10,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 10 },
-    shadowOpacity: 0.18,
-    shadowRadius: 24,
-    elevation: 12,
+    zIndex: 60,
   },
-  authLoadingTitle: {
-    fontFamily: 'GoogleSansFlex_700Bold',
-    fontSize: 16,
-    marginTop: 6,
-    textAlign: 'center',
+  toastPill: {
+    alignSelf: 'center',
+    backgroundColor: '#10B981',
+    paddingHorizontal: 18,
+    paddingVertical: 11,
+    borderRadius: 12,
   },
-  authLoadingSub: {
-    fontFamily: 'GoogleSansFlex_400Regular',
-    fontSize: 12.5,
-    lineHeight: 17,
+  toastText: {
+    color: '#FFFFFF',
+    fontSize: 13.5,
+    fontFamily: 'GoogleSansFlex_600SemiBold',
     textAlign: 'center',
   },
 });

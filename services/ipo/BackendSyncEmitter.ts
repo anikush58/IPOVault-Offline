@@ -1,4 +1,4 @@
-export type SyncEventType = 'applications' | 'ipos' | 'allotments' | 'general';
+export type SyncEventType = 'applications' | 'ipos' | 'allotments' | 'master_catalog' | 'notifications' | 'push_received' | 'general';
 
 export type SyncListener = (event?: SyncEventType) => void;
 

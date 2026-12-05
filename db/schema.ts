@@ -1,7 +1,7 @@
 import { SQLiteDatabase } from 'expo-sqlite';
 import { retryOnLock } from '@/utils/sqliteDebug';
 
-export const CURRENT_SCHEMA_VERSION = 5;
+export const CURRENT_SCHEMA_VERSION = 6;
 
 export async function initDB(db: SQLiteDatabase) {
   // Set generous busy timeout first so any lock contention waits for up to 30s instead of throwing immediately
@@ -279,6 +279,25 @@ export async function initDB(db: SQLiteDatabase) {
       updated_at TEXT NOT NULL
     );
 
+    CREATE TABLE IF NOT EXISTS allotment_check_cache (
+      id TEXT PRIMARY KEY,
+      ipo_id TEXT NOT NULL,
+      pan TEXT NOT NULL,
+      masked_pan TEXT DEFAULT '',
+      status TEXT NOT NULL,
+      shares_applied INTEGER DEFAULT 0,
+      shares_allotted INTEGER DEFAULT 0,
+      category_results_json TEXT DEFAULT NULL,
+      error_message TEXT DEFAULT NULL,
+      registrar TEXT DEFAULT '',
+      source_job_id TEXT DEFAULT NULL,
+      checked_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      UNIQUE(ipo_id, pan)
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_allotment_cache_ipo ON allotment_check_cache(ipo_id);
+
     CREATE INDEX IF NOT EXISTS idx_radar_snapshots_ipo ON radar_snapshots(ipo_id, created_at DESC);
     CREATE INDEX IF NOT EXISTS idx_ipo_master_status ON ipo_master(status);
     CREATE INDEX IF NOT EXISTS idx_ipo_master_symbol ON ipo_master(symbol);
@@ -450,8 +469,25 @@ export async function initDB(db: SQLiteDatabase) {
         `));
       } catch {}
 
-        // Ensure performance indexes exist on existing databases
+        // Ensure performance indexes and cache tables exist on existing databases
         await retryOnLock(() => db.execAsync(`
+          CREATE TABLE IF NOT EXISTS allotment_check_cache (
+            id TEXT PRIMARY KEY,
+            ipo_id TEXT NOT NULL,
+            pan TEXT NOT NULL,
+            masked_pan TEXT DEFAULT '',
+            status TEXT NOT NULL,
+            shares_applied INTEGER DEFAULT 0,
+            shares_allotted INTEGER DEFAULT 0,
+            category_results_json TEXT DEFAULT NULL,
+            error_message TEXT DEFAULT NULL,
+            registrar TEXT DEFAULT '',
+            source_job_id TEXT DEFAULT NULL,
+            checked_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            UNIQUE(ipo_id, pan)
+          );
+          CREATE INDEX IF NOT EXISTS idx_allotment_cache_ipo ON allotment_check_cache(ipo_id);
           CREATE INDEX IF NOT EXISTS idx_ipo_listings_backend_id ON ipo_listings(backend_ipo_id);
           CREATE INDEX IF NOT EXISTS idx_ipo_master_favorite ON ipo_master(is_favorite);
           CREATE INDEX IF NOT EXISTS idx_ipo_app_ipo_status ON ipo_applications(ipo_id, status, deleted_at);

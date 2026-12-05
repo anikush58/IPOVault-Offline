@@ -18,11 +18,11 @@ export interface IOSToggleProps {
   testID?: string;
 }
 
-const TRACK_WIDTH = 30;
-const TRACK_HEIGHT = 18;
-const THUMB_SIZE = 14;
+const TRACK_WIDTH = 36;
+const TRACK_HEIGHT = 22;
+const THUMB_SIZE = 18;
 const OFFSET_OFF = 2;
-const OFFSET_ON = TRACK_WIDTH - THUMB_SIZE - 2; // 14
+const OFFSET_ON = TRACK_WIDTH - THUMB_SIZE - 2; // 16
 
 export function IOSToggle({
   value,

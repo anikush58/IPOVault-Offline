@@ -1,7 +1,8 @@
 import React, { useMemo, useState } from 'react';
-import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Text, TouchableOpacity, useWindowDimensions, View } from 'react-native';
+import { ActivityIndicator, ScrollView, StyleSheet, Text, TouchableOpacity, useWindowDimensions, View } from 'react-native';
 import Svg, { Circle, G, Path } from 'react-native-svg';
 import { Feather } from '@expo/vector-icons';
+import { ScoopedBottomSheet } from '@/components/ui/ScoopedBottomSheet';
 import { useColors } from '@/hooks/useColors';
 import { useTheme } from '@/context/ThemeContext';
 import { formatCurrency } from '@/utils/formatters';
@@ -44,11 +45,10 @@ export function ProfitSummaryDonutCard({
   const isDark = resolvedScheme === 'dark';
   const [showPeriodModal, setShowPeriodModal] = useState(false);
 
-  // Exact Color Tokens
-  const COLOR_GROSS = isDark ? '#10B981' : '#059669'; // Emerald Green
-  const COLOR_CHARGES = '#F44336'; // Red (#F44336)
-  const COLOR_HOLDING = '#8B5CF6'; // Vibrant Purple
-  const COLOR_NET = '#10B981'; // Green
+  // Semantic Color Tokens
+  const COLOR_GROSS = colors.positive;
+  const COLOR_CHARGES = colors.negative;
+  const COLOR_NET = colors.positive;
 
   const isEmptyState = grossProfit <= 0 && totalCharges <= 0 && netRealizedProfit <= 0 && holdingProfit <= 0;
 
@@ -134,18 +134,18 @@ export function ProfitSummaryDonutCard({
                 style={[
                   styles.periodPill,
                   {
-                    backgroundColor: colors.primary,
-                    borderColor: colors.primary,
+                    backgroundColor: colors.surface,
+                    borderColor: colors.border,
                     opacity: exportingPdf ? 0.65 : 1,
                   },
                 ]}
               >
                 {exportingPdf ? (
-                  <ActivityIndicator size="small" color={colors.primaryForeground} />
+                  <ActivityIndicator size="small" color={colors.foreground} />
                 ) : (
                   <>
-                    <Feather name="download" size={12} color={colors.primaryForeground} />
-                    <Text style={[styles.periodText, { color: colors.primaryForeground }]}>PDF</Text>
+                    <Feather name="download" size={12} color={colors.foreground} />
+                    <Text style={[styles.periodText, { color: colors.foreground }]}>PDF</Text>
                   </>
                 )}
               </TouchableOpacity>
@@ -157,7 +157,7 @@ export function ProfitSummaryDonutCard({
               style={[
                 styles.periodPill,
                 {
-                  backgroundColor: isDark ? colors.surfaceElevated : '#FFFFFF',
+                  backgroundColor: colors.surface,
                   borderColor: colors.border,
                 },
               ]}
@@ -252,38 +252,28 @@ export function ProfitSummaryDonutCard({
                 ))}
               </G>
 
-              {/* 2. Left Stepped Pointer Line (Orange) aligned at y = 42.5 with calloutLine */}
-              <Path d="M 6 42.5 L 15.6 42.5 L 21.2 100 L 26.25 100" fill="none" stroke={COLOR_CHARGES} strokeWidth="1.5" />
-              <Circle cx="26.25" cy="100" r="6.75" fill={isDark ? 'rgba(0,0,0,0.4)' : 'rgba(0,0,0,0.12)'} />
-              <Circle cx="26.25" cy="100" r="5.5" fill={COLOR_CHARGES} stroke="#FFFFFF" strokeWidth="2" />
+              {/* 2. Left Stepped Pointer Line (Charges) aligned at y = 42.5 */}
+              <Path d="M 6 42.5 L 15.6 42.5 L 21.2 100 L 26.25 100" fill="none" stroke={COLOR_CHARGES} strokeWidth="1.25" />
+              <Circle cx="26.25" cy="100" r="3.5" fill={COLOR_CHARGES} />
 
-              {/* 3. Right Stepped Pointer Line (Green) aligned at y = 42.5 with calloutLine */}
-              <Path d="M 194 42.5 L 184.4 42.5 L 178.8 100 L 173.75 100" fill="none" stroke={COLOR_NET} strokeWidth="1.5" />
-              <Circle cx="173.75" cy="100" r="6.75" fill={isDark ? 'rgba(0,0,0,0.4)' : 'rgba(0,0,0,0.12)'} />
-              <Circle cx="173.75" cy="100" r="5.5" fill={COLOR_NET} stroke="#FFFFFF" strokeWidth="2" />
+              {/* 3. Right Stepped Pointer Line (Net Profit) aligned at y = 42.5 */}
+              <Path d="M 194 42.5 L 184.4 42.5 L 178.8 100 L 173.75 100" fill="none" stroke={COLOR_NET} strokeWidth="1.25" />
+              <Circle cx="173.75" cy="100" r="3.5" fill={COLOR_NET} />
             </Svg>
 
-            {/* Donut Center Overlay: Good Looking Profit Icon Badge for BOTH States */}
+            {/* Donut Center Overlay */}
             <View style={styles.donutCenterContent}>
-              <View
+              <Text
                 style={[
-                  styles.centerIconCircle,
-                  {
-                    backgroundColor: isEmptyState
-                      ? isDark ? 'rgba(255,255,255,0.08)' : '#F1F5F9'
-                      : isDark ? 'rgba(16,185,129,0.15)' : '#ECFDF5',
-                    borderColor: isEmptyState
-                      ? colors.border
-                      : isDark ? 'rgba(16,185,129,0.3)' : '#A7F3D0',
-                  },
+                  styles.donutCenterValue,
+                  { color: isEmptyState ? colors.mutedForeground : colors.foreground },
                 ]}
               >
-                <Feather
-                  name="trending-up"
-                  size={26}
-                  color={isEmptyState ? colors.mutedForeground : COLOR_NET}
-                />
-              </View>
+                {isEmptyState ? '—' : `${netPct}%`}
+              </Text>
+              <Text style={[styles.donutCenterLabel, { color: colors.mutedForeground }]}>
+                {isEmptyState ? 'NO DATA' : 'NET'}
+              </Text>
             </View>
           </View>
 
@@ -325,12 +315,12 @@ export function ProfitSummaryDonutCard({
           </View>
         )}
 
-        {/* ── Charges Breakdown Mini Section (Above Unrealized Profit Section) ── */}
-        <View style={[styles.chargesBox, { backgroundColor: isDark ? 'rgba(244,67,54,0.06)' : '#FEF2F2', borderColor: isDark ? 'rgba(244,67,54,0.15)' : '#FEE2E2' }]}>
+        {/* ── Charges Breakdown Section (Hairline separated) ── */}
+        <View style={[styles.sectionDividerBlock, { borderTopColor: colors.border }]}>
           <View style={styles.chargesHeaderRow}>
             <Text style={[styles.chargesHeaderTitle, { color: colors.mutedForeground }]}>CHARGES BREAKDOWN</Text>
             <Text style={[styles.chargesTotalText, { color: COLOR_CHARGES }]}>
-              Total: {formatCurrency(totalCharges)}
+              Total {formatCurrency(totalCharges)}
             </Text>
           </View>
 
@@ -342,7 +332,7 @@ export function ProfitSummaryDonutCard({
               </Text>
             </View>
 
-            <View style={[styles.chargesSubDivider, { backgroundColor: isDark ? 'rgba(255,255,255,0.1)' : '#FCA5A5' }]} />
+            <View style={[styles.chargesSubDivider, { backgroundColor: colors.border }]} />
 
             <View style={styles.chargesSubCell}>
               <Text style={[styles.chargesSubLabel, { color: colors.mutedForeground }]}>User Cut</Text>
@@ -353,93 +343,95 @@ export function ProfitSummaryDonutCard({
           </View>
         </View>
 
-        {/* ── Holding Section Inside Inner Box (No line separator) ── */}
-        <View style={[styles.holdingBox, { backgroundColor: isDark ? 'rgba(255,255,255,0.03)' : '#F8FAFC', borderColor: isDark ? 'rgba(255,255,255,0.08)' : '#F1F5F9' }]}>
-          <Text style={[styles.holdingHeader, { color: colors.mutedForeground }]}>UNREALIZED PROFIT (HOLDING)</Text>
+        {/* ── Holding Section (Hairline separated) ── */}
+        <View style={[styles.sectionDividerBlock, { borderTopColor: colors.border, paddingBottom: 0 }]}>
+          <View style={styles.chargesHeaderRow}>
+            <Text style={[styles.chargesHeaderTitle, { color: colors.mutedForeground }]}>UNREALIZED (HOLDING)</Text>
+            <Text style={[styles.holdingMetaText, { color: colors.mutedForeground }]}>
+              {holdingPct}% of gross
+            </Text>
+          </View>
 
           <View style={styles.holdingRow}>
-            <View style={styles.holdingLeft}>
-              <View style={[styles.holdingIconCircle, { backgroundColor: isDark ? 'rgba(139,92,246,0.18)' : '#F3E8FF' }]}>
-                <Feather name="briefcase" size={18} color={COLOR_HOLDING} />
-              </View>
-              <View>
-                <Text style={[styles.holdingValText, { color: COLOR_HOLDING }]}>{formatCurrency(holdingProfit)}</Text>
-                <Text style={[styles.holdingSubText, { color: colors.mutedForeground }]}>Currently unrealized profit</Text>
-              </View>
-            </View>
-
-            <View style={styles.holdingRight}>
-              <View style={[styles.holdingPill, { backgroundColor: isDark ? 'rgba(139,92,246,0.18)' : '#F3E8FF' }]}>
-                <Text style={[styles.holdingPillText, { color: COLOR_HOLDING }]}>{holdingPct}%</Text>
-              </View>
-              <Text style={[styles.holdingPillSub, { color: colors.mutedForeground }]}>of gross profit</Text>
-            </View>
+            <Text
+              style={[
+                styles.holdingValText,
+                {
+                  color:
+                    holdingProfit > 0
+                      ? colors.positive
+                      : holdingProfit < 0
+                      ? colors.negative
+                      : colors.foreground,
+                },
+              ]}
+            >
+              {holdingProfit > 0 ? '+' : ''}
+              {formatCurrency(holdingProfit)}
+            </Text>
+            <Text style={[styles.holdingSubText, { color: colors.mutedForeground }]}>
+              Open positions estimate
+            </Text>
           </View>
         </View>
       </View>
 
+      {/* ── Period Selector Bottom Sheet ── */}
+      <ScoopedBottomSheet
+        visible={showPeriodModal}
+        onClose={() => setShowPeriodModal(false)}
+        maxHeight="55%"
+      >
+        <View style={[styles.sheetHeader, { borderBottomColor: colors.border }]}>
+          <Text style={[styles.sheetTitle, { color: colors.foreground }]}>Select Period</Text>
+        </View>
 
-
-      {/* ── Period Selector Modal (Matching final PerformanceChart modal design) ── */}
-      <Modal visible={showPeriodModal} transparent animationType="fade" onRequestClose={() => setShowPeriodModal(false)}>
-        <Pressable style={styles.centerModalOverlay} onPress={() => setShowPeriodModal(false)}>
-          <Pressable style={[styles.pickerModalCard, { backgroundColor: colors.card, borderColor: colors.border }]} onPress={() => {}}>
-            <View style={[styles.pickerModalHeader, { borderBottomColor: colors.border }]}>
-              <Text style={[styles.sheetTitle, { color: colors.foreground }]}>Select Period</Text>
-              <TouchableOpacity onPress={() => setShowPeriodModal(false)} style={styles.closeBtn} hitSlop={8}>
-                <Feather name="x" size={18} color={colors.mutedForeground} />
-              </TouchableOpacity>
-            </View>
-
-            <ScrollView keyboardShouldPersistTaps="handled" style={{ maxHeight: 380 }}>
-              {[
-                { id: 'All Time', label: 'All Time', sub: 'Complete historical performance', icon: 'globe' },
-                { id: 'This Month', label: 'This Month', sub: 'Performance for current month', icon: 'calendar' },
-                { id: 'Last Month', label: 'Last Month', sub: 'Performance for previous month', icon: 'clock' },
-                { id: 'This Year', label: 'This Year', sub: 'Performance for current year', icon: 'trending-up' },
-              ].map((opt) => {
-                const isSelected = selectedPeriod === opt.id;
-                return (
-                  <TouchableOpacity
-                    key={opt.id}
-                    onPress={() => {
-                      onPeriodChange?.(opt.id);
-                      setShowPeriodModal(false);
-                    }}
+        <ScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+          {[
+            { id: 'All Time', label: 'All Time', sub: 'Complete historical performance' },
+            { id: 'This Month', label: 'This Month', sub: 'Performance for current month' },
+            { id: 'Last Month', label: 'Last Month', sub: 'Performance for previous month' },
+            { id: 'This Year', label: 'This Year', sub: 'Performance for current year' },
+          ].map((opt, idx, arr) => {
+            const isSelected = selectedPeriod === opt.id;
+            return (
+              <TouchableOpacity
+                key={opt.id}
+                onPress={() => {
+                  onPeriodChange?.(opt.id);
+                  setShowPeriodModal(false);
+                }}
+                activeOpacity={0.7}
+                style={[
+                  styles.sheetOption,
+                  {
+                    borderBottomColor: colors.border,
+                    borderBottomWidth: idx === arr.length - 1 ? 0 : StyleSheet.hairlineWidth,
+                  },
+                ]}
+              >
+                <View style={{ flex: 1 }}>
+                  <Text
                     style={[
-                      styles.modalOption,
+                      styles.sheetOptionTitle,
                       {
-                        borderBottomColor: colors.border,
-                        backgroundColor: isSelected ? (isDark ? colors.surfaceElevated : '#F1F5F9') : 'transparent',
+                        color: colors.foreground,
+                        fontFamily: isSelected ? 'GoogleSansFlex_700Bold' : 'GoogleSansFlex_500Medium',
                       },
                     ]}
                   >
-                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, flex: 1 }}>
-                      <View
-                        style={[
-                          styles.modalOptionIcon,
-                          { backgroundColor: isSelected ? (isDark ? colors.surfaceElevated : '#E2E8F0') : colors.surface },
-                        ]}
-                      >
-                        <Feather name={opt.icon as any} size={16} color={colors.foreground} />
-                      </View>
-                      <View style={{ flex: 1 }}>
-                        <Text style={[styles.modalOptionTitle, { color: colors.foreground }]}>
-                          {opt.label}
-                        </Text>
-                        <Text style={[styles.modalOptionSub, { color: colors.mutedForeground }]}>
-                          {opt.sub}
-                        </Text>
-                      </View>
-                    </View>
-                    {isSelected && <Feather name="check" size={18} color={colors.foreground} />}
-                  </TouchableOpacity>
-                );
-              })}
-            </ScrollView>
-          </Pressable>
-        </Pressable>
-      </Modal>
+                    {opt.label}
+                  </Text>
+                  <Text style={[styles.sheetOptionSub, { color: colors.mutedForeground }]}>
+                    {opt.sub}
+                  </Text>
+                </View>
+                {isSelected && <Feather name="check" size={17} color={colors.foreground} />}
+              </TouchableOpacity>
+            );
+          })}
+        </ScrollView>
+      </ScoopedBottomSheet>
     </View>
   );
 }
@@ -601,22 +593,25 @@ const styles = StyleSheet.create({
     position: 'absolute',
     alignItems: 'center',
     justifyContent: 'center',
-    width: 100,
+    width: 96,
   },
-  centerIconCircle: {
-    width: 52,
-    height: 52,
-    borderRadius: 26,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
+  donutCenterValue: {
+    fontSize: 17,
+    fontFamily: 'GoogleSansFlex_700Bold',
+    letterSpacing: -0.3,
+  },
+  donutCenterLabel: {
+    fontSize: 9,
+    fontFamily: 'GoogleSansFlex_600SemiBold',
+    letterSpacing: 0.7,
+    marginTop: 1,
   },
   emptyTextBlock: {
     alignItems: 'center',
     justifyContent: 'center',
     paddingVertical: 2,
     marginTop: -8,
-    marginBottom: 4,
+    marginBottom: 8,
   },
   emptyTextTitle: {
     fontSize: 14,
@@ -629,28 +624,29 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     marginTop: 2,
   },
-  chargesBox: {
-    borderRadius: 10,
-    borderWidth: 1,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    marginTop: -5,
-    marginBottom: 8,
+  sectionDividerBlock: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+    paddingTop: 12,
+    paddingBottom: 12,
   },
   chargesHeaderRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: 6,
+    marginBottom: 8,
   },
   chargesHeaderTitle: {
-    fontSize: 9.5,
+    fontSize: 10,
     fontFamily: 'GoogleSansFlex_700Bold',
-    letterSpacing: 0.5,
+    letterSpacing: 0.6,
   },
   chargesTotalText: {
-    fontSize: 11,
+    fontSize: 11.5,
     fontFamily: 'GoogleSansFlex_700Bold',
+  },
+  holdingMetaText: {
+    fontSize: 11,
+    fontFamily: 'GoogleSansFlex_500Medium',
   },
   chargesSubRow: {
     flexDirection: 'row',
@@ -659,149 +655,62 @@ const styles = StyleSheet.create({
   },
   chargesSubCell: {
     flex: 1,
-    alignItems: 'center',
   },
   chargesSubLabel: {
-    fontSize: 10,
+    fontSize: 10.5,
     fontFamily: 'GoogleSansFlex_400Regular',
-    marginBottom: 1,
+    marginBottom: 2,
   },
   chargesSubVal: {
-    fontSize: 12,
+    fontSize: 13.5,
     fontFamily: 'GoogleSansFlex_700Bold',
   },
   chargesSubDivider: {
-    width: 1,
-    height: 18,
-    marginHorizontal: 8,
-  },
-  holdingBox: {
-    borderRadius: 10,
-    borderWidth: 1,
-    padding: 12,
-    marginTop: 0,
-  },
-  holdingHeader: {
-    fontSize: 10.5,
-    fontFamily: 'GoogleSansFlex_700Bold',
-    letterSpacing: 0.5,
-    marginBottom: 10,
+    width: StyleSheet.hairlineWidth,
+    height: 24,
+    marginHorizontal: 14,
   },
   holdingRow: {
     flexDirection: 'row',
-    alignItems: 'center',
+    alignItems: 'baseline',
     justifyContent: 'space-between',
-  },
-  holdingLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-  },
-  holdingIconCircle: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    alignItems: 'center',
-    justifyContent: 'center',
+    gap: 8,
   },
   holdingValText: {
-    fontSize: 22,
+    fontSize: 20,
     fontFamily: 'GoogleSansFlex_700Bold',
+    letterSpacing: -0.3,
   },
   holdingSubText: {
     fontSize: 11.5,
     fontFamily: 'GoogleSansFlex_400Regular',
-    marginTop: 1,
   },
-  holdingRight: {
-    alignItems: 'flex-end',
-  },
-  holdingPill: {
-    borderRadius: 50,
-    paddingHorizontal: 10,
-    paddingVertical: 3,
-  },
-  holdingPillText: {
-    fontSize: 13,
-    fontFamily: 'GoogleSansFlex_700Bold',
-  },
-  holdingPillSub: {
-    fontSize: 10.5,
-    fontFamily: 'GoogleSansFlex_400Regular',
-    marginTop: 3,
-  },
-  footnoteRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 5,
-    marginTop: 12,
-  },
-  footnoteText: {
-    fontSize: 11.5,
-    fontFamily: 'GoogleSansFlex_400Regular',
-  },
-  centerModalOverlay: {
-    flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.55)',
-    justifyContent: 'center',
-    alignItems: 'center',
-    padding: 20,
-  },
-  pickerModalCard: {
-    width: '92%',
-    maxWidth: 400,
-    borderRadius: 22,
-    borderWidth: 1,
-    overflow: 'hidden',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.12,
-    shadowRadius: 12,
-    elevation: 6,
-  },
-  pickerModalHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 18,
-    paddingVertical: 14,
-    borderBottomWidth: 1,
+  sheetHeader: {
+    paddingHorizontal: 20,
+    paddingTop: 6,
+    paddingBottom: 14,
+    borderBottomWidth: StyleSheet.hairlineWidth,
   },
   sheetTitle: {
     fontSize: 16,
     fontFamily: 'GoogleSansFlex_700Bold',
     letterSpacing: -0.3,
   },
-  closeBtn: {
-    minWidth: 36,
-    minHeight: 36,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  modalOption: {
+  sheetOption: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingVertical: 14,
     paddingHorizontal: 20,
-    borderBottomWidth: 0.5,
+    gap: 12,
   },
-  modalOptionIcon: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    alignItems: 'center',
-    justifyContent: 'center',
+  sheetOptionTitle: {
+    fontSize: 14.5,
   },
-  modalOptionTitle: {
-    fontSize: 14,
-    fontFamily: 'GoogleSansFlex_600SemiBold',
-  },
-  modalOptionSub: {
+  sheetOptionSub: {
     fontSize: 12,
     fontFamily: 'GoogleSansFlex_400Regular',
-    marginTop: 1,
+    marginTop: 2,
   },
 });
 

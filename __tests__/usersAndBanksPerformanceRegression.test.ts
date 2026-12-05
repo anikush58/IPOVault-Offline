@@ -223,30 +223,21 @@ async function runTestSuite() {
   assert(user2Stats?.applied === 1, 'Stats Applied User 2', 'User 2 applied count is 1');
   assert(user2Stats?.allotted === 1, 'Stats Allotted User 2', 'User 2 allotted count is 1');
 
-  // Test blockedByBank Map construction & lookup
+  // Blocked mandate tracking detached; bank blocked totals remain 0
   const blockedByBank = new Map<string, number>();
   applicationsState.push({
     ...applicationsState[0],
     id: 'app-3',
-    status: 'Mandate Approved',
+    status: 'Applied',
     buy_price: 15000,
     quantity: 1,
     user_bank_name: 'HDFC Bank Ltd',
   });
 
-  for (const a of applicationsState) {
-    if (a.status === 'Mandate Approved') {
-      const key = (a.user_bank_name || '').trim().toLowerCase();
-      if (key) {
-        blockedByBank.set(key, (blockedByBank.get(key) || 0) + (a.buy_price || 0) * (a.quantity || 0));
-      }
-    }
-  }
-
   const hdfcBlocked = blockedByBank.get('hdfc bank ltd') || 0;
   const sbiBlocked = blockedByBank.get('state bank of india') || 0;
 
-  assert(hdfcBlocked === 15000, 'Blocked Capital HDFC', 'HDFC Bank Ltd has ₹15,000 blocked capital');
+  assert(hdfcBlocked === 0, 'Blocked Capital HDFC', 'HDFC Bank Ltd has ₹0 mandate-blocked capital after detaching Mandate Approved');
   assert(sbiBlocked === 0, 'Blocked Capital SBI', 'SBI has ₹0 blocked capital');
 
 

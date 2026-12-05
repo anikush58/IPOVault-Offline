@@ -1,3 +1,6 @@
+import fs from 'fs';
+import path from 'path';
+
 let passCount = 0;
 let failCount = 0;
 
@@ -40,7 +43,7 @@ class MockSQLiteRepository {
       // Self-healing allotment status logic
       for (const alt of data.allotments) {
         const app = this.applications.find((a) => a.id === alt.application_id);
-        if (app && (app.status === 'Applied' || app.status === 'Mandate Approved')) {
+        if (app && app.status === 'Applied') {
           const st = (alt.allotment_status || '').toUpperCase();
           if (st === 'ALLOTTED') app.status = 'Allotted';
           else if (st === 'PARTIALLY_ALLOTTED' || st === 'PARTIALLY ALLOTTED') app.status = 'Partially Allotted';
@@ -717,6 +720,51 @@ async function runAutomaticPostLoginCloudSyncTestSuite() {
 
     assert(simulator.syncedUid === 'account-B', 'TEST 13.3', 'Final synced UID is strictly Account B');
     assert(simulator.repo.users.length === 1 && simulator.repo.users[0].id === 'user-account-B', 'TEST 13.4', 'SQLite contains strictly Account B data; Account A was discarded');
+  }
+
+  // TEST 14: Regression check verifying DBContext uses active targetUid/ownerUid (not stale authUser?.uid)
+  console.log('\n--- TEST 14: DBContext owner_id & post-login import regression guards ---');
+  {
+    const dbContextPath = path.resolve(__dirname, '../context/DBContext.tsx');
+    const dbContextSrc = fs.readFileSync(dbContextPath, 'utf8');
+
+    const importCriticalStart = dbContextSrc.indexOf('const importCriticalData = useCallback(');
+    const importSecondaryStart = dbContextSrc.indexOf('const importSecondaryData = useCallback(');
+    const importJsonStart = dbContextSrc.indexOf('const importJSON = async (');
+    const exportXlsxStart = dbContextSrc.indexOf('const exportXLSX = async (', importJsonStart);
+    const performSyncStart = dbContextSrc.indexOf('const performAutomaticCloudSync = useCallback(');
+
+    assert(importCriticalStart !== -1 && importSecondaryStart !== -1 && importJsonStart !== -1 && exportXlsxStart !== -1 && performSyncStart !== -1, 'TEST 14.1', 'Found DBContext import and automatic cloud sync callbacks');
+
+    const importCriticalBlock = dbContextSrc.slice(importCriticalStart, importSecondaryStart);
+    const importSecondaryBlock = dbContextSrc.slice(importSecondaryStart, importJsonStart);
+    const importJsonBlock = dbContextSrc.slice(importJsonStart, exportXlsxStart);
+    const performSyncBlock = dbContextSrc.slice(performSyncStart, performSyncStart + 6500);
+
+    assert(
+      !importCriticalBlock.includes('authUser?.uid') &&
+      importCriticalBlock.includes('options?.ownerUid || authUserRef.current?.uid || expectedUidRef.current || null'),
+      'TEST 14.2',
+      'importCriticalData derives currentUid from ownerUid/refs rather than stale authUser?.uid'
+    );
+    assert(
+      !importSecondaryBlock.includes('authUser?.uid') &&
+      importSecondaryBlock.includes('options?.ownerUid || authUserRef.current?.uid || expectedUidRef.current || null'),
+      'TEST 14.3',
+      'importSecondaryData derives currentUid from ownerUid/refs rather than stale authUser?.uid'
+    );
+    assert(
+      !importJsonBlock.includes('authUser?.uid') &&
+      importJsonBlock.includes('ownerUid: targetOwnerUid'),
+      'TEST 14.4',
+      'importJSON forwards targetOwnerUid to importCriticalData and importSecondaryData'
+    );
+    assert(
+      performSyncBlock.includes('ownerUid: targetUid') &&
+      performSyncBlock.includes('if (deltaRes.upToDate)'),
+      'TEST 14.5',
+      'performAutomaticCloudSync passes ownerUid: targetUid and refreshes UI when deltaRes.upToDate is true'
+    );
   }
 
   console.log('\n===============================================================');

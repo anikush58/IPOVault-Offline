@@ -2,9 +2,7 @@ import React, { useState, useRef } from 'react';
 import {
   Animated,
   Linking,
-  Modal,
   Platform,
-  Pressable,
   ScrollView,
   StyleSheet,
   Text,
@@ -17,8 +15,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useColors } from '@/hooks/useColors';
 import { useTheme } from '@/context/ThemeContext';
 import * as Haptics from 'expo-haptics';
-import { IconButton } from '@/components/ui/IconButton';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
+import { ScoopedBottomSheet } from '@/components/ui/ScoopedBottomSheet';
 import { PrimaryCTAButton } from '@/components/ui/PrimaryCTAButton';
 
 interface GuideArticle {
@@ -282,7 +280,15 @@ export default function HelpCenterScreen() {
         }}
       >
         {/* Search Bar */}
-        <View style={[styles.searchBox, { backgroundColor: colors.card, borderColor: colors.border }]}>
+        <View
+          style={[
+            styles.searchBox,
+            {
+              backgroundColor: isDark ? 'rgba(255,255,255,0.06)' : '#F1F5F9',
+              borderColor: colors.border,
+            },
+          ]}
+        >
           <Icon name="search" size={16} color={colors.mutedForeground} />
           <TextInput
             placeholder="Search help articles, FAQs..."
@@ -292,15 +298,15 @@ export default function HelpCenterScreen() {
             style={[styles.searchInput, { color: colors.foreground }]}
           />
           {searchQuery ? (
-            <TouchableOpacity onPress={() => setSearchQuery('')}>
+            <TouchableOpacity onPress={() => setSearchQuery('')} hitSlop={8}>
               <Icon name="x" size={16} color={colors.mutedForeground} />
             </TouchableOpacity>
           ) : null}
         </View>
 
         {/* Guide Topics Section */}
-        <Text style={[styles.sectionHeader, { color: colors.mutedForeground, marginTop: 18 }]}>
-          GUIDES & ARTICLES
+        <Text style={[styles.sectionHeader, { color: colors.mutedForeground, marginTop: 20 }]}>
+          GUIDES
         </Text>
 
         <View style={[styles.cardGroup, { backgroundColor: colors.card, borderColor: colors.border }]}>
@@ -316,29 +322,26 @@ export default function HelpCenterScreen() {
                 }}
                 style={[
                   styles.articleRow,
-                  !isLast && { borderBottomWidth: 1, borderBottomColor: colors.border },
+                  !isLast && { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
                 ]}
               >
-                <View style={[styles.articleIconWrap, { backgroundColor: settingIconBg }]}>
-                  <Icon name={article.icon as any} size={18} color={settingIconColor} strokeWidth={1.8} />
+                <View style={styles.iconSlot}>
+                  <Icon name={article.icon as any} size={18} color={settingIconColor} strokeWidth={1.75} />
                 </View>
 
-                <View style={{ flex: 1, gap: 2 }}>
+                <View style={{ flex: 1 }}>
                   <Text style={[styles.articleTitle, { color: colors.foreground }]}>{article.title}</Text>
-                  <Text style={[styles.articleSubtitle, { color: colors.mutedForeground }]}>
-                    {article.subtitle}
-                  </Text>
                 </View>
 
-                <Icon name="chevron-right" size={18} color={colors.mutedForeground} />
+                <Icon name="chevron-right" size={16} color={colors.mutedForeground} />
               </TouchableOpacity>
             );
           })}
         </View>
 
         {/* FAQs Accordion */}
-        <Text style={[styles.sectionHeader, { color: colors.mutedForeground, marginTop: 24 }]}>
-          FREQUENTLY ASKED QUESTIONS ({filteredFaqs.length})
+        <Text style={[styles.sectionHeader, { color: colors.mutedForeground, marginTop: 22 }]}>
+          FREQUENTLY ASKED QUESTIONS
         </Text>
 
         <View style={[styles.cardGroup, { backgroundColor: colors.card, borderColor: colors.border }]}>
@@ -349,7 +352,7 @@ export default function HelpCenterScreen() {
               <View
                 key={faq.id}
                 style={[
-                  !isLast && { borderBottomWidth: 1, borderBottomColor: colors.border },
+                  !isLast && { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
                 ]}
               >
                 <TouchableOpacity
@@ -360,13 +363,13 @@ export default function HelpCenterScreen() {
                   <Text style={[styles.faqQuestion, { color: colors.foreground }]}>{faq.question}</Text>
                   <Icon
                     name={isOpen ? 'chevron-up' : 'chevron-down'}
-                    size={18}
+                    size={16}
                     color={colors.mutedForeground}
                   />
                 </TouchableOpacity>
 
                 {isOpen && (
-                  <View style={[styles.faqBody, { borderTopWidth: 1, borderTopColor: colors.border }]}>
+                  <View style={styles.faqBody}>
                     <Text style={[styles.faqAnswer, { color: colors.mutedForeground }]}>
                       {faq.answer}
                     </Text>
@@ -378,134 +381,121 @@ export default function HelpCenterScreen() {
         </View>
 
         {/* Official Registrars Directory */}
-        <Text style={[styles.sectionHeader, { color: colors.mutedForeground, marginTop: 24 }]}>
-          OFFICIAL REGISTRAR CONTACTS
+        <Text style={[styles.sectionHeader, { color: colors.mutedForeground, marginTop: 22 }]}>
+          OFFICIAL REGISTRARS
         </Text>
-        <View style={{ gap: 10 }}>
-          {REGISTRARS.map((reg, idx) => (
-            <View
-              key={idx}
-              style={[styles.registrarCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
-              <View style={styles.regHeader}>
-                <View style={[styles.regIconBadge, { backgroundColor: settingIconBg }]}>
-                  <Icon name="external-link" size={14} color={settingIconColor} />
+        <View style={[styles.cardGroup, { backgroundColor: colors.card, borderColor: colors.border }]}>
+          {REGISTRARS.map((reg, idx) => {
+            const isLast = idx === REGISTRARS.length - 1;
+            return (
+              <View
+                key={idx}
+                style={[
+                  styles.regListRow,
+                  !isLast && { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
+                ]}
+              >
+                <View style={styles.regInfoCol}>
+                  <Text style={[styles.regTitle, { color: colors.foreground }]}>{reg.name}</Text>
+                  <TouchableOpacity
+                    activeOpacity={0.7}
+                    onPress={() => handleOpenUrl(`tel:${reg.phone.replace(/[^0-9+]/g, '')}`)}
+                    hitSlop={4}
+                  >
+                    <Text style={[styles.regPhoneText, { color: colors.mutedForeground }]}>
+                      {reg.phone}
+                    </Text>
+                  </TouchableOpacity>
                 </View>
-                <Text style={[styles.regTitle, { color: colors.foreground }]}>{reg.name}</Text>
+
+                <View style={styles.regLinksRow}>
+                  <TouchableOpacity
+                    style={[styles.regIconBtn, { backgroundColor: settingIconBg }]}
+                    activeOpacity={0.7}
+                    onPress={() => handleOpenUrl(`mailto:${reg.email}`)}
+                    accessibilityLabel={`Email ${reg.name}`}
+                  >
+                    <Icon name="mail" size={15} color={settingIconColor} />
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={[styles.regIconBtn, { backgroundColor: settingIconBg }]}
+                    activeOpacity={0.7}
+                    onPress={() => handleOpenUrl(reg.website)}
+                    accessibilityLabel={`Open ${reg.name} Portal`}
+                  >
+                    <Icon name="external-link" size={15} color={settingIconColor} />
+                  </TouchableOpacity>
+                </View>
               </View>
-
-              <View style={styles.regActionRow}>
-                <TouchableOpacity
-                  style={[styles.regBtn, { backgroundColor: settingIconBg }]}
-                  onPress={() => handleOpenUrl(`tel:${reg.phone.replace(/[^0-9+]/g, '')}`)}
-                >
-                  <Icon name="phone" size={12} color={settingIconColor} />
-                  <Text style={[styles.regBtnText, { color: colors.foreground }]}>{reg.phone}</Text>
-                </TouchableOpacity>
-
-                <TouchableOpacity
-                  style={[styles.regBtn, { backgroundColor: settingIconBg }]}
-                  onPress={() => handleOpenUrl(`mailto:${reg.email}`)}
-                >
-                  <Icon name="mail" size={12} color={settingIconColor} />
-                  <Text style={[styles.regBtnText, { color: colors.foreground }]}>Email</Text>
-                </TouchableOpacity>
-
-                <TouchableOpacity
-                  style={[styles.regBtn, { backgroundColor: settingIconBg }]}
-                  onPress={() => handleOpenUrl(reg.website)}
-                >
-                  <Icon name="globe" size={12} color={settingIconColor} />
-                  <Text style={[styles.regBtnText, { color: colors.foreground }]}>Portal</Text>
-                </TouchableOpacity>
-              </View>
-            </View>
-          ))}
+            );
+          })}
         </View>
       </Animated.ScrollView>
 
-      {/* Guide Detail Modal */}
-      <Modal
+      {/* Guide Detail Bottom Sheet */}
+      <ScoopedBottomSheet
         visible={!!selectedArticle}
-        transparent
-        animationType="slide"
-        onRequestClose={() => setSelectedArticle(null)}
+        onClose={() => setSelectedArticle(null)}
+        maxHeight="84%"
       >
-        <Pressable style={styles.modalOverlay} onPress={() => setSelectedArticle(null)}>
-          <Pressable
-            style={[
-              styles.modalSheet,
-              { backgroundColor: colors.card, borderColor: colors.border },
-            ]}
-            onPress={(e) => e.stopPropagation()}
-          >
-            <View style={styles.modalDragHandle} />
+        <View style={styles.modalHeader}>
+          <Text style={[styles.modalHeaderTitle, { color: colors.foreground }]}>
+            {selectedArticle?.title}
+          </Text>
+          {selectedArticle?.subtitle ? (
+            <Text style={[styles.modalHeaderSub, { color: colors.mutedForeground }]}>
+              {selectedArticle.subtitle}
+            </Text>
+          ) : null}
+        </View>
 
-            <View style={styles.modalHeader}>
-              <View style={{ flex: 1, gap: 2 }}>
-                <Text style={[styles.modalHeaderTitle, { color: colors.foreground }]}>
-                  {selectedArticle?.title}
-                </Text>
-                <Text style={[styles.modalHeaderSub, { color: colors.mutedForeground }]}>
-                  {selectedArticle?.subtitle}
-                </Text>
-              </View>
-              <IconButton
-                name="x"
-                variant="surface"
-                size="sm"
-                onPress={() => setSelectedArticle(null)}
-              />
-            </View>
+        <ScrollView
+          style={{ flexShrink: 1, flexGrow: 0 }}
+          showsVerticalScrollIndicator={false}
+          contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 4, paddingBottom: 18, gap: 14 }}
+        >
+          {selectedArticle?.infoNote ? (
+            <Text style={[styles.infoBannerText, { color: colors.mutedForeground }]}>
+              {selectedArticle.infoNote}
+            </Text>
+          ) : null}
 
-            <ScrollView
-              showsVerticalScrollIndicator={false}
-              contentContainerStyle={{ padding: 18, gap: 14 }}
-            >
-              {selectedArticle?.infoNote ? (
-                <Text style={[styles.infoBannerText, { color: colors.mutedForeground }]}>
-                  {selectedArticle.infoNote}
-                </Text>
-              ) : null}
-
-              {selectedArticle?.steps && selectedArticle.steps.length > 0 ? (
-                <View style={{ gap: 12, marginTop: 4 }}>
-                  {selectedArticle.steps.map((st) => (
-                    <View key={st.step} style={styles.stepItemRow}>
-                      <View style={[styles.stepNumberBadge, { backgroundColor: settingIconBg }]}>
-                        <Text style={[styles.stepNumberText, { color: settingIconColor }]}>
-                          {st.step}
-                        </Text>
-                      </View>
-                      <View style={{ flex: 1, gap: 2 }}>
-                        <Text style={[styles.stepItemTitle, { color: colors.foreground }]}>
-                          {st.title}
-                        </Text>
-                        <Text style={[styles.stepItemDesc, { color: colors.mutedForeground }]}>
-                          {st.desc}
-                        </Text>
-                      </View>
-                    </View>
-                  ))}
-                </View>
-              ) : null}
-
-              {selectedArticle?.tipNote ? (
-                <View style={{ borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border, paddingTop: 12 }}>
-                  <Text style={[styles.tipBannerText, { color: colors.mutedForeground }]}>
-                    {selectedArticle.tipNote}
+          {selectedArticle?.steps && selectedArticle.steps.length > 0 ? (
+            <View style={{ gap: 12, marginTop: 2 }}>
+              {selectedArticle.steps.map((st) => (
+                <View key={st.step} style={styles.stepItemRow}>
+                  <Text style={[styles.stepNumberText, { color: colors.mutedForeground }]}>
+                    {st.step}.
                   </Text>
+                  <View style={{ flex: 1, gap: 2 }}>
+                    <Text style={[styles.stepItemTitle, { color: colors.foreground }]}>
+                      {st.title}
+                    </Text>
+                    <Text style={[styles.stepItemDesc, { color: colors.mutedForeground }]}>
+                      {st.desc}
+                    </Text>
+                  </View>
                 </View>
-              ) : null}
+              ))}
+            </View>
+          ) : null}
 
-              <PrimaryCTAButton
-                onPress={() => setSelectedArticle(null)}
-                title="Got It"
-                style={{ marginTop: 8 }}
-              />
-            </ScrollView>
-          </Pressable>
-        </Pressable>
-      </Modal>
+          {selectedArticle?.tipNote ? (
+            <View style={{ borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border, paddingTop: 12 }}>
+              <Text style={[styles.tipBannerText, { color: colors.mutedForeground }]}>
+                {selectedArticle.tipNote}
+              </Text>
+            </View>
+          ) : null}
+        </ScrollView>
+
+        <View style={[styles.sheetFooter, { borderTopColor: colors.border, paddingBottom: Math.max(insets.bottom, 16) }]}>
+          <PrimaryCTAButton
+            onPress={() => setSelectedArticle(null)}
+            title="Got It"
+          />
+        </View>
+      </ScoopedBottomSheet>
     </View>
   );
 }
@@ -545,23 +535,24 @@ const styles = StyleSheet.create({
     marginBottom: 14,
   },
   searchBox: {
-    borderRadius: 14,
+    borderRadius: 12,
     borderWidth: 1,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
+    paddingHorizontal: 13,
+    height: 44,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
   },
   searchInput: {
     flex: 1,
-    fontSize: 13.5,
+    fontSize: 14,
     fontFamily: 'GoogleSansFlex_400Regular',
     padding: 0,
+    includeFontPadding: false,
   },
   sectionHeader: {
     fontSize: 11,
-    fontFamily: 'GoogleSansFlex_700Bold',
+    fontFamily: 'GoogleSansFlex_600SemiBold',
     letterSpacing: 0.9,
     marginBottom: 8,
     paddingLeft: 4,
@@ -574,204 +565,126 @@ const styles = StyleSheet.create({
   articleRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: 13,
+    paddingVertical: 14,
     paddingHorizontal: 16,
-    gap: 14,
+    gap: 12,
+    minHeight: 50,
   },
-  articleIconWrap: {
-    width: 38,
-    height: 38,
-    borderRadius: 12,
+  iconSlot: {
+    width: 24,
     alignItems: 'center',
     justifyContent: 'center',
   },
   articleTitle: {
-    fontSize: 14.5,
-    fontFamily: 'GoogleSansFlex_700Bold',
+    fontSize: 15,
+    fontFamily: 'GoogleSansFlex_500Medium',
     letterSpacing: -0.1,
-  },
-  articleSubtitle: {
-    fontSize: 11.5,
-    fontFamily: 'GoogleSansFlex_400Regular',
   },
   faqHeaderRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    padding: 16,
+    paddingHorizontal: 16,
+    paddingVertical: 14,
     gap: 12,
   },
   faqQuestion: {
     flex: 1,
-    fontSize: 14,
-    fontFamily: 'GoogleSansFlex_600SemiBold',
+    fontSize: 14.5,
+    fontFamily: 'GoogleSansFlex_500Medium',
     lineHeight: 20,
   },
   faqBody: {
     paddingHorizontal: 16,
-    paddingBottom: 16,
-    paddingTop: 12,
+    paddingBottom: 14,
   },
   faqAnswer: {
     fontSize: 13,
     fontFamily: 'GoogleSansFlex_400Regular',
-    lineHeight: 20,
+    lineHeight: 19.5,
   },
-  registrarCard: {
-    borderRadius: 16,
-    borderWidth: 1,
-    padding: 14,
-    gap: 10,
-  },
-  regHeader: {
+  regListRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
+    paddingHorizontal: 16,
+    paddingVertical: 13,
+    gap: 12,
   },
-  regIconBadge: {
-    width: 28,
-    height: 28,
-    borderRadius: 8,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  bannerIconBadge: {
-    width: 28,
-    height: 28,
-    borderRadius: 8,
-    alignItems: 'center',
-    justifyContent: 'center',
+  regInfoCol: {
+    flex: 1,
+    gap: 2,
   },
   regTitle: {
-    fontSize: 14,
-    fontFamily: 'GoogleSansFlex_700Bold',
+    fontSize: 14.5,
+    fontFamily: 'GoogleSansFlex_500Medium',
   },
-  regActionRow: {
+  regPhoneText: {
+    fontSize: 12.5,
+    fontFamily: 'GoogleSansFlex_400Regular',
+    fontVariant: ['tabular-nums'],
+  },
+  regLinksRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    flexWrap: 'wrap',
   },
-  regBtn: {
-    flexDirection: 'row',
+  regIconBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
     alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 9999,
-  },
-  regBtnText: {
-    fontSize: 11.5,
-    fontFamily: 'GoogleSansFlex_600SemiBold',
-  },
-  modalOverlay: {
-    flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.5)',
-    justifyContent: 'flex-end',
-  },
-  modalSheet: {
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
-    borderTopWidth: 1,
-    maxHeight: '85%',
-  },
-  modalDragHandle: {
-    width: 36,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: '#9CA3AF',
-    alignSelf: 'center',
-    marginTop: 10,
+    justifyContent: 'center',
   },
   modalHeader: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    justifyContent: 'space-between',
-    paddingHorizontal: 18,
-    paddingTop: 14,
-    paddingBottom: 12,
-    borderBottomWidth: 1,
-    borderBottomColor: 'rgba(150, 150, 150, 0.1)',
-  },
-  modalHeaderEyebrow: {
-    fontSize: 10,
-    fontFamily: 'GoogleSansFlex_700Bold',
-    letterSpacing: 1,
+    paddingHorizontal: 20,
+    paddingTop: 2,
+    paddingBottom: 10,
+    gap: 2,
   },
   modalHeaderTitle: {
     fontSize: 18,
-    fontFamily: 'GoogleSansFlex_700Bold',
+    fontFamily: 'GoogleSansFlex_600SemiBold',
     letterSpacing: -0.3,
   },
   modalHeaderSub: {
-    fontSize: 12,
-    fontFamily: 'GoogleSansFlex_400Regular',
-  },
-  infoBanner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    padding: 12,
-    borderRadius: 12,
-    borderWidth: 1,
-  },
-  infoBannerText: {
-    flex: 1,
     fontSize: 12.5,
     fontFamily: 'GoogleSansFlex_400Regular',
-    lineHeight: 18,
+  },
+  infoBannerText: {
+    fontSize: 13.5,
+    fontFamily: 'GoogleSansFlex_400Regular',
+    lineHeight: 20,
   },
   stepItemRow: {
     flexDirection: 'row',
     alignItems: 'flex-start',
-    gap: 12,
-  },
-  stepNumberBadge: {
-    width: 26,
-    height: 26,
-    borderRadius: 13,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginTop: 2,
+    gap: 10,
   },
   stepNumberText: {
-    fontSize: 13,
-    fontFamily: 'GoogleSansFlex_700Bold',
+    width: 18,
+    fontSize: 13.5,
+    fontFamily: 'GoogleSansFlex_600SemiBold',
+    fontVariant: ['tabular-nums'],
+    lineHeight: 20,
   },
   stepItemTitle: {
     fontSize: 14,
-    fontFamily: 'GoogleSansFlex_700Bold',
+    fontFamily: 'GoogleSansFlex_600SemiBold',
+    lineHeight: 20,
   },
   stepItemDesc: {
+    fontSize: 13,
+    fontFamily: 'GoogleSansFlex_400Regular',
+    lineHeight: 19,
+  },
+  tipBannerText: {
     fontSize: 12.5,
     fontFamily: 'GoogleSansFlex_400Regular',
     lineHeight: 18,
   },
-  tipBanner: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 10,
-    padding: 12,
-    borderRadius: 12,
-    borderWidth: 1,
-  },
-  tipBannerTitle: {
-    fontSize: 12.5,
-    fontFamily: 'GoogleSansFlex_700Bold',
-  },
-  tipBannerText: {
-    fontSize: 12,
-    fontFamily: 'GoogleSansFlex_400Regular',
-    lineHeight: 17,
-  },
-  modalPrimaryBtn: {
-    height: 46,
-    borderRadius: 9999,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  modalPrimaryBtnText: {
-    fontSize: 14,
-    fontFamily: 'GoogleSansFlex_700Bold',
+  sheetFooter: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: 20,
+    paddingTop: 14,
   },
 });

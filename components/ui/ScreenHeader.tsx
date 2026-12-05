@@ -14,6 +14,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { useColors } from '@/hooks/useColors';
 import { useColorScheme } from '@/hooks/use-color-scheme';
+import { useResponsiveDimensions } from '@/hooks/useResponsiveDimensions';
 import { IconButton } from '@/components/ui/IconButton';
 
 export interface ScreenHeaderProps {
@@ -56,9 +57,10 @@ export function ScreenHeader({
   const colors = useColors();
   const colorScheme = useColorScheme();
   const isDark = colorScheme === 'dark';
+  const responsive = useResponsiveDimensions();
 
   const topPad = Platform.OS === 'web' ? 20 : insets.top;
-  const barHeight = height ?? topPad + 60;
+  const barMinHeight = height ?? topPad + responsive.header.minHeight + 6;
 
   const handleBack = () => {
     if (onBack) {
@@ -83,7 +85,7 @@ export function ScreenHeader({
     <View
       style={[
         styles.container,
-        { height: barHeight, backgroundColor: 'transparent' },
+        { minHeight: barMinHeight, backgroundColor: 'transparent' },
         style,
       ]}
       pointerEvents="box-none"
@@ -117,6 +119,8 @@ export function ScreenHeader({
             styles.contentRow,
             {
               paddingTop: topPad,
+              paddingHorizontal: responsive.header.horizontalPadding,
+              gap: responsive.isNarrow ? 8 : 12,
             },
             contentStyle,
           ]}
@@ -146,12 +150,14 @@ export function ScreenHeader({
                 <Text
                   style={[
                     styles.title,
+                    { fontSize: responsive.scaleFont(20, 0.5) },
                     centerTitle && { textAlign: 'center' },
                     { color: colors.foreground },
                   ]}
                   numberOfLines={1}
                   adjustsFontSizeToFit
                   minimumFontScale={0.8}
+                  maxFontSizeMultiplier={1.2}
                 >
                   {title}
                 </Text>
@@ -166,6 +172,7 @@ export function ScreenHeader({
                   numberOfLines={1}
                   adjustsFontSizeToFit
                   minimumFontScale={0.85}
+                  maxFontSizeMultiplier={1.2}
                 >
                   {subtitle}
                 </Text>
@@ -177,7 +184,7 @@ export function ScreenHeader({
           {rightElement ? (
             rightElement
           ) : showBack && centerTitle ? (
-            <View style={{ width: 40 }} />
+            <View style={{ width: responsive.header.iconBtnSize }} />
           ) : null}
         </View>
       )}
@@ -205,6 +212,7 @@ const styles = StyleSheet.create({
   },
   titleArea: {
     flex: 1,
+    minWidth: 0,
     justifyContent: 'center',
   },
   titleAreaCentered: {

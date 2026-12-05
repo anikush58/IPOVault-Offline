@@ -3,6 +3,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ActivityIndicator,
   Animated,
+  AppState,
   BackHandler,
   DeviceEventEmitter,
   Easing,
@@ -33,6 +34,7 @@ import { useSQLiteContext } from 'expo-sqlite';
 
 import { API_BASE_URL } from '@/constants/apiConfig';
 import { AllotmentStatusBadge } from '@/components/allotment/AllotmentStatusBadge';
+import { IpoSegmentBadge } from '@/components/ipo/IpoBadges';
 import { Icon } from '@/components/ui/Icon';
 import { isCustomAvatarUrl } from '@/utils/avatarUtils';
 import { getResolvedLogoUrl, maskApplicantName, MASK_APPLICANT_NAMES_KEY } from '@/utils/formatters';
@@ -44,6 +46,8 @@ import { useAuth } from '@/context/AuthContext';
 import { useDB, type ApplicationStatus, type ApplicationWithDetails } from '@/context/DBContext';
 import { useTheme } from '@/context/ThemeContext';
 import { useColors } from '@/hooks/useColors';
+import { useResponsiveDimensions } from '@/hooks/useResponsiveDimensions';
+import { getIpoCardLogoMetrics } from '@/utils/responsive';
 import { BannerAdView } from '@/components/ads/BannerAdView';
 import { useEntitlements } from '@/hooks/useEntitlements';
 import { useProGate } from '@/hooks/useProGate';
@@ -56,7 +60,14 @@ import {
   BackendJobItem,
   BackendJobResponse,
 } from '@/services/allotment/AllotmentApiService';
+import {
+  buildSyntheticJobFromCache,
+  CachedAllotmentCheckRecord,
+  getCachedAllotmentResultsForIpo,
+  saveAllotmentJobItemsToCache,
+} from '@/services/allotment/allotmentCheckCacheService';
 import { panSyncService } from '@/services/allotment/PanSyncService';
+import { applicationSyncService } from '@/services/allotment/ApplicationSyncService';
 import {
   getAdaptiveAllotmentPollDelayMs,
   isRetryableItemStatusWhileJobActive,
@@ -317,6 +328,43 @@ function formatCheckedTime(isoStr?: string): string {
   if (diffMins < 60) return `Last checked ${diffMins}m ago`;
   if (diffHours < 24) return `Last checked ${diffHours}h ago`;
   return `Last checked ${diffDays}d ago`;
+}
+
+function mergeJobWithCachedFallback(
+  liveJob: BackendJobResponse,
+  cachedSeed: CachedAllotmentCheckRecord[],
+): BackendJobResponse {
+  if (!cachedSeed || cachedSeed.length === 0) return liveJob;
+  const liveMasks = new Set(
+    (liveJob.items || []).map((it) => (it.maskedId || '').trim().toUpperCase()),
+  );
+  const fallbackItems: BackendJobItem[] = cachedSeed
+    .filter((row) => !liveMasks.has((row.maskedPan || '').trim().toUpperCase()))
+    .map((row) => ({
+      id: row.id,
+      maskedId: row.maskedPan || getBackendMaskedPan(row.pan),
+      status: row.status,
+      sharesApplied: row.sharesApplied,
+      sharesAllotted: row.sharesAllotted,
+      errorMessage: row.errorMessage ?? null,
+      checkedAt: row.checkedAt,
+      categoryResults: row.categoryResults,
+    }));
+  if (fallbackItems.length === 0) return liveJob;
+  const mergedItems = [...(liveJob.items || []), ...fallbackItems];
+  return {
+    ...liveJob,
+    totalChecks: Math.max(liveJob.totalChecks, mergedItems.length),
+    processedChecks: Math.max(
+      liveJob.processedChecks,
+      liveJob.processedChecks + fallbackItems.length,
+    ),
+    successfulChecks: Math.max(
+      liveJob.successfulChecks,
+      liveJob.successfulChecks + fallbackItems.length,
+    ),
+    items: mergedItems,
+  };
 }
 
 export type UIApplicantState = {
@@ -1074,6 +1122,12 @@ export default function AllotmentCheckerScreen({ isTabScreen }: { isTabScreen?: 
   const { user } = useAuth();
   const [selectedAppForUpdate, setSelectedAppForUpdate] = useState<ApplicationWithDetails | null>(null);
   const { width: windowWidth } = useWindowDimensions();
+  const { card } = useResponsiveDimensions();
+  const logoMetrics = getIpoCardLogoMetrics(card.logoSize);
+  const quickLogoSize = Math.round(card.logoSize * 0.92);
+  const quickLogoRadius = Math.round(quickLogoSize * 0.27);
+  const quickAvatarFontSize = Math.round(quickLogoSize * 0.34);
+  const infoLogoSize = Math.max(54, logoMetrics.size);
   const [quickLogoErrors, setQuickLogoErrors] = useState<Record<string, boolean>>({});
   const [sessionAllotments, setSessionAllotments] = useState<AllotmentHistoryItem[]>([]);
   const inFlightCreatedAppsRef = useRef<Set<string>>(new Set());
@@ -1361,18 +1415,47 @@ export default function AllotmentCheckerScreen({ isTabScreen }: { isTabScreen?: 
     [addLog, db, backendIpos.length],
   );
 
+  const lastCheckerIpoFetchAtRef = useRef(0);
+  const fetchPublishedIposWithTracking = useCallback(
+    async (options?: { forceRefresh?: boolean }) => {
+      lastCheckerIpoFetchAtRef.current = Date.now();
+      return fetchPublishedIpos(options);
+    },
+    [fetchPublishedIpos],
+  );
+
   useEffect(() => {
-    fetchPublishedIpos();
-  }, [fetchPublishedIpos]);
+    fetchPublishedIposWithTracking();
+  }, [fetchPublishedIposWithTracking]);
+
+  // Revalidate checkable Allotment-Out IPOs when returning to this tab/screen or foregrounding app (60s cooldown)
+  useFocusEffect(
+    useCallback(() => {
+      if (Date.now() - lastCheckerIpoFetchAtRef.current > 60 * 1000) {
+        fetchPublishedIposWithTracking({ forceRefresh: true });
+      }
+    }, [fetchPublishedIposWithTracking]),
+  );
+
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active' && Date.now() - lastCheckerIpoFetchAtRef.current > 60 * 1000) {
+        fetchPublishedIposWithTracking({ forceRefresh: true });
+      }
+    });
+    return () => {
+      subscription.remove();
+    };
+  }, [fetchPublishedIposWithTracking]);
 
   // Background live revalidation on sync events
   useEffect(() => {
     const unsub = backendSyncEmitter.subscribe((event) => {
       if (event === 'applications') return;
-      fetchPublishedIpos({ forceRefresh: true });
+      fetchPublishedIposWithTracking({ forceRefresh: true });
     });
     return unsub;
-  }, [fetchPublishedIpos]);
+  }, [fetchPublishedIposWithTracking]);
 
   // Selected IPO — Defaults to NULL on initial mount (idle state)
   const [selectedIpoId, setSelectedIpoId] = useState<string | null>(null);
@@ -1558,6 +1641,7 @@ export default function AllotmentCheckerScreen({ isTabScreen }: { isTabScreen?: 
   // Polling refs for cleanup & cancellation of in-flight adaptive polls
   const pollTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pollSessionIdRef = useRef(0);
+  const cachedFallbackSeedRef = useRef<CachedAllotmentCheckRecord[]>([]);
 
   // Published backend IPOs filtered for allotment checking eligibility (Allotment Out + latest 15 Listed IPOs), valid registrar, deduplicated
   const selectableIpos = useMemo((): AllotmentCheckerIpoItem[] => {
@@ -1736,6 +1820,7 @@ export default function AllotmentCheckerScreen({ isTabScreen }: { isTabScreen?: 
   // Complete reset of previous check context when switching or selecting a new IPO
   const resetCheckState = useCallback(() => {
     stopPolling();
+    cachedFallbackSeedRef.current = [];
     setActiveJob(null);
     setIsCreatingJob(false);
     setIsPolling(false);
@@ -2274,8 +2359,10 @@ export default function AllotmentCheckerScreen({ isTabScreen }: { isTabScreen?: 
         backendSyncEmitter.notifyChange();
       }
 
-      if (successfulAllotmentsCount > 0 && db && currentIpo) {
+      if (!user && successfulAllotmentsCount > 0 && db && currentIpo) {
         try {
+          const canonicalNotifIpoId =
+            ((currentIpo as any).backend_ipo_id || '').trim() || currentIpo.id;
           const ipoName = currentIpo.company_name || currentIpo.ipo_name || 'IPO';
           const notifBody = successfulAllotmentsCount === 1
             ? `Allotted${firstAllottedShares > 0 ? ` ${firstAllottedShares} shares` : ''} to ${firstAllottedApplicantName || 'your application'}.`
@@ -2283,10 +2370,10 @@ export default function AllotmentCheckerScreen({ isTabScreen }: { isTabScreen?: 
 
           void createDeduplicatedNotification(db, {
             type: 'ALLOTTED',
-            ipo_id: currentIpo.id,
+            ipo_id: canonicalNotifIpoId,
             title: `${ipoName}: Allotment Confirmed`,
             body: notifBody,
-            dedupe_key: `ipo_allotment_received_${currentIpo.id}`,
+            dedupe_key: `ipo_allotment_received_${canonicalNotifIpoId}`,
           });
         } catch (notifErr) {
           if (__DEV__) console.warn('[AllotmentChecker] Error shooting allotment notification:', notifErr);
@@ -2339,10 +2426,27 @@ export default function AllotmentCheckerScreen({ isTabScreen }: { isTabScreen?: 
 
           consecutiveFailures = 0;
           nextJobStatus = updatedJob.status;
-          setActiveJob(updatedJob);
+          const mergedJob = mergeJobWithCachedFallback(
+            updatedJob,
+            cachedFallbackSeedRef.current,
+          );
+          setActiveJob(mergedJob);
 
-          if (updatedJob.items && updatedJob.items.length > 0) {
-            void syncApplicationStatusesFromJob(updatedJob.items, preResolvedIpo || selectedIpo);
+          if (mergedJob.items && mergedJob.items.length > 0) {
+            void syncApplicationStatusesFromJob(mergedJob.items, preResolvedIpo || selectedIpo);
+            const knownPans = users
+              .filter((u) => u.archived !== 1 && u.pan_number && u.pan_number.trim().length === 10)
+              .map((u) => u.pan_number.trim().toUpperCase());
+            const targetIpoObj = preResolvedIpo || selectedIpo;
+            void saveAllotmentJobItemsToCache(db, mergedJob.ipoId, mergedJob.items, knownPans, {
+              registrar: targetIpoObj?.registrar || effectiveRegistrar,
+              sourceJobId: updatedJob.id,
+              hasDeclaredAllotment: Boolean(
+                targetIpoObj &&
+                  (targetIpoObj.allotment_date ||
+                    isBackendIpoAllotmentEligible(targetIpoObj as any)),
+              ),
+            });
           }
 
           setPollingDiag({
@@ -2419,15 +2523,26 @@ export default function AllotmentCheckerScreen({ isTabScreen }: { isTabScreen?: 
       // Initial poll executes immediately, subsequent polls adapt via setTimeout
       void poll();
     },
-    [activeUserId, stopPolling, addLog, setDiagnosticJobError, syncApplicationStatusesFromJob, selectedIpo],
+    [
+      activeUserId,
+      stopPolling,
+      addLog,
+      setDiagnosticJobError,
+      syncApplicationStatusesFromJob,
+      selectedIpo,
+      db,
+      users,
+      effectiveRegistrar,
+    ],
   );
 
-  // Trigger job creation (ONLY called upon explicit user IPO selection)
+  // Trigger job creation (checks SQLite cache + backend saved results first unless forceRefresh is true)
   const startAutomatedAllotmentCheck = useCallback(
     async (
       targetIpoId: string,
       preResolvedIpo?: AllotmentCheckerIpoItem | null,
       singleApplicantPan?: string,
+      forceRefresh = false,
     ) => {
       const createStartMs = Date.now();
       const startStr =
@@ -2436,10 +2551,15 @@ export default function AllotmentCheckerScreen({ isTabScreen }: { isTabScreen?: 
       try {
         setJobError(null);
         setIsCreatingJob(true);
-        setActiveJob(null);
-        addLog(`Initiating automated check for IPO ID ${targetIpoId}`, 'info');
+        if (!cachedFallbackSeedRef.current.length) {
+          setActiveJob(null);
+        }
+        addLog(
+          `${forceRefresh ? 'Re-checking' : 'Checking'} allotment for IPO ID ${targetIpoId}`,
+          'info',
+        );
 
-        // 1. Collect all local applicant PANs from active (non-archived) user profiles for sync
+        // 1. Collect all local applicant PANs from active (non-archived) user profiles
         const userPanMap = new Map<string, { userId: string; pan: string; name: string }>();
         users.forEach((usr) => {
           if (usr.archived === 1) return; // skip archived users
@@ -2454,15 +2574,147 @@ export default function AllotmentCheckerScreen({ isTabScreen }: { isTabScreen?: 
         });
         let localPanRecords = Array.from(userPanMap.values());
 
+        // Resolve canonical backend IPO ID + metadata early so SQLite/backend cache lookup runs before queuing
+        const selectedObj =
+          preResolvedIpo ||
+          selectableIpos.find((i) => i.id === targetIpoId) ||
+          (backendIpos.find((i) => i.id === targetIpoId)
+            ? normalizeBackendIpoForChecker(backendIpos.find((i) => i.id === targetIpoId)!)
+            : null);
+        const selName = selectedObj?.ipo_name || 'IPO';
+        const isTargetUuid =
+          /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+            targetIpoId.trim(),
+          );
+        const canonicalId: string | null = isTargetUuid ? targetIpoId.trim() : null;
+        const hasDeclaredAllotment = Boolean(
+          selectedObj &&
+            (selectedObj.allotment_date ||
+              isBackendIpoAllotmentEligible(selectedObj as any)),
+        );
+
+        if (!canonicalId) {
+          cachedFallbackSeedRef.current = [];
+          setIpoResolution({
+            selectedName: selName,
+            localId: targetIpoId,
+            backendId: 'NOT LINKED',
+            resolutionStatus: 'NOT_SYNCHRONIZED',
+            resolutionMethod: 'Not Synchronized',
+            sentToCreateJob: 'NONE',
+          });
+          setJobCreationState({
+            status: 'SKIPPED',
+            error: 'IPO is not synchronized with backend',
+          });
+          setIsCreatingJob(false);
+          setIsPolling(false);
+          addLog(`IPO '${selName}' is not a valid backend UUID. Skipping automated check.`, 'warn');
+          return;
+        }
+
+        let targetPanRecords = localPanRecords;
+
         if (singleApplicantPan) {
-          localPanRecords = localPanRecords.filter(
+          targetPanRecords = localPanRecords.filter(
             (r) => r.pan.toUpperCase() === singleApplicantPan.toUpperCase(),
           );
-        } else if (localPanRecords.length > 1 && !canBulkCheckAllotment) {
-          // Bulk check requested for 2+ accounts without Pro or Rewarded Ad unlock
+          cachedFallbackSeedRef.current = [];
+        } else if (!forceRefresh && localPanRecords.length > 0) {
+          // 1.5 Check local SQLite cache first, then hydrate missing items from backend saved results
+          let cachedRows = await getCachedAllotmentResultsForIpo(db, canonicalId);
+          let cachedPanSet = new Set(cachedRows.map((c) => c.pan));
+          let missingPanRecords = localPanRecords.filter(
+            (r) => !cachedPanSet.has(r.pan),
+          );
+
+          if (missingPanRecords.length > 0) {
+            try {
+              const latestBackendRes = await allotmentApiService.getLatestIpoResults(canonicalId);
+              if (latestBackendRes?.items?.length) {
+                await saveAllotmentJobItemsToCache(
+                  db,
+                  canonicalId,
+                  latestBackendRes.items,
+                  localPanRecords.map((r) => r.pan),
+                  {
+                    registrar: selectedObj?.registrar || effectiveRegistrar,
+                    sourceJobId: latestBackendRes.jobId ?? undefined,
+                    hasDeclaredAllotment,
+                  },
+                );
+                cachedRows = await getCachedAllotmentResultsForIpo(db, canonicalId);
+                cachedPanSet = new Set(cachedRows.map((c) => c.pan));
+                missingPanRecords = localPanRecords.filter(
+                  (r) => !cachedPanSet.has(r.pan),
+                );
+              }
+            } catch {
+              // Offline or no saved history on backend — proceed normally for missing PANs
+            }
+          }
+
+          if (missingPanRecords.length === 0 && cachedRows.length > 0) {
+            cachedFallbackSeedRef.current = [];
+            const cachedJob = buildSyntheticJobFromCache(canonicalId, cachedRows);
+            setIpoResolution({
+              selectedName: selName,
+              localId: targetIpoId,
+              backendId: canonicalId,
+              resolutionStatus: 'SUCCESS',
+              resolutionMethod: 'Local Cache',
+              sentToCreateJob: canonicalId,
+            });
+            setPanSyncState({ status: 'SKIPPED', syncedCount: 0, httpStatus: 200 });
+            setJobCreationState({
+              status: 'SUCCESS',
+              httpStatus: 200,
+              jobId: cachedJob.id,
+            });
+            setPollingDiag({
+              attemptCount: 0,
+              lastStatus: 'COMPLETED',
+              lastHttp: 200,
+              lastTime: new Date().toLocaleTimeString(),
+              active: false,
+            });
+            setActiveJob(cachedJob);
+            void syncApplicationStatusesFromJob(cachedJob.items, selectedObj);
+            setIsCreatingJob(false);
+            setIsPolling(false);
+            addLog(
+              `Loaded saved allotment results for all ${cachedRows.length} PANs without re-checking.`,
+              'success',
+            );
+            return;
+          }
+
+          // Delta mode: show already-cached accounts right away and only queue uncached PANs
+          cachedFallbackSeedRef.current = cachedRows;
+          if (cachedRows.length > 0) {
+            const partialCachedJob = buildSyntheticJobFromCache(canonicalId, cachedRows);
+            setActiveJob(partialCachedJob);
+            void syncApplicationStatusesFromJob(partialCachedJob.items, selectedObj);
+            addLog(
+              `Restored ${cachedRows.length} cached PANs; checking ${missingPanRecords.length} uncached PAN(s).`,
+              'info',
+            );
+          }
+          targetPanRecords = missingPanRecords;
+        } else {
+          cachedFallbackSeedRef.current = [];
+        }
+
+        if (!singleApplicantPan && targetPanRecords.length > 1 && !canBulkCheckAllotment) {
+          // Bulk check requested for 2+ uncached accounts without Pro or Rewarded Ad unlock
           setIsCreatingJob(false);
           openGate('BULK_ALLOTMENT', () => {
-            void startAutomatedAllotmentCheck(targetIpoId, preResolvedIpo);
+            void startAutomatedAllotmentCheck(
+              targetIpoId,
+              preResolvedIpo,
+              undefined,
+              forceRefresh,
+            );
           });
           return;
         }
@@ -2497,59 +2749,34 @@ export default function AllotmentCheckerScreen({ isTabScreen }: { isTabScreen?: 
           addLog('PAN sync skipped (no valid 10-char local PANs)', 'info');
         }
 
-        // 2.5 Resolve canonical backend IPO ID strictly
-        const selectedObj =
-          preResolvedIpo ||
-          selectableIpos.find((i) => i.id === targetIpoId) ||
-          (backendIpos.find((i) => i.id === targetIpoId)
-            ? normalizeBackendIpoForChecker(backendIpos.find((i) => i.id === targetIpoId)!)
-            : null);
-        const selName = selectedObj?.ipo_name || 'IPO';
-
-        let canonicalId: string | null = null;
-        let resStatus: 'SUCCESS' | 'NOT_SYNCHRONIZED' = 'NOT_SYNCHRONIZED';
-        let resMethod = 'Not Synchronized';
-
-        // Check if targetIpoId is directly a canonical UUID
-        const isTargetUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(targetIpoId.trim());
-        if (isTargetUuid) {
-          canonicalId = targetIpoId.trim();
-          resStatus = 'SUCCESS';
-          resMethod = 'Direct Canonical Backend UUID';
-          addLog(`Using direct canonical backend IPO ID '${canonicalId}'`, 'success');
-        }
-
-        if (!canonicalId) {
-          setIpoResolution({
-            selectedName: selName,
-            localId: targetIpoId,
-            backendId: 'NOT LINKED',
-            resolutionStatus: 'NOT_SYNCHRONIZED',
-            resolutionMethod: 'Not Synchronized',
-            sentToCreateJob: 'NONE',
-          });
-          setJobCreationState({
-            status: 'SKIPPED',
-            error: 'IPO is not synchronized with backend',
-          });
-          setIsCreatingJob(false);
-          setIsPolling(false);
-          addLog(`IPO '${selName}' is not a valid backend UUID. Skipping automated check.`, 'warn');
-          return;
-        }
+        // 2b. Synchronize local applied IPOs to backend UserIpoApplication model (non-blocking)
+        void applicationSyncService
+          .syncApplicationsFromDb(db, activeUserId || undefined)
+          .catch(() => {});
 
         setIpoResolution({
           selectedName: selName,
           localId: targetIpoId,
           backendId: canonicalId,
-          resolutionStatus: resStatus,
-          resolutionMethod: resMethod,
+          resolutionStatus: 'SUCCESS',
+          resolutionMethod: 'Direct Canonical Backend UUID',
           sentToCreateJob: canonicalId,
         });
 
-        // 3. Create backend job with canonicalId
+        // 3. Create backend job for target PANs (either uncached delta PANs or forced full refresh)
         setJobCreationState({ status: 'RUNNING' });
-        const job = await allotmentApiService.createJob(canonicalId, activeUserId || undefined);
+        const explicitPans =
+          singleApplicantPan || (targetPanRecords.length > 0 && targetPanRecords.length < localPanRecords.length)
+            ? targetPanRecords.map((r) => r.pan)
+            : undefined;
+        const rawJob = await allotmentApiService.createJob(
+          canonicalId,
+          activeUserId || undefined,
+          {
+            identifierValues: explicitPans,
+            forceRefresh: forceRefresh || Boolean(singleApplicantPan),
+          },
+        );
         const createEndMs = Date.now();
         const endStr =
           new Date().toLocaleTimeString() + '.' + String(createEndMs % 1000).padStart(3, '0');
@@ -2567,20 +2794,45 @@ export default function AllotmentCheckerScreen({ isTabScreen }: { isTabScreen?: 
           backendWorkerDispatched: endStr,
         });
 
+        const job = mergeJobWithCachedFallback(rawJob, cachedFallbackSeedRef.current);
         setActiveJob(job);
         if (job.items && job.items.length > 0) {
           void syncApplicationStatusesFromJob(job.items, selectedObj);
+          void saveAllotmentJobItemsToCache(
+            db,
+            canonicalId,
+            job.items,
+            localPanRecords.map((r) => r.pan),
+            {
+              registrar: selectedObj?.registrar || effectiveRegistrar,
+              sourceJobId: rawJob.id,
+              hasDeclaredAllotment,
+            },
+          );
         }
         setJobCreationState({
           status: 'SUCCESS',
           httpStatus: 201,
-          jobId: job.id,
+          jobId: rawJob.id,
         });
         setIsCreatingJob(false);
-        addLog(`Backend job created in ${durationMs}ms: ${job.id} (Status: ${job.status})`, 'success');
+        addLog(`Backend job created in ${durationMs}ms: ${rawJob.id} (Status: ${rawJob.status})`, 'success');
 
-        // 4. Start polling job status
-        startPollingJob(job.id, selectedObj);
+        // 4. Skip polling when backend already fulfilled the entire job synchronously from saved DB/Redis results
+        if (rawJob.status === 'COMPLETED' || rawJob.status === 'COMPLETED_WITH_ERRORS') {
+          setPollingDiag({
+            attemptCount: 0,
+            lastStatus: rawJob.status,
+            lastHttp: 200,
+            lastTime: new Date().toLocaleTimeString(),
+            active: false,
+          });
+          setIsPolling(false);
+          return;
+        }
+
+        // Start polling job status for in-flight checks
+        startPollingJob(rawJob.id, selectedObj);
       } catch (err: unknown) {
         const createEndMs = Date.now();
         const endStr =
@@ -2608,7 +2860,20 @@ export default function AllotmentCheckerScreen({ isTabScreen }: { isTabScreen?: 
         setIsPolling(false);
       }
     },
-    [users, activeUserId, selectableIpos, backendIpos, startPollingJob, addLog, setDiagnosticJobError],
+    [
+      users,
+      activeUserId,
+      selectableIpos,
+      backendIpos,
+      startPollingJob,
+      addLog,
+      setDiagnosticJobError,
+      db,
+      effectiveRegistrar,
+      canBulkCheckAllotment,
+      openGate,
+      syncApplicationStatusesFromJob,
+    ],
   );
 
   // Handle explicit IPO selection from picker bottom sheet or route param
@@ -2796,15 +3061,12 @@ export default function AllotmentCheckerScreen({ isTabScreen }: { isTabScreen?: 
     }
   }, [routeIpoId]);
 
-  // Handle Switch IPO action
+  // Handle Switch IPO action — keep current allotment checking/result screen active behind the picker modal
   const handleSwitchIpo = useCallback(() => {
-    resetCheckState();
-    setSelectedIpoId(null);
-    setDirectSelectedIpo(null);
     setIpoSearchQuery('');
     setShowIpoPicker(true);
-    addLog('Switched IPO selection', 'info');
-  }, [resetCheckState, addLog]);
+    addLog('Opened Switch IPO picker', 'info');
+  }, [addLog]);
 
   // Complete reset to default allotment page (used for non-pro tab transitions)
   const resetToDefaultPage = useCallback(() => {
@@ -3012,12 +3274,13 @@ export default function AllotmentCheckerScreen({ isTabScreen }: { isTabScreen?: 
 
   const handleRunCheckAgain = useCallback(() => {
     if (selectedIpoId) {
-      addLog(`Re-running allotment check for IPO ID ${selectedIpoId}`, 'info');
-      handleSelectIpo(selectedIpoId);
+      addLog(`Re-running live allotment check for IPO ID ${selectedIpoId}`, 'info');
+      cachedFallbackSeedRef.current = [];
+      void startAutomatedAllotmentCheck(selectedIpoId, selectedIpo, undefined, true);
     } else {
       addLog('Cannot re-run check: No IPO selected', 'warn');
     }
-  }, [selectedIpoId, handleSelectIpo, addLog]);
+  }, [selectedIpoId, selectedIpo, startAutomatedAllotmentCheck, addLog]);
 
   const [checkingApplicantId, setCheckingApplicantId] = useState<string | null>(null);
 
@@ -3382,30 +3645,6 @@ export default function AllotmentCheckerScreen({ isTabScreen }: { isTabScreen?: 
           selectedIpo?.ipo_name,
           selectedIpo?.company_name,
         ]);
-
-        // Shoot local push notification for successful allotment check
-        try {
-          const allottedApps = uiApplicants.filter(
-            (a) => a.status === 'allotted' || a.status === 'partially_allotted',
-          );
-          const ipoName = selectedIpo?.company_name || selectedIpo?.ipo_name || 'IPO';
-          const totalShares = allottedApps.reduce((sum, a) => sum + (a.sharesAllotted || 0), 0);
-          const notifBody = allottedApps.length === 1
-            ? `Allotted${totalShares > 0 ? ` ${totalShares} shares` : ''} to ${allottedApps[0].userName}.`
-            : `Allotted across ${allottedApps.length} accounts (${totalShares} total shares).`;
-
-          if (db) {
-            void createDeduplicatedNotification(db, {
-              type: 'ALLOTTED',
-              ipo_id: selectedIpo?.id,
-              title: `${ipoName}: Allotment Confirmed`,
-              body: notifBody,
-              dedupe_key: `ipo_allotment_received_${selectedIpo?.id || activeJob.id}`,
-            });
-          }
-        } catch (notifErr) {
-          if (__DEV__) console.warn('[AllotmentChecker] Notification error:', notifErr);
-        }
       }
 
       // Natural post-action pause: trigger frequency-capped interstitial (session >= 2, 12m cooldown, max 2/day)
@@ -4024,7 +4263,7 @@ export default function AllotmentCheckerScreen({ isTabScreen }: { isTabScreen?: 
               numberOfLines={1}
               ellipsizeMode="tail"
             >
-              {selectedIpo ? (selectedIpo.ipo_name || selectedIpo.company_name) : 'Allotment Checker'}
+              Allotment Checker
             </Text>
           </View>
         </View>
@@ -4053,22 +4292,41 @@ export default function AllotmentCheckerScreen({ isTabScreen }: { isTabScreen?: 
             />
           </TouchableOpacity>
 
-          <TouchableOpacity
-            style={[
-              styles.historyHeaderBtn,
-              {
-                backgroundColor: colors.card,
-                borderColor: colors.border,
-              },
-            ]}
-            onPress={() => setShowHistoryModal(true)}
-            activeOpacity={0.8}
-            hitSlop={6}
-            accessibilityLabel="Allotment History"
-            accessibilityRole="button"
-          >
-            <Feather name="clock" size={18} color={colors.foreground} />
-          </TouchableOpacity>
+          {selectedIpo ? (
+            <TouchableOpacity
+              style={[
+                styles.historyHeaderBtn,
+                {
+                  backgroundColor: colors.card,
+                  borderColor: colors.border,
+                },
+              ]}
+              onPress={handleSwitchIpo}
+              activeOpacity={0.8}
+              hitSlop={6}
+              accessibilityLabel="Switch IPO"
+              accessibilityRole="button"
+            >
+              <Ionicons name="swap-horizontal" size={18} color={colors.foreground} />
+            </TouchableOpacity>
+          ) : (
+            <TouchableOpacity
+              style={[
+                styles.historyHeaderBtn,
+                {
+                  backgroundColor: colors.card,
+                  borderColor: colors.border,
+                },
+              ]}
+              onPress={() => setShowHistoryModal(true)}
+              activeOpacity={0.8}
+              hitSlop={6}
+              accessibilityLabel="Allotment History"
+              accessibilityRole="button"
+            >
+              <Feather name="clock" size={18} color={colors.foreground} />
+            </TouchableOpacity>
+          )}
         </View>
       </View>
 
@@ -4142,7 +4400,7 @@ export default function AllotmentCheckerScreen({ isTabScreen }: { isTabScreen?: 
                       {
                         width: cardWidth,
                         backgroundColor: isDark ? colors.card : '#FFFFFF',
-                        borderColor: isSelected ? colors.primary : colors.border,
+                        borderColor: isSelected ? '#10B981' : colors.border,
                         borderWidth: isSelected ? 1.5 : 1,
                       },
                     ]}
@@ -4159,6 +4417,9 @@ export default function AllotmentCheckerScreen({ isTabScreen }: { isTabScreen?: 
                         style={[
                           styles.quickLogoBox,
                           {
+                            width: quickLogoSize,
+                            height: quickLogoSize,
+                            borderRadius: quickLogoRadius,
                             backgroundColor: '#FFFFFF',
                             borderColor: isDark ? '#334155' : '#E2E8F0',
                           },
@@ -4182,7 +4443,7 @@ export default function AllotmentCheckerScreen({ isTabScreen }: { isTabScreen?: 
                             end={{ x: 1, y: 1 }}
                             style={styles.quickAvatar}
                           >
-                            <Text style={styles.quickAvatarText}>{monogram}</Text>
+                            <Text style={[styles.quickAvatarText, { fontSize: quickAvatarFontSize }]}>{monogram}</Text>
                           </LinearGradient>
                         )}
                       </View>
@@ -4254,19 +4515,6 @@ export default function AllotmentCheckerScreen({ isTabScreen }: { isTabScreen?: 
           activeOpacity={0.8}
           accessibilityLabel="Open Registrar Portals directory"
         >
-          <View
-            style={[
-              styles.registrarCardIconWrap,
-              {
-                backgroundColor: isDark
-                  ? 'rgba(255, 255, 255, 0.06)'
-                  : '#F1F5F9',
-                borderColor: colors.border,
-              },
-            ]}
-          >
-            <Feather name="globe" size={17} color={colors.foreground} />
-          </View>
           <View style={styles.registrarCardTextCol}>
             <Text
               style={[styles.registrarCardTitle, { color: colors.foreground }]}
@@ -4337,39 +4585,7 @@ export default function AllotmentCheckerScreen({ isTabScreen }: { isTabScreen?: 
             resizeMode="cover"
           >
             <View style={styles.infoCardInner}>
-              {/* Top Row: Eyebrow + Switch IPO Button */}
-              <View style={styles.infoHeaderRow}>
-                <Text
-                  style={[
-                    styles.infoCardTitle,
-                    { color: isDark ? colors.mutedForeground : '#627D77' },
-                  ]}
-                >
-                  IPO ALLOTMENT STATUS
-                </Text>
-                <TouchableOpacity
-                  style={[
-                    styles.switchButton,
-                    {
-                      backgroundColor: isDark ? 'rgba(255, 255, 255, 0.08)' : '#FFFFFF',
-                      borderColor: isDark ? colors.border : '#E2E8F0',
-                    },
-                  ]}
-                  onPress={handleSwitchIpo}
-                  activeOpacity={0.7}
-                >
-                  <Ionicons
-                    name="swap-horizontal"
-                    size={15}
-                    color={colors.foreground}
-                  />
-                  <Text style={[styles.switchButtonText, { color: colors.foreground }]}>
-                    Switch IPO
-                  </Text>
-                </TouchableOpacity>
-              </View>
-
-              {/* Company Hero Row: Square Box Avatar/Logo + (Tag & Name) */}
+              {/* Company Hero Row: Square Box Avatar/Logo + (Category Badge, Switch IPO & Name) */}
               <View style={styles.infoHeroRow}>
                 <View style={styles.infoHeroLeft}>
                   {/* Square Box for Company Logo with Light Grey Stroke */}
@@ -4377,6 +4593,9 @@ export default function AllotmentCheckerScreen({ isTabScreen }: { isTabScreen?: 
                     style={[
                       styles.infoLogoBox,
                       {
+                        width: infoLogoSize,
+                        height: infoLogoSize,
+                        borderRadius: logoMetrics.radius,
                         backgroundColor: '#FFFFFF',
                         borderColor: isDark ? '#334155' : '#E2E8F0',
                       },
@@ -4403,34 +4622,25 @@ export default function AllotmentCheckerScreen({ isTabScreen }: { isTabScreen?: 
                     )}
                   </View>
 
-                  {/* Tag & Company Name */}
+                  {/* Company Name above Compact Category Badge beside IPO Logo */}
                   <View style={styles.infoHeroTextWrap}>
-                    <View style={styles.infoHeroHeaderPills}>
-                      <View
-                        style={[
-                          styles.infoTypePill,
-                          {
-                            backgroundColor: isDark ? 'rgba(47, 160, 17, 0.18)' : '#EBFFDF',
-                          },
-                        ]}
-                      >
-                        <Text
-                          style={[
-                            styles.infoTypePillText,
-                            { color: isDark ? '#4ADE80' : '#2FA011' },
-                          ]}
-                        >
-                          {selectedIpo.issue_type || 'Mainboard'}
-                        </Text>
-                      </View>
-                    </View>
-
                     <Text
                       style={[styles.infoCompanyName, { color: colors.foreground }]}
-                      numberOfLines={2}
+                      numberOfLines={1}
+                      ellipsizeMode="tail"
                     >
                       {selectedIpo.ipo_name}
                     </Text>
+
+                    <View style={styles.infoHeroHeaderPills}>
+                      <IpoSegmentBadge
+                        isSme={String(selectedIpo.issue_type || '')
+                          .toUpperCase()
+                          .includes('SME')}
+                        style={styles.compactSegmentBadge}
+                        textStyle={styles.compactSegmentBadgeText}
+                      />
+                    </View>
                   </View>
                 </View>
               </View>
@@ -4777,6 +4987,38 @@ export default function AllotmentCheckerScreen({ isTabScreen }: { isTabScreen?: 
                   Add applicant profiles to automatically check allotments for this
                   IPO.
                 </Text>
+              </View>
+            )}
+
+            {/* Saved Timestamp & Re-check Action Bar */}
+            {!isCreatingJob && !isPolling && visibleApplicants.length > 0 && (
+              <View style={styles.resultMetaBar}>
+                <View style={styles.resultMetaLeft}>
+                  <Feather name="clock" size={12} color={colors.mutedForeground} />
+                  <Text style={[styles.resultMetaText, { color: colors.mutedForeground }]}>
+                    {formatCheckedTime(
+                      visibleApplicants.find((a) => a.checkedAt)?.checkedAt || activeJob?.updatedAt,
+                    ) || 'Saved allotment result'}
+                  </Text>
+                </View>
+                {isAutomatedSupported && (
+                  <TouchableOpacity
+                    style={[
+                      styles.recheckPillBtn,
+                      { backgroundColor: colors.card, borderColor: colors.border },
+                    ]}
+                    onPress={handleRunCheckAgain}
+                    activeOpacity={0.78}
+                    hitSlop={6}
+                    accessibilityLabel="Re-check allotment"
+                    accessibilityRole="button"
+                  >
+                    <Feather name="refresh-cw" size={12} color={colors.primary} />
+                    <Text style={[styles.recheckPillText, { color: colors.primary }]}>
+                      Re-check
+                    </Text>
+                  </TouchableOpacity>
+                )}
               </View>
             )}
 
@@ -5859,13 +6101,9 @@ const styles = StyleSheet.create({
   },
   quickLogoImage: {
     ...StyleSheet.absoluteFillObject,
-    width: 32,
-    height: 32,
   },
   quickAvatar: {
     ...StyleSheet.absoluteFillObject,
-    width: 32,
-    height: 32,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -5973,19 +6211,6 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontFamily: 'GoogleSansFlex_400Regular',
   },
-  switchButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderRadius: 9999,
-    borderWidth: 1,
-  },
-  switchButtonText: {
-    fontSize: 12.5,
-    fontFamily: 'GoogleSansFlex_700Bold',
-  },
   infoCard: {
     borderRadius: 16,
     borderWidth: 1,
@@ -5995,35 +6220,21 @@ const styles = StyleSheet.create({
     borderRadius: 16,
   },
   infoCardInner: {
-    paddingTop: 16,
+    paddingTop: 14,
     paddingHorizontal: 5,
     paddingBottom: 5,
   },
-  infoHeaderRow: {
+  infoHeroRow: {
     flexDirection: 'row',
-    alignItems: 'center',
+    alignItems: 'flex-start',
     justifyContent: 'space-between',
     paddingHorizontal: 11,
     marginBottom: 14,
   },
-  infoCardTitle: {
-    fontSize: 11.5,
-    fontFamily: 'GoogleSansFlex_700Bold',
-    letterSpacing: 0.8,
-    textTransform: 'uppercase',
-  },
-  infoHeroRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 11,
-    marginBottom: 16,
-  },
   infoHeroLeft: {
     flexDirection: 'row',
-    alignItems: 'center',
+    alignItems: 'flex-start',
     flex: 1,
-    marginRight: 6,
     gap: 12,
   },
   infoLogoBox: {
@@ -6040,8 +6251,6 @@ const styles = StyleSheet.create({
   },
   infoCompanyLogoImage: {
     ...StyleSheet.absoluteFillObject,
-    width: 54,
-    height: 54,
   },
   infoMonogramText: {
     fontSize: 20,
@@ -6049,24 +6258,22 @@ const styles = StyleSheet.create({
   },
   infoHeroTextWrap: {
     flex: 1,
-    gap: 4,
+    paddingTop: 2,
+    gap: 5,
+  },
+  compactSegmentBadge: {
+    paddingHorizontal: 4,
+    paddingVertical: 1.5,
+    borderRadius: 5,
+  },
+  compactSegmentBadgeText: {
+    fontSize: 8.6,
+    lineHeight: 11,
   },
   infoHeroHeaderPills: {
     flexDirection: 'row',
     alignItems: 'center',
-    flexWrap: 'wrap',
     gap: 6,
-    marginBottom: 2,
-  },
-  infoTypePill: {
-    alignSelf: 'flex-start',
-    paddingHorizontal: 8,
-    paddingVertical: 2.5,
-    borderRadius: 50,
-  },
-  infoTypePillText: {
-    fontSize: 11,
-    fontFamily: 'GoogleSansFlex_700Bold',
   },
   infoRegistrarPill: {
     flexDirection: 'row',
@@ -6368,6 +6575,36 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontFamily: 'GoogleSansFlex_500Medium',
     letterSpacing: 0.5,
+  },
+  resultMetaBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: 2,
+    marginBottom: -2,
+    paddingHorizontal: 2,
+  },
+  resultMetaLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  resultMetaText: {
+    fontSize: 12,
+    fontFamily: 'GoogleSansFlex_500Medium',
+  },
+  recheckPillBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 9999,
+    borderWidth: 1,
+  },
+  recheckPillText: {
+    fontSize: 12,
+    fontFamily: 'GoogleSansFlex_600SemiBold',
   },
   pickerModalOverlay: {
     flex: 1,
@@ -6737,15 +6974,6 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     borderWidth: 1,
     gap: 12,
-  },
-  registrarCardIconWrap: {
-    width: 36,
-    height: 36,
-    borderRadius: 10,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    flexShrink: 0,
   },
   registrarCardTextCol: {
     flex: 1,

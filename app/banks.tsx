@@ -76,45 +76,35 @@ const BankCard = React.memo(function BankCard({
       {/* Header row */}
       <View style={styles.cardHeader}>
         <View style={styles.cardLeft}>
-          <View style={[styles.bankIcon, { backgroundColor: isDark ? 'rgba(59,130,246,0.15)' : '#EFF6FF' }]}>
-            <Feather name="credit-card" size={16} color="#3B82F6" />
-          </View>
-          <View>
-            <Text style={[styles.bankName, { color: colors.foreground }]}>{bank.bank_name}</Text>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap', marginTop: 2 }}>
-              <Text style={[styles.bankSub, { color: colors.mutedForeground }]}>
-                {totalSlots} IPO {totalSlots === 1 ? 'slot' : 'slots'} total
-              </Text>
-              {bank.upi_app ? (
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 3, backgroundColor: colors.primary + '18', paddingHorizontal: 6, paddingVertical: 2, borderRadius: 8 }}>
-                  <Feather name="smartphone" size={10} color={colors.primary} />
-                  <Text style={{ fontSize: 10, fontFamily: 'GoogleSansFlex_700Bold', color: colors.primary }}>
-                    {bank.upi_app}
-                  </Text>
-                </View>
-              ) : null}
-            </View>
-          </View>
+          <Text style={[styles.bankName, { color: colors.foreground }]} numberOfLines={1}>
+            {bank.bank_name}
+          </Text>
+          <Text style={[styles.bankSub, { color: colors.mutedForeground }]} numberOfLines={1}>
+            {totalSlots} IPO {totalSlots === 1 ? 'slot' : 'slots'}
+            {bank.upi_app ? ` · ${bank.upi_app}` : ''}
+          </Text>
         </View>
         <View style={styles.cardActions}>
           <TouchableOpacity
             onPress={() => onEdit(bank)}
-            activeOpacity={0.7}
+            activeOpacity={0.65}
+            hitSlop={{ top: 6, bottom: 6, left: 4, right: 4 }}
             disabled={isDeleting}
-            style={[styles.softActionBtn, { backgroundColor: isDark ? 'rgba(59,130,246,0.15)' : '#EFF6FF', opacity: isDeleting ? 0.5 : 1 }]}
+            style={[styles.ghostActionBtn, { opacity: isDeleting ? 0.5 : 1 }]}
           >
-            <Feather name="edit-2" size={13} color="#3B82F6" />
+            <Feather name="edit-2" size={14} color={colors.mutedForeground} />
           </TouchableOpacity>
           <TouchableOpacity
             onPress={() => onDelete(bank)}
-            activeOpacity={0.7}
+            activeOpacity={0.65}
+            hitSlop={{ top: 6, bottom: 6, left: 4, right: 4 }}
             disabled={isDeleting}
-            style={[styles.softActionBtn, { backgroundColor: isDark ? 'rgba(239,68,68,0.15)' : '#FEE2E2', opacity: isDeleting ? 0.5 : 1 }]}
+            style={[styles.ghostActionBtn, { opacity: isDeleting ? 0.5 : 1 }]}
           >
             {isDeleting ? (
-              <ActivityIndicator size={12} color="#EF4444" />
+              <ActivityIndicator size={12} color={colors.negative} />
             ) : (
-              <Feather name="trash-2" size={13} color="#EF4444" />
+              <Feather name="trash-2" size={14} color={colors.negative} />
             )}
           </TouchableOpacity>
         </View>
@@ -126,13 +116,15 @@ const BankCard = React.memo(function BankCard({
           <Text style={[styles.metricLabel, { color: colors.mutedForeground }]}>Balance</Text>
           <Text style={[styles.metricValue, { color: colors.foreground }]}>{formatCurrency(effectiveBalance)}</Text>
         </View>
-        <View style={[styles.metricSep, { backgroundColor: colors.border }]} />
-        <View style={styles.metricCell}>
-          <Text style={[styles.metricLabel, { color: colors.mutedForeground }]}>Blocked</Text>
-          <Text style={[styles.metricValue, { color: blocked > 0 ? colors.negative : colors.mutedForeground }]}>
-            {blocked > 0 ? formatCurrency(blocked) : '—'}
-          </Text>
-        </View>
+        {blocked > 0 && (
+          <>
+            <View style={[styles.metricSep, { backgroundColor: colors.border }]} />
+            <View style={styles.metricCell}>
+              <Text style={[styles.metricLabel, { color: colors.mutedForeground }]}>Blocked</Text>
+              <Text style={[styles.metricValue, { color: colors.negative }]}>{formatCurrency(blocked)}</Text>
+            </View>
+          </>
+        )}
         <View style={[styles.metricSep, { backgroundColor: colors.border }]} />
         <View style={styles.metricCell}>
           <Text style={[styles.metricLabel, { color: colors.mutedForeground }]}>Available</Text>
@@ -141,19 +133,22 @@ const BankCard = React.memo(function BankCard({
         <View style={[styles.metricSep, { backgroundColor: colors.border }]} />
         <View style={styles.metricCell}>
           <Text style={[styles.metricLabel, { color: colors.mutedForeground }]}>Free Slots</Text>
-          <Text style={[styles.metricValue, { color: colors.primary }]}>{availableSlots}</Text>
+          <Text style={[styles.metricValue, { color: colors.foreground }]}>{availableSlots}</Text>
         </View>
       </View>
 
-      {/* Utilisation bar */}
-      {effectiveBalance > 0 && (
+      {/* Utilisation bar (only when capital is blocked) */}
+      {effectiveBalance > 0 && blocked > 0 && (
         <View style={styles.barWrap}>
           <View style={[styles.barTrack, { backgroundColor: colors.border }]}>
-            <LinearGradient
-              colors={utilizationPct > 0.85 ? [colors.negative, colors.negative + 'AA'] : [colors.primary, colors.primaryLight]}
-              start={{ x: 0, y: 0 }}
-              end={{ x: 1, y: 0 }}
-              style={[styles.barFill, { width: `${Math.round(utilizationPct * 100)}%` as any }]}
+            <View
+              style={[
+                styles.barFill,
+                {
+                  width: `${Math.round(utilizationPct * 100)}%` as any,
+                  backgroundColor: utilizationPct > 0.85 ? colors.negative : colors.foreground,
+                },
+              ]}
             />
           </View>
           <Text style={[styles.barLabel, { color: colors.mutedForeground }]}>
@@ -194,46 +189,27 @@ function BanksScreenContent() {
       : IPO_LOT_COST;
   }, [ipos]);
 
-  // Precomputed O(1) blocked capital map for banks
-  const blockedByBank = React.useMemo(() => {
-    const map = new Map<string, number>();
-    for (const a of applications) {
-      if (a.status === 'Mandate Approved') {
-        const key = (a.user_bank_name || '').trim().toLowerCase();
-        if (key) {
-          map.set(key, (map.get(key) || 0) + (a.buy_price || 0) * (a.quantity || 0));
-        }
-      }
-    }
-    return map;
-  }, [applications]);
-
-  const getBankBlocked = React.useCallback(
-    (bankName: string) => blockedByBank.get((bankName || '').trim().toLowerCase()) || 0,
-    [blockedByBank]
-  );
+  // Mandate-approved blocked capital logic detached
+  const getBankBlocked = React.useCallback((_bankName: string) => 0, []);
 
   const { totalBalance, totalBlocked, totalAvailable, totalSlots } = React.useMemo(() => {
     let balanceSum = 0;
-    let blockedSum = 0;
     let slotsSum = 0;
     const lotCost = activeIpoLotCost > 0 ? activeIpoLotCost : 15000;
 
     for (const b of bankAccounts) {
       balanceSum += b.balance;
-      const blocked = blockedByBank.get((b.bank_name || '').trim().toLowerCase()) || 0;
-      blockedSum += blocked;
-      const avail = Math.max(0, b.balance - blocked);
+      const avail = Math.max(0, b.balance);
       slotsSum += Math.floor(avail / lotCost);
     }
 
     return {
       totalBalance: balanceSum,
-      totalBlocked: blockedSum,
-      totalAvailable: Math.max(0, balanceSum - blockedSum),
+      totalBlocked: 0,
+      totalAvailable: Math.max(0, balanceSum),
       totalSlots: slotsSum,
     };
-  }, [bankAccounts, blockedByBank, activeIpoLotCost]);
+  }, [bankAccounts, activeIpoLotCost]);
 
   const openAdd = React.useCallback(() => {
     setEditingBank(null);
@@ -433,9 +409,12 @@ function BanksScreenContent() {
         )}
         ListEmptyComponent={() => (
           <View style={styles.empty}>
-            <View style={[styles.emptyIcon, { backgroundColor: colors.surface }]}>
-              <Feather name="credit-card" size={28} color={colors.mutedForeground} />
-            </View>
+            <Feather
+              name="credit-card"
+              size={26}
+              color={colors.mutedForeground}
+              style={{ marginBottom: 12 }}
+            />
             <Text style={[styles.emptyTitle, { color: colors.foreground }]}>No Bank Accounts</Text>
             <Text style={[styles.emptyText, { color: colors.mutedForeground }]}>
               Add your bank accounts to track available capital and how many IPOs you can apply for.
@@ -532,12 +511,11 @@ const styles = StyleSheet.create({
     padding: 16,
     paddingBottom: 14,
   },
-  cardLeft: { flexDirection: 'row', alignItems: 'center', gap: 12, flex: 1 },
-  bankIcon: { width: 38, height: 38, borderRadius: 11, alignItems: 'center', justifyContent: 'center' },
+  cardLeft: { flex: 1, minWidth: 0, paddingRight: 10 },
   bankName: { fontSize: 15, fontFamily: 'GoogleSansFlex_700Bold', letterSpacing: -0.2 },
-  bankSub: { fontSize: 11, fontFamily: 'GoogleSansFlex_400Regular', marginTop: 2 },
-  cardActions: { flexDirection: 'row', gap: 8 },
-  softActionBtn: { width: 32, height: 32, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
+  bankSub: { fontSize: 11.5, fontFamily: 'GoogleSansFlex_400Regular', marginTop: 2 },
+  cardActions: { flexDirection: 'row', gap: 2 },
+  ghostActionBtn: { width: 30, height: 30, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
 
   metricsRow: {
     flexDirection: 'row',
@@ -557,7 +535,6 @@ const styles = StyleSheet.create({
 
   // Empty state
   empty: { alignItems: 'center', paddingVertical: 56, paddingHorizontal: 36 },
-  emptyIcon: { width: 64, height: 64, borderRadius: 32, alignItems: 'center', justifyContent: 'center', marginBottom: 16 },
   emptyTitle: { fontSize: 17, fontFamily: 'GoogleSansFlex_700Bold', letterSpacing: -0.3, marginBottom: 8 },
   emptyText: { fontSize: 14, fontFamily: 'GoogleSansFlex_400Regular', textAlign: 'center', lineHeight: 22, marginBottom: 24 },
   emptyBtn: { alignItems: 'center', justifyContent: 'center', paddingHorizontal: 24, paddingVertical: 13, borderRadius: 9999 },

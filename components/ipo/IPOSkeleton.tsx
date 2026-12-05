@@ -1,15 +1,17 @@
 import React from 'react';
 import { StyleSheet, View } from 'react-native';
 import { useColors } from '@/hooks/useColors';
+import { useResponsiveDimensions } from '@/hooks/useResponsiveDimensions';
 import { ShimmerGroup, ShimmerBlock } from '@/components/ui/Shimmer';
 
 export function IPOSkeletonCard() {
   const colors = useColors();
+  const { card } = useResponsiveDimensions();
 
   return (
-    <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
+    <View style={[styles.card, { marginHorizontal: card.marginHorizontal, marginBottom: card.marginBottom, backgroundColor: colors.card, borderColor: colors.border }]}>
       <View style={styles.topRow}>
-        <ShimmerBlock width={44} height={44} borderRadius={12} />
+        <ShimmerBlock width={card.logoSize} height={card.logoSize} borderRadius={Math.round(card.logoSize * 0.27)} />
         <View style={styles.titleWrap}>
           <ShimmerBlock width="65%" height={16} borderRadius={4} />
           <ShimmerBlock width="38%" height={12} borderRadius={4} style={{ marginTop: 8 }} />
@@ -121,7 +123,8 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   specs: {
-    height: 42,
+    minHeight: 42,
+    paddingVertical: 10,
     borderRadius: 10,
     marginTop: 12,
     flexDirection: 'row',

@@ -6,6 +6,12 @@ import {
   registerWithEmailPassword,
   signInWithGoogleNative,
   sendPasswordReset,
+  requestPasswordResetOtp as requestPasswordResetOtpService,
+  verifyPasswordResetOtp as verifyPasswordResetOtpService,
+  confirmPasswordResetWithOtp as confirmPasswordResetWithOtpService,
+  RequestPasswordResetOtpResult,
+  VerifyPasswordResetOtpResult,
+  ConfirmPasswordResetResult,
   signOutFirebaseUser,
   updateUserProfileCloud,
   fetchUserProfileCloud,
@@ -31,6 +37,9 @@ export type AuthContextType = {
   signUpWithEmail: (email: string, pass: string, fullName?: string) => Promise<{ user?: AuthUser | null; error: string | null }>;
   signInWithGoogle: () => Promise<{ user?: AuthUser | null; error: string | null }>;
   resetPassword: (email: string) => Promise<{ error: string | null }>;
+  requestPasswordResetOtp: (email: string) => Promise<RequestPasswordResetOtpResult>;
+  verifyPasswordResetOtp: (challengeToken: string, otp: string) => Promise<VerifyPasswordResetOtpResult>;
+  confirmPasswordResetWithOtp: (resetToken: string, newPassword: string) => Promise<ConfirmPasswordResetResult>;
   signOut: () => Promise<void>;
   deleteAccount: () => Promise<{ success: boolean; error: string | null }>;
   updateProfile: (displayName?: string, avatarUri?: string | null) => Promise<{ success: boolean; error: string | null }>;
@@ -47,6 +56,25 @@ const DEFAULT_AUTH_VALUE: AuthContextType = {
   signUpWithEmail: async () => ({ user: null, error: 'Auth not initialized' }),
   signInWithGoogle: async () => ({ user: null, error: 'Auth not initialized' }),
   resetPassword: async () => ({ error: 'Auth not initialized' }),
+  requestPasswordResetOtp: async () => ({
+    sent: false,
+    challengeToken: null,
+    expiresInSeconds: 0,
+    cooldownSeconds: 0,
+    error: 'Auth not initialized',
+  }),
+  verifyPasswordResetOtp: async () => ({
+    verified: false,
+    email: null,
+    resetToken: null,
+    expiresInSeconds: 0,
+    error: 'Auth not initialized',
+  }),
+  confirmPasswordResetWithOtp: async () => ({
+    success: false,
+    email: null,
+    error: 'Auth not initialized',
+  }),
   signOut: async () => {},
   deleteAccount: async () => ({ success: false, error: 'Auth not initialized' }),
   updateProfile: async () => ({ success: true, error: null }),
@@ -174,7 +202,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           syncProfileFromCloud(authUser.uid).catch((e) => {
             if (__DEV__) console.warn('[AuthContext] syncProfileFromCloud error:', e);
           });
-          registerDevicePushTokenAsync(authUser.uid).catch((e) => {
+          registerDevicePushTokenAsync(authUser.uid, true).catch((e) => {
             if (__DEV__) console.warn('[AuthContext] registerDevicePushTokenAsync error:', e);
           });
         } else {
@@ -245,6 +273,21 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const resetPassword = async (email: string) => {
     const res = await sendPasswordReset(email);
     return { error: res.error };
+  };
+
+  const requestPasswordResetOtp = async (email: string) => {
+    return requestPasswordResetOtpService(email);
+  };
+
+  const verifyPasswordResetOtp = async (challengeToken: string, otp: string) => {
+    return verifyPasswordResetOtpService(challengeToken, otp);
+  };
+
+  const confirmPasswordResetWithOtp = async (
+    resetToken: string,
+    newPassword: string,
+  ) => {
+    return confirmPasswordResetWithOtpService(resetToken, newPassword);
   };
 
   const signOut = async () => {
@@ -363,6 +406,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     signUpWithEmail,
     signInWithGoogle,
     resetPassword,
+    requestPasswordResetOtp,
+    verifyPasswordResetOtp,
+    confirmPasswordResetWithOtp,
     signOut,
     deleteAccount,
     updateProfile,

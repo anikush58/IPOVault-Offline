@@ -124,7 +124,7 @@ export function runProTierIpoHubCardsTestSuite() {
 
   const testApplications: AppRecord[] = [
     { id: 'app-1', ipo_id: 'ipo-bajaj', ipo_name: 'Bajaj Housing Finance', symbol: 'BAJAJHFL', status: 'Applied' },
-    { id: 'app-2', ipo_id: 'ipo-bajaj', ipo_name: 'Bajaj Housing Finance', symbol: 'BAJAJHFL', status: 'Mandate Approved' },
+    { id: 'app-2', ipo_id: 'ipo-bajaj', ipo_name: 'Bajaj Housing Finance', symbol: 'BAJAJHFL', status: 'Applied' },
     { id: 'app-3', ipo_id: 'ipo-bajaj', ipo_name: 'Bajaj Housing Finance', symbol: 'BAJAJHFL', status: 'Allotted' },
     { id: 'app-4', ipo_id: 'ipo-bajaj', ipo_name: 'Bajaj Housing Finance', symbol: 'BAJAJHFL', status: 'Cancelled' }, // Should be excluded
     { id: 'app-5', ipo_id: 'ipo-swiggy', ipo_name: 'Swiggy Limited', symbol: 'SWIGGY', status: 'Applied' },

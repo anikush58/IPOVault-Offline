@@ -10,6 +10,7 @@ import {
 } from 'react-native';
 import Animated, {
   useSharedValue,
+  useDerivedValue,
   useAnimatedStyle,
   useAnimatedScrollHandler,
   interpolate,
@@ -18,7 +19,6 @@ import Animated, {
   withSequence,
   withTiming,
   Easing,
-  SharedValue,
 } from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
@@ -33,80 +33,11 @@ import { AutoStatusBar } from '@/components/ui/AutoStatusBar';
 import { useAuth } from '@/context/AuthContext';
 import * as SplashScreen from 'expo-splash-screen';
 
-const BG_IMAGES = [
-  require('@/assets/images/onboarding-bg-1.png'),
-  require('@/assets/images/onboarding-bg-2.png'),
-  require('@/assets/images/onboarding-bg-3.png'),
+const SLIDE_IMAGES = [
+  require('@/assets/images/onboarding-slide-1.png'),
+  require('@/assets/images/onboarding-slide-2.png'),
+  require('@/assets/images/onboarding-slide-3.png'),
 ];
-
-function BackgroundLayers({
-  scrollX,
-  windowWidth,
-  isSmallScreen,
-}: {
-  scrollX: SharedValue<number>;
-  windowWidth: number;
-  isSmallScreen?: boolean;
-}) {
-  const layer1Style = useAnimatedStyle(() => {
-    const opacity = interpolate(
-      scrollX.value,
-      [0, windowWidth],
-      [0, 1],
-      Extrapolation.CLAMP
-    );
-    return { opacity };
-  });
-
-  const layer2Style = useAnimatedStyle(() => {
-    const opacity = interpolate(
-      scrollX.value,
-      [windowWidth, 2 * windowWidth],
-      [0, 1],
-      Extrapolation.CLAMP
-    );
-    return { opacity };
-  });
-
-  const bgShiftY = isSmallScreen ? -16 : -28;
-
-  return (
-    <View
-      style={[
-        StyleSheet.absoluteFillObject,
-        {
-          transform: [{ translateY: bgShiftY }, { scale: 0.78 }],
-        },
-      ]}
-      pointerEvents="none"
-    >
-      {/* Base Layer 0: Always 100% opaque underneath to prevent background bleed/blink */}
-      <Image
-        source={BG_IMAGES[0]}
-        style={[StyleSheet.absoluteFillObject, { height: '115%' }]}
-        resizeMode="cover"
-      />
-
-      {/* Layer 1: Dissolves seamlessly over Layer 0 */}
-      <Animated.View style={[StyleSheet.absoluteFillObject, { height: '115%' }, layer1Style]}>
-        <Image
-          source={BG_IMAGES[1]}
-          style={StyleSheet.absoluteFillObject}
-          resizeMode="cover"
-        />
-      </Animated.View>
-
-      {/* Layer 2: Dissolves seamlessly over Layer 1 */}
-      <Animated.View style={[StyleSheet.absoluteFillObject, { height: '115%' }, layer2Style]}>
-        <Image
-          source={BG_IMAGES[2]}
-          style={StyleSheet.absoluteFillObject}
-          resizeMode="cover"
-        />
-      </Animated.View>
-    </View>
-  );
-}
 
 const FloatingStationaryLogo = React.memo(function FloatingStationaryLogo({
   isSmallScreen,
@@ -131,16 +62,15 @@ const FloatingStationaryLogo = React.memo(function FloatingStationaryLogo({
   }));
 
   const logoSource = require('@/assets/images/onboarding-brand-logo.png');
-  const logoSize = isSmallScreen ? 72 : 84;
-  const logoRadius = isSmallScreen ? 18 : 22;
+  const logoSize = isSmallScreen ? 108 : 126;
 
   return (
     <Animated.View
       style={[
         styles.brandingContainer,
         {
-          marginTop: isSmallScreen ? 0 : 4,
-          marginBottom: isSmallScreen ? 4 : 8,
+          marginTop: isSmallScreen ? 18 : 32,
+          marginBottom: 0,
         },
         animStyle,
       ]}
@@ -152,10 +82,9 @@ const FloatingStationaryLogo = React.memo(function FloatingStationaryLogo({
           {
             width: logoSize,
             height: logoSize,
-            borderRadius: logoRadius,
           },
         ]}
-        resizeMode="cover"
+        resizeMode="contain"
       />
     </Animated.View>
   );
@@ -235,35 +164,52 @@ export function OnboardingScreenView() {
 
   const isLastSlide = currentIndex === ONBOARDING_SLIDES.length - 1;
   const buttonHeight = isSmallScreen ? 50 : 56;
+  const footerPaddingX = isNarrow ? 16 : 24;
+  const ctaGap = isNarrow ? 8 : 12;
+  const fallbackCtaWidth = Math.max(200, windowWidth - footerPaddingX * 2);
+  const [measuredCtaWidth, setMeasuredCtaWidth] = useState<number | null>(null);
+  const fullButtonWidth = measuredCtaWidth ?? fallbackCtaWidth;
+  const halfButtonWidth = Math.max(80, (fullButtonWidth - ctaGap) / 2);
 
-  // Pure Opacity Cross-Fade without any translateY/position displacement
-  const twoButtonsAnimStyle = useAnimatedStyle(() => {
-    const opacity = interpolate(
+  // Normalized [0 -> 1] progress across the penultimate -> final slide transition
+  const morphProgress = useDerivedValue(() => {
+    const morphStart = (ONBOARDING_SLIDES.length - 2) * windowWidth;
+    const morphSpan = Math.max(1, windowWidth);
+    return interpolate(
       scrollX.value,
-      [(ONBOARDING_SLIDES.length - 2) * windowWidth, (ONBOARDING_SLIDES.length - 1) * windowWidth],
-      [1, 0],
-      Extrapolation.CLAMP
-    );
-    return { opacity };
-  });
-
-  const singleButtonAnimStyle = useAnimatedStyle(() => {
-    const opacity = interpolate(
-      scrollX.value,
-      [(ONBOARDING_SLIDES.length - 2) * windowWidth, (ONBOARDING_SLIDES.length - 1) * windowWidth],
+      [morphStart, morphStart + morphSpan],
       [0, 1],
       Extrapolation.CLAMP
     );
-    return { opacity };
+  }, [windowWidth]);
+
+  // Skip retreats smoothly leftward & fades out before the primary pill expands over its runway
+  const skipButtonContainerStyle = useAnimatedStyle(() => {
+    const p = morphProgress.value;
+    return {
+      opacity: interpolate(p, [0, 0.4], [1, 0], Extrapolation.CLAMP),
+      transform: [
+        { translateX: interpolate(p, [0, 0.45], [0, -14], Extrapolation.CLAMP) },
+        { scale: interpolate(p, [0, 0.45], [1, 0.92], Extrapolation.CLAMP) },
+      ],
+    };
   });
+
+  // Continue pill anchored on the right seamlessly widens from 50% width to full 100% CTA width
+  const morphButtonContainerStyle = useAnimatedStyle(() => {
+    const width = interpolate(
+      morphProgress.value,
+      [0, 1],
+      [halfButtonWidth, fullButtonWidth],
+      Extrapolation.CLAMP
+    );
+    return { width };
+  }, [halfButtonWidth, fullButtonWidth]);
 
   return (
     <View style={[styles.container, { backgroundColor: bgColor }]}>
       {/* Auto-adjusting Status Bar: Automatically detects light background and applies dark content */}
       <AutoStatusBar backgroundColor={bgColor} />
-
-      {/* Zero-Blink Cumulative Background Dissolve Layer Stack */}
-      <BackgroundLayers scrollX={scrollX} windowWidth={windowWidth} isSmallScreen={isSmallScreen} />
 
       <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
         {/* Top Header Bar */}
@@ -297,6 +243,7 @@ export function OnboardingScreenView() {
                 scrollX={scrollX}
                 textColor={textColor}
                 subtitleColor={subtitleColor}
+                heroImage={SLIDE_IMAGES[index]}
                 windowWidth={windowWidth}
                 windowHeight={windowHeight}
               />
@@ -309,9 +256,9 @@ export function OnboardingScreenView() {
               styles.footer,
               {
                 paddingHorizontal: isNarrow ? 16 : 24,
-                paddingTop: isSmallScreen ? 10 : 16,
+                paddingTop: isSmallScreen ? 4 : 6,
                 paddingBottom: isSmallScreen ? 14 : 20,
-                gap: isSmallScreen ? 16 : 24,
+                gap: isSmallScreen ? 26 : 38,
               },
             ]}
           >
@@ -331,46 +278,56 @@ export function OnboardingScreenView() {
               }}
             />
 
-            {/* CTA Buttons: Exactly identical container and positioning across all screens with smooth cross-fade */}
-            <View style={[styles.buttonWrapper, { height: buttonHeight }]}>
-              {/* Screens 1 & 2 CTA: Skip & Continue side by side */}
+            {/* CTA Buttons: Skip retreats cleanly while Continue pill morphs left to full-width Let's Get Started */}
+            <View
+              style={[styles.buttonWrapper, { height: buttonHeight }]}
+              onLayout={(event) => {
+                const layoutWidth = event.nativeEvent.layout.width;
+                if (
+                  layoutWidth > 0 &&
+                  (measuredCtaWidth === null || Math.abs(layoutWidth - measuredCtaWidth) > 0.5)
+                ) {
+                  setMeasuredCtaWidth(layoutWidth);
+                }
+              }}
+            >
               <Animated.View
-                style={[styles.ctaLayer, { height: buttonHeight }, twoButtonsAnimStyle]}
+                style={[
+                  styles.skipSlot,
+                  { width: halfButtonWidth, height: buttonHeight },
+                  skipButtonContainerStyle,
+                ]}
                 pointerEvents={!isLastSlide ? 'auto' : 'none'}
+                accessibilityElementsHidden={isLastSlide}
+                importantForAccessibility={isLastSlide ? 'no-hide-descendants' : 'auto'}
               >
-                <View style={[styles.ctaRow, { height: buttonHeight, gap: isNarrow ? 8 : 12 }]}>
-                  <PrimaryButton
-                    label="Skip"
-                    variant="outline"
-                    isDark={isDark}
-                    strokeOpacity={0.5}
-                    onPress={handleSkip}
-                    style={[styles.halfButton, { height: buttonHeight }]}
-                  />
-                  <PrimaryButton
-                    label="Continue"
-                    variant="primary"
-                    isDark={isDark}
-                    onPress={handleContinue}
-                    style={[styles.halfButton, { height: buttonHeight }]}
-                  />
-                </View>
+                <PrimaryButton
+                  label="Skip"
+                  variant="outline"
+                  isDark={isDark}
+                  strokeOpacity={0.5}
+                  onPress={handleSkip}
+                  style={{ width: '100%', height: buttonHeight }}
+                />
               </Animated.View>
 
-              {/* Screen 3 CTA: Full-width Let's Get Started in the exact same ctaRow container */}
               <Animated.View
-                style={[styles.ctaLayer, { height: buttonHeight }, singleButtonAnimStyle]}
-                pointerEvents={isLastSlide ? 'auto' : 'none'}
+                style={[
+                  styles.morphPrimarySlot,
+                  { height: buttonHeight },
+                  morphButtonContainerStyle,
+                ]}
               >
-                <View style={[styles.ctaRow, { height: buttonHeight }]}>
-                  <PrimaryButton
-                    label="Let’s Get Started"
-                    variant="primary"
-                    isDark={isDark}
-                    onPress={handleGetStarted}
-                    style={[styles.fullButton, { height: buttonHeight }]}
-                  />
-                </View>
+                <PrimaryButton
+                  label="Continue"
+                  morphLabel="Let’s Get Started"
+                  morphProgress={morphProgress}
+                  accessibilityLabel={isLastSlide ? 'Let’s Get Started' : 'Continue'}
+                  variant="primary"
+                  isDark={isDark}
+                  onPress={isLastSlide ? handleGetStarted : handleContinue}
+                  style={{ width: '100%', height: buttonHeight }}
+                />
               </Animated.View>
             </View>
           </View>
@@ -402,9 +359,8 @@ const styles = StyleSheet.create({
     zIndex: 10,
   },
   logoImage: {
-    width: 120,
-    height: 120,
-    borderRadius: 28,
+    width: 126,
+    height: 126,
   },
   content: {
     flex: 1,
@@ -422,23 +378,16 @@ const styles = StyleSheet.create({
     height: 56,
     position: 'relative',
   },
-  ctaLayer: {
-    ...StyleSheet.absoluteFillObject,
-    height: 56,
+  skipSlot: {
+    position: 'absolute',
+    left: 0,
+    top: 0,
+    zIndex: 1,
   },
-  ctaRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    width: '100%',
-    height: 56,
-  },
-  halfButton: {
-    flex: 1,
-    height: 56,
-  },
-  fullButton: {
-    flex: 1,
-    height: 56,
+  morphPrimarySlot: {
+    position: 'absolute',
+    right: 0,
+    top: 0,
+    zIndex: 2,
   },
 });

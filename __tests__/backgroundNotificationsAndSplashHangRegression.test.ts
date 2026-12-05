@@ -156,8 +156,8 @@ export async function runBackgroundNotificationsAndSplashHangTestSuite() {
 
     const scheduledCount = await scheduleAdvanceIPONotifications(db, [testIPO]);
 
-    assert(scheduledCount >= 4, 'Advance Scheduling', `Scheduled ${scheduledCount} advance triggers (expected >= 4)`);
-    assert(scheduledRequests.length >= 4, 'Expo Module Schedule', `Mock Expo received ${scheduledRequests.length} schedule calls`);
+    assert(scheduledCount === 4, 'Advance Scheduling', `Scheduled ${scheduledCount} advance triggers (expected 4: open, close today, allotment expected, listing today)`);
+    assert(scheduledRequests.length === 4, 'Expo Module Schedule', `Mock Expo received ${scheduledRequests.length} schedule calls`);
 
     // Verify channelId is explicitly set on all scheduled requests for Android 8.0+
     const allHaveChannel = scheduledRequests.every((r) => r.content.channelId === DEFAULT_NOTIFICATION_CHANNEL_ID);
@@ -173,13 +173,18 @@ export async function runBackgroundNotificationsAndSplashHangTestSuite() {
     // Verify dedupe storage is populated
     const storedDedupeJson = await safeAsyncStorage.getItem(SCHEDULED_KEYS_STORAGE_KEY);
     const storedDedupeKeys: string[] = storedDedupeJson ? JSON.parse(storedDedupeJson) : [];
-    assert(storedDedupeKeys.length >= 4, 'AsyncStorage Dedupe Cache', `Stored ${storedDedupeKeys.length} dedupe keys to prevent redundant alarms`);
+    assert(storedDedupeKeys.length === 4, 'AsyncStorage Dedupe Cache', `Stored ${storedDedupeKeys.length} dedupe keys to prevent redundant alarms`);
 
     const hasOpenKey = storedDedupeKeys.some((k) => k.includes('sched_open_ipo-future-100_'));
     const hasCloseKey = storedDedupeKeys.some((k) => k.includes('sched_close_today_ipo-future-100_'));
     const hasAllotmentKey = storedDedupeKeys.some((k) => k.includes('sched_allotment_ipo-future-100_'));
     const hasListingKey = storedDedupeKeys.some((k) => k.includes('sched_listing_ipo-future-100_'));
-    assert(hasOpenKey && hasCloseKey && hasAllotmentKey && hasListingKey, 'Milestone Dedupe Keys', 'Contains keys for open, close, allotment, listing');
+    const hasNoDisallowedKeys = !storedDedupeKeys.some((k) => k.includes('sched_close_soon_'));
+    assert(
+      hasOpenKey && hasCloseKey && hasAllotmentKey && hasListingKey && hasNoDisallowedKeys,
+      'Milestone Dedupe Keys',
+      'Contains keys strictly for open, closing today, allotment expected today, and listing today',
+    );
   }
 
   // ---------------------------------------------------------------------------

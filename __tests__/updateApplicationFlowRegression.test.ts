@@ -16,7 +16,7 @@
 
 import { resolveBankLinkedUpiApp, UPI_APPS } from '../utils/bulkApplyUtils';
 
-type ApplicationStatus = 'Applied' | 'Mandate Approved' | 'Allotted' | 'Partially Allotted' | 'Not Allotted' | 'Holding' | 'Sold';
+type ApplicationStatus = 'Applied' | 'Allotted' | 'Partially Allotted' | 'Not Allotted' | 'Holding' | 'Sold';
 
 interface AppRecord {
   id: string;
